@@ -1,0 +1,558 @@
+import React, { useEffect, useMemo, useState } from 'react'
+import { Modal } from 'antd'
+import { opsAPI } from '../../api/operations'
+import { businessesAPI } from '../../api/businesses'
+import {
+  Card, Tone, Tick, Empty, Chips, Dialog, Label, FieldInput, fieldOf, showValue,
+  fmtDM, fmtDay, fmtMoney, fmtHours, todayIso, orderTone, datesIn, errText
+} from './opsKit'
+import { NewTaskDialog } from './TasksPage'
+import { dueGroup, dueLabel } from './opsDue'
+
+// The tabs of a project / remedial page (prototype s6–s13, s15–s22).
+
+// Which facts each card edits.
+export const FIELD_SETS = {
+  project: {
+    strip: ['project_manager', 'lead_designer', 'technical_designer', 'workshop', 'install_team', 'job_value', 'project_type', 'quote_reference', 'site_address', 'postcode'],
+    dates: ['sign_off_target_date', 'completed_date', 'last_client_update_sent', 'next_client_update_due'],
+    money: ['deposit_amount', 'deposit_date', 'deposit_status', 'order_invoice_amount', 'order_invoice_date', 'order_invoice_status', 'final_invoice_amount', 'final_invoice_date', 'final_invoice_status'],
+    spec: ['project_type', 'quote_reference', 'specification_notes'],
+    files: ['drawings_url', 'quote_and_contract_url', 'site_photos_url', 'handover_documents_url']
+  },
+  remedial: {
+    strip: ['remedial_name', 'person_in_charge', 'assigned_fitter', 'reason', 'cost_borne_by', 'project_manager', 'workshop', 'site_address', 'postcode'],
+    dates: ['reported_date', 'materials_delivery_date', 'first_fix_date', 'sign_off_target_date', 'completed_date', 'last_client_update_sent', 'next_client_update_due'],
+    money: ['additional_payment_required', 'additional_payment_amount', 'additional_payment_received', 'cost_borne_by'],
+    spec: ['remedial_description', 'specification_notes'],
+    files: ['drawings_url', 'quote_and_contract_url', 'site_photos_url', 'handover_documents_url']
+  }
+}
+
+const Kv = ({ k, v }) => <div className="kv"><span className="muted">{k}</span><span style={{ fontWeight: 600, textAlign: 'right' }}>{v}</span></div>
+
+// ── Overview (s6 / s15) ──────────────────────────────────────────────
+
+export function OverviewTab({ d, job, kind, meta, after, say, setTab, edit, show, onOpenJob, onLogRemedial }) {
+  const [busy, setBusy] = useState(null)
+  const toggle = async (t) => {
+    setBusy(t.id)
+    try { await after()(await opsAPI.updateChild(t.id, { done: !t.done })) } catch (e) { say(errText(e)) } finally { setBusy(null) }
+  }
+  const remove = (t) => Modal.confirm({
+    title: `Remove "${t.title}"?`, content: 'Removes the task in your CRM. A step that does not apply to this job can go.',
+    okText: 'Remove', okButtonProps: { danger: true },
+    onOk: async () => { try { await after('Removed')(await opsAPI.deleteChild(t.id)) } catch (e) { say(errText(e)) } }
+  })
+  const done = d.steps.filter((s) => s.done).length
+  const sets = FIELD_SETS[kind]
+  const f = (k) => fieldOf(meta, kind, k)
+
+  return (
+    <div className="g12">
+      <div className="col" style={{ gridColumn: 'span 8' }}>
+        <Card title="Needs attention">
+          <div className="row rh" style={{ gridTemplateColumns: '1fr 140px 110px' }}><span>Problem</span><span>Deadline</span><span /></div>
+          {job.attention.length === 0 ? <Empty>Nothing needs attention.</Empty> : job.attention.map((a, i) => (
+            <div key={i} className="row" style={{ gridTemplateColumns: '1fr 140px 110px' }}>
+              <span>{datesIn(a.problem)}</span>
+              <span className={a.late ? 'bad' : 'muted'}>{datesIn(a.deadlineLabel)}</span>
+              <span><button className="ib" onClick={() => setTab(a.type === 'order' ? 'orders' : a.type === 'task' ? 'tasks' : a.type === 'update' ? 'activity' : 'money')}>{a.action}</button></span>
+            </div>
+          ))}
+        </Card>
+
+        <Card title={`To do in this stage · ${job.stage?.label || '–'}`} sub={d.steps.length ? `${done} of ${d.steps.length} done` : null}
+          actions={<><button className="link" onClick={() => setTab('tasks')}>All tasks</button></>}>
+          <p className="sub">The stage moves on by itself when every step is done. Remove a step that does not apply.</p>
+          <div className="row rh" style={{ gridTemplateColumns: '28px 1fr 120px 90px 110px 30px' }}><span /><span>Step</span><span>Who</span><span>Due</span><span /><span /></div>
+          {d.steps.length === 0 ? <Empty>No steps for this stage.</Empty> : d.steps.map((s) => {
+            const st = dueLabel(s, todayIso())
+            return (
+              <div key={s.id} className="row" style={{ gridTemplateColumns: '28px 1fr 120px 90px 110px 30px' }}>
+                <Tick on={s.done} disabled={busy === s.id} onClick={() => toggle(s)} label={s.done ? 'Mark not done' : 'Mark done'} />
+                <span style={s.done ? { textDecoration: 'line-through', color: '#5B6370' } : undefined}>{s.title}</span>
+                <span>{s.assignee || '–'}</span>
+                <span>{s.due ? fmtDM(s.due) : '–'}</span>
+                <Tone tone={st.tone}>{st.text}</Tone>
+                <button className="link muted" title="Remove — does not apply" onClick={() => remove(s)}>✕</button>
+              </div>
+            )
+          })}
+        </Card>
+
+        {kind === 'project' ? (
+          <Card title="Remedials" actions={<button className="ib" onClick={onLogRemedial}>Log remedial</button>}>
+            <div className="row rh" style={{ gridTemplateColumns: '150px 1fr 140px 130px' }}><span>Ref</span><span>Issue</span><span>Reason</span><span>Status</span></div>
+            {d.remedials.length === 0 ? <Empty>No remedials on this project.</Empty> : d.remedials.map((r) => (
+              <div key={r.id} className="row" style={{ gridTemplateColumns: '150px 1fr 140px 130px' }}>
+                <button className="link" onClick={() => onOpenJob({ id: r.id, kind: 'remedial' })}>{r.number}</button>
+                <span>{r.name || '–'}</span><span>{r.reason || '–'}</span>
+                <Tone tone={r.closed ? 'ok' : 'gr'}>{r.stage?.label || '–'}</Tone>
+              </div>
+            ))}
+          </Card>
+        ) : (
+          <Card title="Description" actions={<button className="ib" onClick={() => edit({ title: 'Description', fields: sets.spec })}>Edit</button>}>
+            <p className="sub">{d.facts.reported_date ? `Reported ${fmtDM(d.facts.reported_date)}` : ''}</p>
+            <p style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 14 }}>{d.facts.remedial_description || 'Nothing written yet.'}</p>
+            {d.facts.site_photos_url && <a href={d.facts.site_photos_url} target="_blank" rel="noreferrer">Open site photos link</a>}
+          </Card>
+        )}
+      </div>
+
+      <div className="col" style={{ gridColumn: 'span 4' }}>
+        <Card title="Key dates" actions={<><button className="link" onClick={() => setTab('schedule')}>{kind === 'project' ? 'Milestones' : 'Schedule'}</button><button className="ib" onClick={() => edit({ title: 'Key dates', fields: sets.dates })}>Edit</button></>}>
+          <div>
+            {d.appointments.slice(0, 4).map((a) => <Kv key={a.id} k={a.title} v={fmtDay(a.startsAt)} />)}
+            {sets.dates.filter((k) => f(k) && d.facts[k]).map((k) => <Kv key={k} k={f(k).name} v={fmtDM(d.facts[k])} />)}
+            {d.appointments.length === 0 && !sets.dates.some((k) => d.facts[k]) && <Empty>No dates yet.</Empty>}
+          </div>
+        </Card>
+
+        {kind === 'project' ? (
+          <Card title="Payments" actions={<><button className="link" onClick={() => setTab('money')}>Money</button><button className="ib" onClick={() => edit({ title: 'Payments', fields: sets.money })}>Edit</button></>}>
+            <div>{(d.payments || []).map((p) => (
+              <Kv key={p.key} k={`${p.name === 'Dep' ? 'Deposit' : `${p.name} invoice`}${p.amount != null ? ` · ${fmtMoney(p.amount)}` : ''}`}
+                v={<Tone tone={p.state === 'paid' ? 'ok' : p.state === 'raised' ? 'wa' : 'gr'}>{p.label || 'Not raised'}</Tone>} />
+            ))}</div>
+          </Card>
+        ) : (
+          <Card title="Cost" actions={<><button className="link" onClick={() => setTab('money')}>Cost & time</button><button className="ib" onClick={() => edit({ title: 'Cost', fields: sets.money })}>Edit</button></>}>
+            <div>
+              <Kv k="Cost borne by" v={show('cost_borne_by')} />
+              <Kv k="Additional payment required?" v={show('additional_payment_required')} />
+              <Kv k="Amount required" v={d.facts.additional_payment_amount != null ? fmtMoney(d.facts.additional_payment_amount) : '–'} />
+              <Kv k="Staff time" v={`${fmtHours(d.timeTotal)} hrs`} />
+            </div>
+          </Card>
+        )}
+
+        <People d={d} />
+
+        {kind === 'project' ? (
+          <Card title="Specification" actions={<button className="ib" onClick={() => edit({ title: 'Specification', fields: sets.spec })}>Edit</button>}>
+            <div>
+              <Kv k="Project type" v={show('project_type')} />
+              <Kv k="Quote reference" v={show('quote_reference')} />
+            </div>
+            <p style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 13.5 }}>{d.facts.specification_notes || <span className="muted">No specification notes.</span>}</p>
+          </Card>
+        ) : d.project && (
+          <Card title="Original project">
+            <div>
+              <Kv k="Job" v={<button className="link" onClick={() => onOpenJob({ id: d.project.id, kind: 'project' })}>{[d.project.number, d.project.address].filter(Boolean).join(' · ')}</button>} />
+              <Kv k="Project manager" v={d.project.pm || '–'} />
+              <Kv k="Workshop" v={d.project.workshop || '–'} />
+              <Kv k="Install team" v={d.project.installTeam || '–'} />
+              <Kv k="Postcode" v={d.project.postcode || '–'} />
+            </div>
+          </Card>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function People({ d }) {
+  const { contacts, companies, opportunity } = d.people
+  return (
+    <Card title="People">
+      <div>
+        {contacts.length === 0 && companies.length === 0 && !opportunity && <Empty>No contacts linked in your CRM.</Empty>}
+        {contacts.map((c, i) => (
+          <Kv key={c.id} k={`${c.role || (i === 0 ? 'Client' : 'Contact')} · ${c.name}`} v={c.phone || c.email || '–'} />
+        ))}
+        {companies.map((c) => <Kv key={c.id} k={`Company · ${c.name}`} v={c.phone || c.email || '–'} />)}
+        {opportunity && <Kv k="Won deal" v={`${opportunity.name}${opportunity.value != null ? ` · ${fmtMoney(opportunity.value)}` : ''}`} />}
+      </div>
+    </Card>
+  )
+}
+
+// ── Tasks (s7 / s16) ─────────────────────────────────────────────────
+
+export function TasksTab({ d, job, kind, meta, after, say }) {
+  const [scope, setScope] = useState('open')
+  const [stage, setStage] = useState('')
+  const [busy, setBusy] = useState(null)
+  const [adding, setAdding] = useState(false)
+  const today = todayIso()
+  const tasks = d.tasks.filter((t) => !stage || t.stage === stage)
+  const scopes = {
+    open: (t) => !t.done,
+    mine: (t) => !t.done && t.mine,
+    overdue: (t) => !t.done && t.due && t.due < today,
+    done: (t) => t.done
+  }
+  const rows = tasks.filter(scopes[scope])
+  const groups = [['Overdue and due today', (t) => !t.done && t.due && t.due <= today], ['This week', (t) => dueGroup(t, today) === 'This week'], ['Later', (t) => dueGroup(t, today) === 'Later'], ['Done', (t) => t.done]]
+  const toggle = async (t) => {
+    setBusy(t.id)
+    try { await after()(await opsAPI.updateChild(t.id, { done: !t.done })) } catch (e) { say(errText(e)) } finally { setBusy(null) }
+  }
+  return (
+    <Card title={`Tasks on this ${kind}`} actions={<button className="ib" onClick={() => setAdding(true)}>New task</button>}>
+      <p className="sub">Every task on this {kind}, soonest first. Tasks belong to this {kind} only; they also appear on the Tasks page.</p>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <Chips value={scope} onChange={setScope} options={[
+          { value: 'open', label: 'Open', n: tasks.filter(scopes.open).length },
+          { value: 'overdue', label: 'Overdue', n: tasks.filter(scopes.overdue).length },
+          { value: 'done', label: 'Done', n: tasks.filter(scopes.done).length }
+        ]} />
+        <span style={{ flex: 1 }} />
+        <select className="sel" value={stage} onChange={(e) => setStage(e.target.value)}>
+          <option value="">All stages</option>
+          {d.stages.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+        </select>
+      </div>
+      <div className="row rh" style={{ gridTemplateColumns: COLS_T }}><span /><span>Task</span><span>Stage</span><span>Who</span><span>Due</span><span>Status</span></div>
+      {rows.length === 0 ? <Empty>No tasks here.</Empty> : groups.map(([label, test]) => {
+        const list = rows.filter(test)
+        if (!list.length) return null
+        return (
+          <React.Fragment key={label}>
+            <div className="grp">{label} · {list.length}</div>
+            {list.map((t) => {
+              const st = dueLabel(t, today)
+              return (
+                <div key={t.id} className="row" style={{ gridTemplateColumns: COLS_T }}>
+                  <Tick on={t.done} disabled={busy === t.id} onClick={() => toggle(t)} label={t.done ? 'Mark not done' : 'Mark done'} />
+                  <span>{t.title}{t.step && <span className="muted"> · step</span>}</span>
+                  <span>{t.stageLabel || '–'}</span><span>{t.assignee || '–'}</span><span>{t.due ? fmtDM(t.due) : '–'}</span>
+                  <Tone tone={st.tone}>{st.text}</Tone>
+                </div>
+              )
+            })}
+          </React.Fragment>
+        )
+      })}
+      <NewTaskDialog open={adding} meta={meta} job={job} onClose={() => setAdding(false)} onSaved={async () => { setAdding(false); await after('Task added')() }} />
+    </Card>
+  )
+}
+const COLS_T = '28px 1.6fr 1fr 0.8fr 80px 110px'
+
+// ── Orders & deliveries / Parts (s8 / s17) ───────────────────────────
+
+export function OrdersTab({ d, job, kind, meta, after, say }) {
+  const [editing, setEditing] = useState(null) // {} for new, order for edit
+  const dl = d.deliveries
+  const isRem = kind === 'remedial'
+  return (
+    <>
+      <div className="kpis" style={{ gridTemplateColumns: 'repeat(5,minmax(0,1fr))' }}>
+        <div className="k">{isRem ? 'Parts lines' : 'Order lines'}<b>{d.orders.length}</b></div>
+        <div className="k">Confirmed or {isRem ? 'delivered' : 'booked'}<b>{dl.confirmed}</b></div>
+        <div className="k">Waiting for supplier to confirm<b>{dl.waiting}</b></div>
+        <div className="k">Still to order{isRem ? '' : ' or book'}<b>{dl.toOrder + dl.toBook}</b></div>
+        <div className="k">Supplied by client<b>{dl.client}</b></div>
+      </div>
+      <Card title={isRem ? 'Parts & deliveries' : 'Orders & deliveries'} actions={<button className="ib" onClick={() => setEditing({})}>Add line</button>}>
+        <p className="sub">{isRem
+          ? 'Every part ordered for this remedial. When all parts are delivered the remedial is ready to book.'
+          : 'One list for every purchase order and booking on this job, in date order. Marking a line delivered tells the PM and finance the bill can be booked.'}</p>
+        <div className="scroll">
+          <div style={{ minWidth: 900 }}>
+            <div className="row rh" style={{ gridTemplateColumns: COLS_O }}><span>Item</span><span>Supplier</span><span>PO</span><span>Status</span><span>Needed by</span><span>Deliver to</span><span>Confirmation</span><span /></div>
+            {d.orders.length === 0 ? <Empty>No lines yet.</Empty> : d.orders.map((o) => (
+              <div key={o.id} className="row" style={{ gridTemplateColumns: COLS_O }}>
+                <span><b>{o.item}</b>{o.facts.line_description && <span className="muted"> · {o.facts.line_description}</span>}</span>
+                <span>{o.supplier || '–'}</span>
+                <span>{o.facts.po_number || '–'}</span>
+                <Tone tone={orderTone(o.state)}>{o.status || '–'}</Tone>
+                <span>{o.facts.needed_by_date ? fmtDM(o.facts.needed_by_date) : '–'}</span>
+                <span>{o.deliverTo || '–'}</span>
+                <span>{o.facts.confirmation_ref || '–'}</span>
+                <span><button className="ib" onClick={() => setEditing(o)}>{o.state === 'waiting' ? 'Chase' : o.state === 'to_order' ? 'Order' : o.state === 'to_book' ? 'Book' : 'Edit'}</button></span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </Card>
+      <ChildDialog open={Boolean(editing)} kind="order" meta={meta} job={job} item={editing?.id ? editing : null}
+        fields={['item', 'order_status', 'po_number', 'needed_by_date', 'order_by_date', 'delivery_date', 'deliver_to', 'confirmation_ref', 'cost', 'line_description']}
+        title={editing?.id ? editing.item : 'Add line'} onClose={() => setEditing(null)}
+        onDone={async (msg) => { setEditing(null); await after(msg)() }} say={say} />
+    </>
+  )
+}
+const COLS_O = '1.5fr 1fr 100px 150px 90px 100px 110px 80px'
+
+// ── Milestones / Schedule (s9 / s18) ─────────────────────────────────
+
+export function ScheduleTab({ d, kind, meta, onNavigate }) {
+  const f = (k) => fieldOf(meta, kind, k)
+  const rows = useMemo(() => {
+    const list = []
+    for (const a of d.appointments) list.push({ what: a.title, who: a.who || '–', date: a.startsAt, status: new Date(a.startsAt) < new Date() ? 'Done' : 'Booked', tone: new Date(a.startsAt) < new Date() ? 'ok' : 'gr' })
+    for (const o of d.orders) {
+      const date = o.facts.delivery_date || o.facts.needed_by_date
+      if (date) list.push({ what: `${o.item} delivery`, who: o.supplier || '–', date, status: o.status || '–', tone: orderTone(o.state) })
+    }
+    for (const k of FIELD_SETS[kind].dates) if (d.facts[k] && f(k)) list.push({ what: f(k).name, who: '–', date: d.facts[k], status: d.facts[k] < todayIso() ? 'Past' : 'Planned', tone: 'gr' })
+    return list.sort((a, b) => String(a.date).localeCompare(String(b.date)))
+  }, [d, kind, meta]) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <Card title={`Schedule for this ${kind === 'project' ? 'job' : 'remedial'}`} actions={<button className="ib" onClick={() => onNavigate?.('calendar')}>Open calendar</button>}>
+      <p className="sub">Every visit, delivery and key date in date order. Visits come from calendar bookings whose title carries {d.job.number}.</p>
+      <div className="row rh" style={{ gridTemplateColumns: '1.6fr 1fr 130px 150px' }}><span>What</span><span>Who</span><span>Date</span><span>Status</span></div>
+      {rows.length === 0 ? <Empty>Nothing scheduled yet.</Empty> : rows.map((r, i) => (
+        <div key={i} className="row" style={{ gridTemplateColumns: '1.6fr 1fr 130px 150px' }}>
+          <span>{r.what}</span><span>{r.who}</span><span>{fmtDay(r.date)}</span><Tone tone={r.tone}>{r.status}</Tone>
+        </div>
+      ))}
+    </Card>
+  )
+}
+
+// ── Money & time / Cost & time (s10 / s19) ───────────────────────────
+
+export function MoneyTab({ d, kind, edit, setTab, show }) {
+  const sets = FIELD_SETS[kind]
+  return (
+    <div className="g12">
+      {kind === 'project' ? (
+        <Card title="Payments" sub="Kept in your CRM's project record" style={{ gridColumn: 'span 6' }} actions={<button className="ib" onClick={() => edit({ title: 'Payments', fields: sets.money })}>Edit</button>}>
+          <div className="row rh" style={{ gridTemplateColumns: '1.2fr 100px 130px 90px' }}><span>Invoice</span><span>Amount</span><span>Status</span><span>Date</span></div>
+          {(d.payments || []).map((p) => (
+            <div key={p.key} className="row" style={{ gridTemplateColumns: '1.2fr 100px 130px 90px' }}>
+              <span>{p.name === 'Dep' ? 'Deposit' : `${p.name} invoice`}</span><span>{fmtMoney(p.amount)}</span>
+              <Tone tone={p.state === 'paid' ? 'ok' : p.state === 'raised' ? 'wa' : 'gr'}>{p.label || 'Not raised'}</Tone>
+              <span>{p.date ? fmtDM(p.date) : '–'}</span>
+            </div>
+          ))}
+        </Card>
+      ) : (
+        <Card title="Cost" style={{ gridColumn: 'span 6' }} actions={<button className="ib" onClick={() => edit({ title: 'Cost', fields: sets.money })}>Edit</button>}>
+          <div>
+            <Kv k="Cost borne by" v={show('cost_borne_by')} />
+            <Kv k="Additional payment required?" v={show('additional_payment_required')} />
+            <Kv k="Amount required" v={d.facts.additional_payment_amount != null ? fmtMoney(d.facts.additional_payment_amount) : '–'} />
+            <Kv k="Payment received?" v={show('additional_payment_received')} />
+            <Kv k={`Staff time · ${fmtHours(d.timeTotal)} hrs`} v="" />
+          </div>
+        </Card>
+      )}
+      <Card title="Time logged" sub={`Total ${fmtHours(d.timeTotal)} hrs`} style={{ gridColumn: 'span 6' }} actions={<button className="ib" onClick={() => setTab('time')}>Add time</button>}>
+        <div className="row rh" style={{ gridTemplateColumns: '80px 0.8fr 1.4fr 60px' }}><span>Date</span><span>Who</span><span>Activity</span><span>Hours</span></div>
+        {d.time.length === 0 ? <Empty>No time logged yet.</Empty> : d.time.slice(0, 8).map((t) => (
+          <div key={t.id} className="row" style={{ gridTemplateColumns: '80px 0.8fr 1.4fr 60px' }}>
+            <span>{fmtDM(t.date)}</span><span>{t.person || '–'}</span><span>{t.activity || '–'}{t.facts.entry_description ? ` · ${t.facts.entry_description}` : ''}</span><span>{fmtHours(t.hours)}</span>
+          </div>
+        ))}
+      </Card>
+    </div>
+  )
+}
+
+// ── Files & notes (s11 / s20) ────────────────────────────────────────
+
+export function FilesTab({ d, job, kind, meta, edit, after, say }) {
+  const [noteOpen, setNoteOpen] = useState(null)
+  const f = (k) => fieldOf(meta, kind, k)
+  return (
+    <div className="g12">
+      <Card title="Files" sub="Links only, nothing uploaded" style={{ gridColumn: 'span 5' }}
+        actions={<><button className="ib" onClick={() => edit({ title: 'File links', fields: FIELD_SETS[kind].files })}>Edit links</button>{kind === 'remedial' && <button className="ib" onClick={() => window.print()}>Print job sheet</button>}</>}>
+        <div>
+          {FIELD_SETS[kind].files.filter((k) => f(k)).map((k) => (
+            <div key={k} className="kv">
+              <span>{f(k).name.replace(/ url$/i, '').replace(/\bURL\b/, '').trim()}{k === 'site_photos_url' && kind === 'remedial' ? ' (photos and video of the fault)' : ''}</span>
+              {d.facts[k] ? <a href={d.facts[k]} target="_blank" rel="noreferrer">Open link</a> : <span className="muted">No link</span>}
+            </div>
+          ))}
+        </div>
+      </Card>
+      <Card title="Notes" style={{ gridColumn: 'span 7' }} actions={<button className="ib" onClick={() => setNoteOpen({})}>New note</button>}>
+        {d.notes.length === 0 ? <Empty>No notes yet.</Empty> : d.notes.map((n) => (
+          <div key={n.id} className="note" style={{ cursor: 'pointer' }} onClick={() => setNoteOpen(n)}>
+            <p>{[n.type, n.by, n.date ? fmtDM(n.date) : null].filter(Boolean).join(' · ')}</p>
+            <b>{n.title}</b>
+            {n.facts.note_body && <div style={{ whiteSpace: 'pre-wrap', marginTop: 3 }}>{n.facts.note_body}</div>}
+          </div>
+        ))}
+      </Card>
+      <ChildDialog open={Boolean(noteOpen)} kind="note" meta={meta} job={job} item={noteOpen?.id ? noteOpen : null}
+        fields={['note_title', 'note_type', 'written_by', 'note_date', 'note_body']} title={noteOpen?.id ? 'Note' : 'New note'}
+        onClose={() => setNoteOpen(null)} onDone={async (msg) => { setNoteOpen(null); await after(msg)() }} say={say} />
+    </div>
+  )
+}
+
+// ── Activity (s12 / s21) ─────────────────────────────────────────────
+
+export function ActivityTab({ d, onOpenContact }) {
+  const [data, setData] = useState(null)
+  const [error, setError] = useState(null)
+  const [filter, setFilter] = useState('all')
+  useEffect(() => {
+    let live = true
+    opsAPI.activity(d.job.id).then((r) => { if (live) setData(r) }).catch((e) => { if (live) setError(errText(e)) })
+    return () => { live = false }
+  }, [d.job.id])
+  const items = (data?.items || []).filter((i) => filter === 'all' || i.group === filter)
+  const client = d.people.contacts[0]
+  return (
+    <Card title="Timeline" actions={client && <button className="ib" onClick={() => onOpenContact?.(client.id)}>Draft client update</button>}>
+      <p className="sub">Client emails, WhatsApp, calls and everything the team has done on this {d.job.kind}, newest first.</p>
+      <Chips value={filter} onChange={setFilter} options={[{ value: 'all', label: 'Everything' }, { value: 'client', label: 'Client messages' }, { value: 'calls', label: 'Calls' }, { value: 'team', label: 'Team activity' }]} />
+      {error && <div className="err">{error}</div>}
+      <div className="row rh" style={{ gridTemplateColumns: '110px 90px 140px 1fr' }}><span>When</span><span>Type</span><span>Who</span><span>What</span></div>
+      {!data ? <Empty>Loading…</Empty> : items.length === 0 ? <Empty>{d.people.contacts.length ? 'Nothing yet.' : 'No contact is linked, so there are no conversations to show.'}</Empty> : items.map((i) => (
+        <div key={i.id} className="row" style={{ gridTemplateColumns: '110px 90px 140px 1fr' }}>
+          <span>{fmtDay(i.when)}</span><Tone tone="gr">{i.type}</Tone><span>{i.who}</span><span style={{ overflowWrap: 'anywhere' }}>{i.what}</span>
+        </div>
+      ))}
+      {client && (
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', borderTop: '1px solid #ECEEF2', paddingTop: 12 }}>
+          <span className="muted" style={{ flex: 1 }}>Reply by email, WhatsApp or SMS from {client.name}'s conversation.</span>
+          <button className="btn p" onClick={() => onOpenContact?.(client.id)}>Open conversation</button>
+        </div>
+      )}
+    </Card>
+  )
+}
+
+// ── Add time (s13 / s22) ─────────────────────────────────────────────
+
+const HOURS = [['0.25', '0.25'], ['0.5', '0.5'], ['1', '1'], ['2', '2'], ['4', '4'], ['8', 'Full day']]
+
+export function AddTimeTab({ d, job, kind, meta, after, say }) {
+  const personF = fieldOf(meta, 'time', 'person')
+  const actF = fieldOf(meta, 'time', 'activity_type')
+  const [form, setForm] = useState({ entry_date: todayIso(), hours: '1' })
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState(null)
+  const [who, setWho] = useState('')
+  const [editing, setEditing] = useState(null)
+  const set = (k) => (v) => setForm((p) => ({ ...p, [k]: v }))
+  const save = async () => {
+    setSaving(true); setError(null)
+    try {
+      await opsAPI.addChild(job.id, 'time', form)
+      setForm({ entry_date: todayIso(), hours: '1', person: form.person })
+      await after('Time saved')()
+    } catch (e) { setError(errText(e)) } finally { setSaving(false) }
+  }
+  const time = d.time.filter((t) => !who || t.person === who)
+  const total = time.reduce((s, t) => s + (Number(t.hours) || 0), 0)
+  const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)
+  const week = time.filter((t) => (t.date || '') >= weekAgo).reduce((s, t) => s + (Number(t.hours) || 0), 0)
+  const byAct = {}
+  for (const t of time) byAct[t.activity || 'Other'] = (byAct[t.activity || 'Other'] || 0) + (Number(t.hours) || 0)
+  const top = Object.entries(byAct).sort((a, b) => b[1] - a[1])[0]
+
+  return (
+    <>
+      <Card title="Add time" sub={`Log time against ${[job.number, job.address].filter(Boolean).join(' · ')}`}>
+        <div className="form2">
+          <Label text="Who did the work">
+            {personF?.options?.length
+              ? <Chips value={form.person} onChange={set('person')} options={personF.options.map((o) => ({ value: o.key, label: o.label }))} />
+              : <span className="muted">Add people to the Time entry "Person" dropdown in GHL.</span>}
+          </Label>
+          <Label text="Date"><input className="inp" type="date" value={form.entry_date} onChange={(e) => set('entry_date')(e.target.value)} /></Label>
+          <Label text="Hours">
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <Chips value={form.hours} onChange={set('hours')} options={HOURS.map(([v, l]) => ({ value: v, label: l }))} />
+              <input className="inp" type="number" step="0.25" min="0.25" max="24" style={{ width: 90 }} value={form.hours} onChange={(e) => set('hours')(e.target.value)} />
+            </div>
+          </Label>
+          <Label text="Activity">
+            {actF?.options?.length
+              ? <Chips value={form.activity_type} onChange={set('activity_type')} options={actF.options.map((o) => ({ value: o.key, label: o.label }))} />
+              : <span className="muted">No activities in GHL yet.</span>}
+          </Label>
+          <Label text="Notes" span><input className="inp" value={form.entry_description || ''} onChange={(e) => set('entry_description')(e.target.value)} placeholder="e.g. Rebooked appliances after the client moved 1st fix" /></Label>
+        </div>
+        {error && <div className="err">{error}</div>}
+        <div><button className="btn p" disabled={saving || !form.hours} onClick={save}>{saving ? 'Saving…' : 'Save time'}</button></div>
+      </Card>
+
+      <Card title={`Time logged on this ${kind}`} sub={`Every time entry for this ${kind}, newest first.${kind === 'remedial' ? ' Counts towards the cost of the remedial.' : ''}`}>
+        <Chips value={who} onChange={setWho} options={[{ value: '', label: 'Everyone' }, ...[...new Set(d.time.map((t) => t.person).filter(Boolean))].map((p) => ({ value: p, label: p }))]} />
+        <div className="kpis" style={{ gridTemplateColumns: 'repeat(4,minmax(0,1fr))' }}>
+          <div className="k">Total logged<b>{fmtHours(total)} hrs</b></div>
+          <div className="k">This week<b>{fmtHours(week)} hrs</b></div>
+          <div className="k">Biggest activity<b style={{ fontSize: 16 }}>{top ? `${top[0]} · ${fmtHours(top[1])}` : '–'}</b></div>
+          <div className="k">Entries<b>{time.length}</b></div>
+        </div>
+        <div className="row rh" style={{ gridTemplateColumns: COLS_TIME }}><span>Date</span><span>Who</span><span>Activity</span><span>Hours</span><span>Notes</span><span /></div>
+        {time.length === 0 ? <Empty>No time logged yet.</Empty> : time.map((t) => (
+          <div key={t.id} className="row" style={{ gridTemplateColumns: COLS_TIME }}>
+            <span>{fmtDay(t.date)}</span><span>{t.person || '–'}</span><span>{t.activity || '–'}</span><span>{fmtHours(t.hours)}</span>
+            <span className="muted">{t.facts.entry_description || ''}</span>
+            <span><button className="ib" onClick={() => setEditing(t)}>Edit</button></span>
+          </div>
+        ))}
+        {time.length > 0 && <div className="row" style={{ gridTemplateColumns: COLS_TIME, fontWeight: 700 }}><span>Total</span><span /><span /><span>{fmtHours(total)}</span><span /><span /></div>}
+      </Card>
+      <ChildDialog open={Boolean(editing)} kind="time" meta={meta} job={job} item={editing}
+        fields={['person', 'entry_date', 'hours', 'activity_type', 'entry_description']} title="Time entry"
+        onClose={() => setEditing(null)} onDone={async (msg) => { setEditing(null); await after(msg)() }} say={say} />
+    </>
+  )
+}
+const COLS_TIME = '110px 0.9fr 1.1fr 60px 1.6fr 60px'
+
+// ── Add / edit / remove one child record ─────────────────────────────
+
+const PATHS = { order: 'orders', note: 'notes', time: 'time', task: 'tasks' }
+
+function ChildDialog({ open, kind, meta, job, item, fields, title, onClose, onDone }) {
+  const [values, setValues] = useState({})
+  // Order lines: the supplier is a link to a company, not a field.
+  const [suppliers, setSuppliers] = useState(null)
+  const [supplierId, setSupplierId] = useState('')
+  useEffect(() => { if (open) setValues(item ? Object.fromEntries(fields.map((k) => [k, item.facts?.[k] ?? ''])) : {}) }, [open, item, fields])
+  useEffect(() => {
+    if (!open || kind !== 'order') return
+    setSupplierId(item?.supplierId || '')
+    if (!suppliers) businessesAPI.list({ limit: 100 }).then((r) => setSuppliers(r?.businesses || [])).catch(() => setSuppliers([]))
+  }, [open, kind, item, suppliers])
+  const remove = () => Modal.confirm({
+    title: 'Remove this?', content: 'It is deleted in your CRM.', okText: 'Remove', okButtonProps: { danger: true },
+    onOk: async () => { await opsAPI.deleteChild(item.id); onDone('Removed') }
+  })
+  return (
+    <Dialog open={open} title={title} onClose={onClose} saveLabel={item ? 'Save' : 'Add'}
+      onSave={async () => {
+        try {
+          const newSupplier = kind === 'order' && supplierId && supplierId !== (item?.supplierId || '') ? supplierId : null
+          if (item) {
+            const changed = Object.fromEntries(Object.entries(values).filter(([k, v]) => String(v ?? '') !== String(item.facts?.[k] ?? '')))
+            if (Object.keys(changed).length || newSupplier) await opsAPI.updateChild(item.id, { props: changed, ...(newSupplier ? { supplierId: newSupplier } : {}) })
+            onDone('Saved')
+          } else {
+            const props = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== '' && v != null))
+            await opsAPI.addChild(job.id, PATHS[kind], props, newSupplier ? { supplierId: newSupplier } : {})
+            onDone('Added')
+          }
+        } catch (e) { throw new Error(errText(e)) }
+      }}>
+      <div className="form2">
+        {kind === 'order' && (
+          <Label text="Supplier">
+            <select className="sel" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
+              <option value="">{suppliers ? 'No supplier' : 'Loading companies…'}</option>
+              {(suppliers || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </Label>
+        )}
+        {fields.map((k) => {
+          const f = fieldOf(meta, kind, k)
+          if (!f) return null
+          return (
+            <Label key={k} text={f.name} span={f.dataType === 'LARGE_TEXT'}>
+              <FieldInput field={f} value={values[k]} onChange={(v) => setValues((p) => ({ ...p, [k]: v }))} />
+            </Label>
+          )
+        })}
+      </div>
+      {item && <div><button type="button" className="link" style={{ color: '#8C1D13' }} onClick={remove}>Remove</button></div>}
+    </Dialog>
+  )
+}
+
+export { showValue }

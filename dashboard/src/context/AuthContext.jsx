@@ -76,7 +76,8 @@ export const AuthProvider = ({ children }) => {
       // with whichever happened to be first, and one location's chat history
       // stayed on screen under another's name.
       sessionStorage.setItem('pp.activeLocation', res.location.id)
-      setSession({ token: res.sessionToken, user: res.user, locationId: res.location.id })
+      // features: what this user has here (server: location_features).
+      setSession({ token: res.sessionToken, user: res.user, locationId: res.location.id, features: res.features || {} })
       setLocation(res.location)
       // Apply the sub-account's currency to all money formatters.
       if (res.location?.currency) setCurrency(res.location.currency)

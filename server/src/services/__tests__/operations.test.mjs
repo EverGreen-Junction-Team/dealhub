@@ -355,3 +355,24 @@ test('Set up checks every field the screens use', () => {
   assert.ok(ops.REQUIRED.project.includes('project_pipeline_stage'));
   assert.ok(ops.REQUIRED.order.includes('parent_number'));
 });
+
+test('visits: the next booking and the first 1st fix, by job number in the title', () => {
+  const jobs = [{ id: 'p1', number: 'J000123' }, { id: 'p2', number: 'J000200' }];
+  const now = Date.parse('2026-11-29T09:00:00Z');
+  const v = ops.visitsFor(jobs, [
+    { title: 'J000123 · 1st fix', starts_at: '2026-12-03T08:00:00Z' },
+    { title: 'J000123 · pre-install visit', starts_at: '2026-12-01T08:00:00Z' },
+    { title: 'J000123 · survey', starts_at: '2026-06-02T08:00:00Z' },
+    { title: 'Dentist', starts_at: '2026-12-01T08:00:00Z' }
+  ], now);
+  assert.equal(v.p1.next.title, 'J000123 · pre-install visit');
+  assert.equal(v.p1.firstFix, '2026-12-03T08:00:00Z');
+  assert.equal(v.p2, undefined);
+});
+
+test('a remedial\'s booking is not its project\'s', () => {
+  const jobs = [{ id: 'p1', number: 'J000123' }, { id: 'r1', number: 'R-J000123-01' }];
+  const v = ops.visitsFor(jobs, [{ title: 'R-J000123-01 · Fitter visit', starts_at: '2026-12-08T08:00:00Z' }], Date.parse('2026-11-29T00:00:00Z'));
+  assert.equal(v.p1, undefined);
+  assert.equal(v.r1.next.title, 'R-J000123-01 · Fitter visit');
+});

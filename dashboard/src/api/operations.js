@@ -1,48 +1,34 @@
 import apiClient from './client'
 
+// Operations Hub on GHL custom objects — docs/operations-hub-plan.md §0 and
+// server/src/routes/operations.js. Every save goes to GHL first; reads come
+// from Deal Hub's copy.
 const enc = encodeURIComponent
-// 'project' → 'projects'; the server routes by the plural.
-const path = (kind) => (kind === 'remedial' ? 'remedials' : 'projects')
-
-// Operations Hub, slice 1. See docs/operations-hub-plan.md and
-// server/src/routes/operations.js. A job is a GHL opportunity in the mapped
-// Operations or Remedials pipeline; everything else is Deal Hub's.
-// Fired on window when the Control panel switches the Operations Hub on or
-// off for this sub-account (detail: true/false); the shell's menu follows.
-export const OPS_ENABLED_EVENT = 'pp:ops-enabled'
 
 export const opsAPI = {
-  // Whether THIS sub-account has the Operations Hub (Control panel switch).
-  // The only ops routes that answer while it is off.
-  enabled: () => apiClient.get('/api/ops/enabled'),
-  setEnabled: (enabled) => apiClient.put('/api/ops/enabled', { enabled }),
+  meta: () => apiClient.get('/api/ops/meta'),
+  setup: (refresh = false) => apiClient.get(`/api/ops/setup${refresh ? '?refresh=1' : ''}`),
+  sync: () => apiClient.post('/api/ops/sync', {}, { timeout: 180000 }),
 
-  settings: () => apiClient.get('/api/ops/settings'),
-  // A Deal Hub setting — choosing pipelines changes nothing in GHL.
-  saveSettings: (body) => apiClient.put('/api/ops/settings', body),
-  // What the client has and has not decided yet (Q1, Q2, Q4).
-  decisions: () => apiClient.get('/api/ops/decisions'),
+  overview: ({ mine = false } = {}) => apiClient.get(`/api/ops/overview${mine ? '?mine=1' : ''}`),
+  jobs: (kind) => apiClient.get(`/api/ops/jobs?kind=${kind === 'remedial' ? 'remedial' : 'project'}`),
+  job: (id) => apiClient.get(`/api/ops/jobs/${enc(id)}`),
+  activity: (id) => apiClient.get(`/api/ops/jobs/${enc(id)}/activity`),
+  refreshJob: (id) => apiClient.post(`/api/ops/jobs/${enc(id)}/refresh`, {}),
 
-  list: (kind, params = {}) => apiClient.get(`/api/ops/${path(kind)}`, { params }),
-  get: (kind, id) => apiClient.get(`/api/ops/${path(kind)}/${enc(id)}`),
-  update: (kind, id, patch) => apiClient.patch(`/api/ops/${path(kind)}/${enc(id)}`, patch),
-  // A GHL write: moves the opportunity to that stage.
-  moveStage: (kind, id, stageKey) => apiClient.put(`/api/ops/${path(kind)}/${enc(id)}/stage`, { stageKey }),
-  logRemedial: (body) => apiClient.post('/api/ops/remedials', body),
+  updateJob: (id, props) => apiClient.patch(`/api/ops/jobs/${enc(id)}`, { props }),
+  moveStage: (id, stage) => apiClient.put(`/api/ops/jobs/${enc(id)}/stage`, { stage }),
+  linkContact: (id, contactId) => apiClient.post(`/api/ops/jobs/${enc(id)}/contacts`, { contactId }),
 
-  addStep: (kind, id, body) => apiClient.post(`/api/ops/${path(kind)}/${enc(id)}/steps`, body),
-  // { done } ticking the last open step of the current stage moves the job on;
-  // the answer says so in advancedTo / advanceError.
-  updateStep: (stepId, patch) => apiClient.patch(`/api/ops/steps/${enc(stepId)}`, patch),
-  removeStep: (stepId) => apiClient.delete(`/api/ops/steps/${enc(stepId)}`),
+  nextNumber: () => apiClient.get('/api/ops/projects/next-number'),
+  wonDeals: (q = '') => apiClient.get(`/api/ops/won-deals?q=${enc(q)}`),
+  createProject: (body) => apiClient.post('/api/ops/projects', body),
+  logRemedial: (projectId, props) => apiClient.post('/api/ops/remedials', { projectId, props }),
 
-  time: (kind, id) => apiClient.get(`/api/ops/${path(kind)}/${enc(id)}/time`),
-  addTime: (kind, id, body) => apiClient.post(`/api/ops/${path(kind)}/${enc(id)}/time`, body),
-  updateTime: (entryId, patch) => apiClient.patch(`/api/ops/time/${enc(entryId)}`, patch),
-  removeTime: (entryId) => apiClient.delete(`/api/ops/time/${enc(entryId)}`),
+  // kind: 'tasks' | 'notes' | 'orders' | 'time'
+  addChild: (jobId, kind, props, extra = {}) => apiClient.post(`/api/ops/jobs/${enc(jobId)}/${kind}`, { props, ...extra }),
+  updateChild: (id, body) => apiClient.patch(`/api/ops/children/${enc(id)}`, body),
+  deleteChild: (id) => apiClient.delete(`/api/ops/children/${enc(id)}`),
 
-  tasks: (params = {}) => apiClient.get('/api/ops/tasks', { params }),
-  // A GHL task on the job's contact, linked to the job in Deal Hub.
-  addTask: (kind, id, body) => apiClient.post(`/api/ops/${path(kind)}/${enc(id)}/tasks`, body),
-  linkTask: (taskId, job, stageKey) => apiClient.put(`/api/ops/tasks/${enc(taskId)}/job`, { job, stageKey })
+  tasks: () => apiClient.get('/api/ops/tasks')
 }

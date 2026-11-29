@@ -1,0 +1,99 @@
+import React, { useEffect, useMemo, useState } from 'react'
+import { opsAPI } from '../../api/operations'
+import { Chips, StageBar, Tone, Empty, fmtDM, loggedText, errText } from './opsKit'
+
+// s3 / s4 · Pipeline — every project (or remedial) by stage.
+
+const uniq = (list) => [...new Set(list.filter(Boolean))].sort()
+
+export default function BoardPage({ onOpenJob }) {
+  const [kind, setKind] = useState('project')
+  const [mine, setMine] = useState(false)
+  const [pm, setPm] = useState('')
+  const [workshop, setWorkshop] = useState('')
+  const [data, setData] = useState({})
+  const [error, setError] = useState(null)
+
+  useEffect(() => {
+    let live = true
+    setError(null)
+    for (const k of ['project', 'remedial']) {
+      opsAPI.jobs(k).then((d) => { if (live) setData((prev) => ({ ...prev, [k]: d })) }).catch((e) => { if (live) setError(errText(e)) })
+    }
+    return () => { live = false }
+  }, [])
+
+  const d = data[kind]
+  const jobs = useMemo(() => (d?.jobs || []).filter((j) =>
+    (!mine || j.mine) && (!pm || j.pm === pm) && (!workshop || j.workshop === workshop)), [d, mine, pm, workshop])
+  const counts = useMemo(() => Object.fromEntries((d?.stages || []).map((s) => [s.key, jobs.filter((j) => j.stage?.key === s.key).length])), [d, jobs])
+  const live = jobs.filter((j) => !j.closed)
+
+  return (
+    <>
+      <header>
+        <p className="crumb">Operations hub</p>
+        <h1 className="h1">Pipeline</h1>
+      </header>
+      {error && <div className="err">{error}</div>}
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+        <Chips value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[{ value: 'mine', label: 'My jobs' }, { value: 'all', label: 'All jobs' }]} />
+        <span style={{ width: 1, height: 28, background: '#D5D9E0' }} />
+        <Chips value={kind} onChange={setKind} options={[
+          { value: 'project', label: 'Projects', n: data.project ? data.project.jobs.filter((j) => !j.closed).length : null },
+          { value: 'remedial', label: 'Remedials', n: data.remedial ? data.remedial.jobs.filter((j) => !j.closed).length : null }
+        ]} />
+        <span style={{ flex: 1 }} />
+        <select className="sel" value={pm} onChange={(e) => setPm(e.target.value)}>
+          <option value="">PM: anyone</option>
+          {uniq((d?.jobs || []).map((j) => j.pm)).map((v) => <option key={v} value={v}>PM: {v}</option>)}
+        </select>
+        <select className="sel" value={workshop} onChange={(e) => setWorkshop(e.target.value)}>
+          <option value="">Workshop: any</option>
+          {uniq((d?.jobs || []).map((j) => j.workshop)).map((v) => <option key={v} value={v}>Workshop: {v}</option>)}
+        </select>
+      </div>
+
+      {!d ? <Empty>Loading…</Empty> : (
+        <>
+          <StageBar stages={d.stages} counts={counts} />
+          <div className="kb">
+            {d.stages.map((s) => {
+              const col = jobs.filter((j) => j.stage?.key === s.key)
+              const closed = /closed/i.test(`${s.key} ${s.label}`)
+              return (
+                <div key={s.key} className="kc">
+                  <h3>{s.label} · {col.length}</h3>
+                  {closed && kind === 'project'
+                    ? <p className="sub" style={{ padding: '0 2px' }}>Finished jobs leave the live counts</p>
+                    : col.map((j) => <JobCard key={j.id} j={j} onOpen={() => onOpenJob({ id: j.id, kind: j.kind })} />)}
+                  {!closed && col.length === 0 && <p className="sub" style={{ padding: '0 2px' }}>None</p>}
+                </div>
+              )
+            })}
+          </div>
+          <p className="sub">
+            Showing {live.length} of {(d.jobs || []).filter((j) => !j.closed).length}{kind === 'project' ? '' : ' open'}.
+            {' '}{kind === 'project' ? 'A project moves to the next column by itself when every step in its stage is done.' : 'Furniture and other remedials together.'} Click a card to open it.
+          </p>
+        </>
+      )}
+    </>
+  )
+}
+
+function JobCard({ j, onOpen }) {
+  const who = j.kind === 'remedial' ? [j.assignedTo, j.fitter].filter(Boolean).join(' · ') : j.pm
+  const when = j.visits?.next ? `${j.visits.next.title.replace(j.number, '').replace(/^[\s·:-]+/, '') || 'visit'} ${fmtDM(j.visits.next.startsAt)}` : null
+  const status = j.kind === 'remedial' && j.attention.length === 0 && j.daysOpen != null && /reported/i.test(j.stage?.key || '')
+    ? loggedText(j.daysOpen)
+    : j.status
+  return (
+    <button type="button" className="kd" onClick={onOpen}>
+      <strong>{j.number}</strong>
+      <span>{j.kind === 'remedial' ? [j.name, j.postcode].filter(Boolean).join(' · ') : [j.address, j.postcode].filter(Boolean).join(' · ') || '–'}</span>
+      <span className="m">{[who || (j.kind === 'remedial' ? 'Unassigned' : 'No PM'), when].filter(Boolean).join(' · ')}</span>
+      <Tone tone={j.statusTone}>{status}</Tone>
+    </button>
+  )
+}

@@ -1,0 +1,194 @@
+import React, { useState } from 'react'
+import { Modal } from 'antd'
+import { OPS2_CSS } from './opsStyles'
+
+// Shared pieces for the Operations Hub screens (prototype s1–s24).
+
+export function OpsStyles() {
+  return <style>{OPS2_CSS}</style>
+}
+
+// ── Formatting ───────────────────────────────────────────────────────
+
+const DAY_FMT = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+const DM_FMT = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
+const LONG_FMT = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })
+const TIME_FMT = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
+
+const asDate = (v) => {
+  if (!v) return null
+  const d = typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(`${v}T12:00:00`) : new Date(v)
+  return Number.isNaN(d.getTime()) ? null : d
+}
+export const fmtDay = (v) => (asDate(v) ? DAY_FMT.format(asDate(v)) : '–')      // Thu 3 Dec
+export const fmtDM = (v) => (asDate(v) ? DM_FMT.format(asDate(v)) : '–')        // 3 Dec
+export const fmtLong = (v) => (asDate(v) ? LONG_FMT.format(asDate(v)) : '')     // Wednesday 18 November
+export const fmtTime = (v) => (asDate(v) ? TIME_FMT.format(asDate(v)) : '')
+/** "Needed 2026-12-03" → "Needed 3 Dec": dates inside the server's sentences. */
+export const datesIn = (text) => String(text ?? '').replace(/\b\d{4}-\d{2}-\d{2}\b/g, (iso) => fmtDM(iso))
+export const fmtMoney = (n) => (n == null || n === '' ? '–' : `£${Number(n).toLocaleString('en-GB', { maximumFractionDigits: 2 })}`)
+export const fmtHours = (n) => (n == null ? '–' : Number(n).toFixed(1))
+export const todayIso = () => new Date().toISOString().slice(0, 10)
+
+export function greeting(d = new Date()) {
+  const h = d.getHours()
+  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
+}
+export const firstName = (full) => {
+  const f = String(full || '').trim().split(/\s+/)[0]
+  return f ? f[0].toUpperCase() + f.slice(1) : ''
+}
+
+/** "Logged today" / "Logged 1 day" / "Logged 9 days" (a remedial's age). */
+export const loggedText = (days) => (days === 0 ? 'Logged today' : `Logged ${days} day${days === 1 ? '' : 's'}`)
+
+export const jobLine = (j) => [j?.number, j?.address, j?.postcode].filter(Boolean).join(' · ')
+
+/** A job's place-name for headers: "J000123 · 12 High St · W14". */
+export const jobTitle = (job) => jobLine(job) || job?.number || 'Job'
+
+// ── Small pieces ─────────────────────────────────────────────────────
+
+export const Tone = ({ tone = 'gr', children }) => <span className={tone}>{children}</span>
+
+/** An order line's state → badge tone. */
+export const orderTone = (state) => ({ ok: 'ok', waiting: 'wa', to_order: 'gr', to_book: 'wa', client: 'gr' }[state] || 'gr')
+
+export function Card({ title, sub, actions, children, style, className = '' }) {
+  return (
+    <section className={`card ${className}`} style={style}>
+      {(title || actions) && (
+        <div className="card-h">
+          <div>
+            {title && <p className="ct">{title}</p>}
+            {sub && <p className="sub">{sub}</p>}
+          </div>
+          {actions && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{actions}</div>}
+        </div>
+      )}
+      {children}
+    </section>
+  )
+}
+
+export function Payments({ payments }) {
+  return (
+    <span className="pay">
+      {(payments || []).map((p) => <span key={p.key} className={p.state} title={p.label || 'Not raised'}>{p.name}</span>)}
+    </span>
+  )
+}
+
+/** The arrow bar. stages: [{key,label,state?,count?}] */
+export function StageBar({ stages, current, onPick, counts }) {
+  const idx = stages.findIndex((s) => s.key === current)
+  return (
+    <div className="pipe">
+      <ol className="stages">
+        {stages.map((s, i) => {
+          const cls = [i < idx ? 'd' : '', i === idx ? 'c' : '', onPick ? 'click' : ''].join(' ')
+          return (
+            <li key={s.key} className={cls} onClick={onPick ? () => onPick(s) : undefined} title={onPick ? `Move to ${s.label}` : s.label}>
+              {counts ? <><b>{counts[s.key] || 0}</b>{s.label}</> : <>{s.label}{i < idx ? ' ✓' : ''}</>}
+            </li>
+          )
+        })}
+      </ol>
+    </div>
+  )
+}
+
+export function Tick({ on, onClick, disabled, label }) {
+  return (
+    <button type="button" className={`tick ${on ? 'on' : ''}`} onClick={onClick} disabled={disabled} aria-pressed={on} aria-label={label}>
+      {on ? '✓' : ''}
+    </button>
+  )
+}
+
+export function Chips({ options, value, onChange }) {
+  return (
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      {options.map((o) => (
+        <button key={o.value} type="button" className={`chip ${value === o.value ? 'on' : ''}`} onClick={() => onChange(o.value)}>
+          {o.label}{o.n != null && <span className="n">{o.n}</span>}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export const Empty = ({ children }) => <p className="empty">{children}</p>
+
+// ── Fields, driven by GHL's field types ──────────────────────────────
+
+export const fieldOf = (meta, kind, key) => (meta?.fields?.[kind] || []).find((f) => f.key === key) || null
+
+/** One input for one GHL field. value: as the server's `facts` hold it. */
+export function FieldInput({ field, value, onChange, autoFocus }) {
+  if (!field) return null
+  const t = field.dataType
+  const opts = field.options || []
+  if (opts.length && t !== 'CHECKBOX') {
+    return (
+      <select className="sel" value={value ?? ''} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus}>
+        <option value="">—</option>
+        {opts.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+      </select>
+    )
+  }
+  if (t === 'DATE') return <input className="inp" type="date" value={value || ''} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus} />
+  if (t === 'MONETORY' || t === 'MONETARY' || t === 'NUMERICAL' || t === 'FLOAT') {
+    return <input className="inp" type="number" step="any" value={value ?? ''} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus} />
+  }
+  if (t === 'LARGE_TEXT') return <textarea className="inp" value={value || ''} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus} />
+  return <input className="inp" value={value || ''} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus} />
+}
+
+/** Show a field's value the way it reads (label for options, £ for money…). */
+export function showValue(field, value, label) {
+  if (value == null || value === '' || (Array.isArray(value) && !value.length)) return '–'
+  if (label) return label
+  const t = field?.dataType
+  if (t === 'DATE') return fmtDM(value)
+  if (t === 'MONETORY' || t === 'MONETARY') return fmtMoney(value)
+  if (field?.options?.length) return field.options.find((o) => o.key === value)?.label || String(value)
+  return String(value)
+}
+
+// ── Dialog ───────────────────────────────────────────────────────────
+
+/**
+ * A form dialog. onSave returns a promise; while it runs the button waits,
+ * and a refusal from the server shows inside the dialog, not as a toast.
+ */
+export function Dialog({ title, open, onClose, onSave, saveLabel = 'Save', children, width = 560, canSave = true }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const save = async () => {
+    setBusy(true); setError(null)
+    try { await onSave() } catch (e) { setError(e?.message || 'That did not save') } finally { setBusy(false) }
+  }
+  return (
+    <Modal open={open} onCancel={busy ? undefined : onClose} title={title} width={width} destroyOnClose maskClosable={!busy}
+      footer={(
+        <div className="ops2" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <button type="button" className="btn" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="button" className="btn p" onClick={save} disabled={busy || !canSave}>{busy ? 'Saving…' : saveLabel}</button>
+        </div>
+      )}>
+      <div className="ops2" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {children}
+        {error && <div className="err" role="alert">{error}</div>}
+      </div>
+    </Modal>
+  )
+}
+
+export function Label({ text, children, span }) {
+  return <label className="fl" style={span ? { gridColumn: '1 / -1' } : undefined}>{text}{children}</label>
+}
+
+/** The server's error sentence, whatever shape the client wrapped it in. */
+export const errText = (e, fallback = 'Something went wrong') =>
+  e?.response?.data?.error || e?.data?.error || e?.message || fallback

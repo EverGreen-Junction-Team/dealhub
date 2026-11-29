@@ -9,8 +9,6 @@ import ContactsTab from './tabs/ContactsTab'
 import TasksTab from './tabs/TasksTab'
 import CalendarTab from './tabs/CalendarTab'
 import OperationsTab from './tabs/OperationsTab'
-import { opsAPI, OPS_ENABLED_EVENT } from '../api/operations'
-import { OPS_BUILD, opsVisibleFor } from './operations/opsFlags'
 import NotesTab from './tabs/NotesTab'
 import ControlCentreTab from './tabs/ControlCentreTab'
 import HomeTab from './tabs/HomeTab'
@@ -102,39 +100,34 @@ const TABS = [
 // name if something navigates there directly.
 const VISIBLE_TABS = TABS.filter((t) => t.id !== 'calendar' || CALENDAR_ENABLED)
 
-// ── OPERATIONS HUB (docs/operations-hub-plan.md, slice 1) ─────────────
+// ── OPERATIONS HUB (docs/operations-hub-plan.md §0) ──────────────────
 //
-// Behind build flags (Vercel env, see operations/opsAccess.js):
-// VITE_FEATURE_OPERATIONS=true for the feature to exist at all, and
-// VITE_OPS_LOCATION_IDS / VITE_OPS_USER_IDS to offer it only to those
-// sub-accounts and users. Anyone else sees no operations pill or screen.
+// TWO SWITCHES, both needed:
+//   the build flag VITE_FEATURE_OPERATIONS=true — the feature exists at all
+//   session.features.operations — sent at sign-in from location_features,
+//     set per sub-account (and optionally per user) by us; the server
+//     refuses /api/ops for anyone else, so hiding the menu is not the guard.
 //
 // TWO MENUS, as the design has it (s1: "Opening any Operations card switches
 // the top menu to the Operations items; the Deal hub pill switches back").
 // The sales menu gains an "Operations hub" pill; on any operations screen the
-// menu becomes Home · Deal hub · Pipeline · Projects · Remedials · Tasks ·
-// Control panel, and Deal hub returns to the sales menu.
+// menu becomes Home · Deal hub · Operations hub · Pipeline · Projects ·
+// Remedials · Tasks · Control panel. The install schedule (s23) is not built.
+const OPS_BUILD = import.meta.env.VITE_FEATURE_OPERATIONS === 'true'
+const OPS_HUB = { id: 'opsOverview', label: 'Operations hub', icon: 'engineering' }
 const OPS_TABS = [
   { id: 'opsPipeline',  label: 'Pipeline',  icon: 'view_kanban' },
   { id: 'opsProjects',  label: 'Projects',  icon: 'folder_open' },
   { id: 'opsRemedials', label: 'Remedials', icon: 'build' },
   { id: 'opsTasks',     label: 'Tasks',     icon: 'checklist' }
 ]
-// Reachable from buttons, not the menu.
-const OPS_IDS = new Set([...OPS_TABS.map((t) => t.id), 'opsSetup'])
-for (const t of [...OPS_TABS, { id: 'opsSetup', label: 'Operations set up', icon: 'tune' }]) {
-  TABS.push({ ...t, label: t.id === 'opsPipeline' ? 'Operations hub' : t.label })
-}
-// TWO SWITCHES. The build flags decide whether Operations is offered to this
-// user in this sub-account at all (`opsVisible`); the sub-account switch
-// (Control panel → Operations Hub, stored by the server, migration 147)
-// decides whether THIS sub-account has it. Both must be on — see `opsOn` in
-// the component. The server enforces the second one.
-const SALES_MENU_WITH_OPS = VISIBLE_TABS.flatMap((t) => (t.id === 'hub'
-  ? [t, { id: 'opsPipeline', label: 'Operations hub', icon: 'engineering' }]
-  : [t]))
+// Set up is reached from a link on the operations screens, not the menu.
+const OPS_IDS = new Set([OPS_HUB.id, ...OPS_TABS.map((t) => t.id), 'opsSetup'])
+for (const t of [OPS_HUB, ...OPS_TABS, { id: 'opsSetup', label: 'Operations set up', icon: 'tune' }]) TABS.push(t)
+const SALES_MENU_WITH_OPS = VISIBLE_TABS.flatMap((t) => (t.id === 'hub' ? [t, OPS_HUB] : [t]))
 const OPS_MENU = [
   ...TABS.filter((t) => t.id === 'home' || t.id === 'hub'),
+  OPS_HUB,
   ...OPS_TABS,
   ...TABS.filter((t) => t.id === 'control')
 ]
@@ -221,29 +214,14 @@ export default function DealHubShell() {
   })
   const [selectedDealId, setSelectedDealId] = useState(() => restored?.dealId || null)
 
-  // Is the Operations Hub switched on for this sub-account? null = not known
-  // yet. Only asked when the build flags offer it to this user here; the
-  // Control panel announces a change with OPS_ENABLED_EVENT so the menu
-  // follows at once. Asked again when GHL switches sub-account in place.
-  const opsVisible = OPS_BUILD && opsVisibleFor(session)
-  const opsLocation = session?.locationId || null
-  const [opsEnabled, setOpsEnabled] = useState(opsVisible ? null : false)
+  // The Operations Hub, for this user in this sub-account (see OPS_BUILD).
+  const opsOn = OPS_BUILD && session?.features?.operations === true
+  // Restored onto an operations screen without the feature (switched off
+  // since, or another sub-account / user): Home, not a blank page. Only once
+  // signed in — before that, features are not known yet.
   useEffect(() => {
-    if (!opsVisible) { setOpsEnabled(false); return undefined }
-    setOpsEnabled(null)
-    let live = true
-    opsAPI.enabled().then((r) => { if (live) setOpsEnabled(r?.enabled === true) }).catch(() => { if (live) setOpsEnabled(false) })
-    const onChange = (e) => setOpsEnabled(e.detail === true)
-    window.addEventListener(OPS_ENABLED_EVENT, onChange)
-    return () => { live = false; window.removeEventListener(OPS_ENABLED_EVENT, onChange) }
-  }, [opsVisible, opsLocation])
-  const opsOn = opsVisible && opsEnabled === true
-  // Restored onto an operations screen in a sub-account that does not have
-  // it (switched off since, or another sub-account): Home, not a blank page.
-  // Only once the answer is known — null means still asking.
-  useEffect(() => {
-    if (opsEnabled === false && OPS_IDS.has(activeTab)) setActiveTab('home')
-  }, [opsEnabled, activeTab])
+    if (session && !opsOn && OPS_IDS.has(activeTab)) setActiveTab('home')
+  }, [session, opsOn, activeTab])
   // Location-wide totals for the top-nav pill counters. One fetch on mount.
   // Matches what each tab actually shows (Deals 343 = every open opp, etc).
   const [counts, setCounts] = useState(null)
@@ -702,7 +680,7 @@ export default function DealHubShell() {
           <CalendarTab onOpenDeal={openDeal} />
         )}
         {opsOn && OPS_IDS.has(activeTab) && (
-          <OperationsTab view={activeTab} onNavigate={(tab) => navigate({ tab })} />
+          <OperationsTab view={activeTab} onNavigate={(tab) => navigate({ tab })} onOpenContact={openContact} onOpenDeal={openDeal} />
         )}
         {activeTab === 'notes' && (
           <NotesTab

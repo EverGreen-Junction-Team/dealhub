@@ -41,6 +41,15 @@ export default function CopilotTab({ onOpenDeal }) {
   const [turns, setTurns] = useTabState('copilot', 'turns', [])
   const [conversationId, setConversationId] = useTabState('copilot', 'conversationId', null)
   const [q, setQ] = useTabState('copilot', 'q', '')
+  // A question typed into the Operations overview's "Ask about any job" box
+  // arrives here as a draft, ready to send.
+  useEffect(() => {
+    try {
+      const draft = sessionStorage.getItem('pp.copilotDraft')
+      if (draft) { sessionStorage.removeItem('pp.copilotDraft'); setQ(draft) }
+    } catch { /* private mode */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   // Sidebar width, not visibility — collapsed still shows the icon rail (New
   // chat, Search, Templates, Customize), it just drops the labels and the
   // history list, matching the GHL reference's collapse toggle.

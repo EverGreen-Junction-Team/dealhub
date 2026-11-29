@@ -28,9 +28,9 @@ import {
 import {
   getSchemas, fullSync, syncState, installFor, syncRelationsFor, OpsSetupError
 } from '../services/opsSync.js';
-import { createRecord, updateRecord, deleteRecord, createRelation } from '../services/opsGhl.js';
+import { createRecord, updateRecord, deleteRecord, createRelation, deleteRelation } from '../services/opsGhl.js';
 import {
-  listRecords, getRow, upsertRecord, markDeleted, relationsOf, upsertRelation, findByNumber
+  listRecords, getRow, upsertRecord, markDeleted, relationsOf, upsertRelation, deleteRelationRow, findByNumber
 } from '../services/opsStore.js';
 
 export const operationsRouter = express.Router();
@@ -375,11 +375,48 @@ operationsRouter.get('/overview', async (req, res, next) => {
 
 // ── Lists and boards (s3, s4, s5, s14) ───────────────────────────────
 
+/**
+ * Each job's visits from the calendar: bookings whose title carries its
+ * number. { [jobId]: { next: {title, startsAt}, firstFix: iso } }. Pure.
+ */
+export function visitsFor(jobs, appointments, now = Date.now()) {
+  const byNumber = new Map(jobs.filter((j) => j.number).map((j) => [j.number, j]));
+  const out = {};
+  for (const a of appointments) {
+    const job = jobForTitle(a.title, byNumber);
+    if (!job) continue;
+    const v = out[job.id] || (out[job.id] = { next: null, firstFix: null });
+    const at = new Date(a.starts_at).getTime();
+    if (at >= now - 12 * 3600e3 && (!v.next || at < new Date(v.next.startsAt).getTime())) v.next = { title: a.title, startsAt: a.starts_at };
+    if (/1st\s*fix|first\s*fix/i.test(a.title || '') && (!v.firstFix || at < new Date(v.firstFix).getTime())) v.firstFix = a.starts_at;
+  }
+  return out;
+}
+
+async function appointmentsForNumbers(locationId, numbers) {
+  const pats = numbers.filter(Boolean).map((n) => `%${n}%`);
+  if (!pats.length) return [];
+  return withTenant(locationId, async (client) => {
+    const { rows } = await client.query(
+      `SELECT appointment_id, title, starts_at FROM appointments
+        WHERE location_id = $1 AND deleted_at IS NULL AND title ILIKE ANY($2)
+          AND coalesce(appointment_status, '') NOT IN ('cancelled', 'invalid')`,
+      [locationId, pats]
+    );
+    return rows;
+  });
+}
+
 operationsRouter.get('/jobs', async (req, res, next) => {
   const kind = req.query.kind === 'remedial' ? 'remedial' : 'project';
   try {
     const ctx = await loadCtx(req.locationId, { userId: req.session?.userId });
     const jobs = jobsOf(ctx, kind).map(ctx.shape);
+    // Matched against BOTH kinds' numbers, so a remedial's booking (R-J000123-01)
+    // is not taken for its project's (J000123).
+    const everyJob = [...jobsOf(ctx, 'project'), ...jobsOf(ctx, 'remedial')].map(ctx.shape);
+    const visits = visitsFor(everyJob, await appointmentsForNumbers(req.locationId, jobs.map((j) => j.number)));
+    for (const j of jobs) j.visits = visits[j.id] || { next: null, firstFix: null };
     const out = { kind, stages: ctx.stages[kind], jobs };
     if (kind === 'remedial') {
       const since = isoDay(Date.now() - 90 * 864e5);
@@ -419,7 +456,7 @@ function shapeChild(ctx, row) {
   }
   if (kind === 'order') {
     const status = labelOf(schema, 'order_status', p.order_status);
-    return { ...base, item: p.item || 'Order line', supplier: ctx.supplierOf(row), status, state: orderState(status), deliverTo: labelOf(schema, 'deliver_to', p.deliver_to) };
+    return { ...base, item: p.item || 'Order line', supplier: ctx.supplierOf(row), supplierId: ctx.linksOf.get(row.record_id)?.companies?.[0]?.id || null, status, state: orderState(status), deliverTo: labelOf(schema, 'deliver_to', p.deliver_to) };
   }
   if (kind === 'note') {
     return { ...base, title: p.note_title || 'Note', type: labelOf(schema, 'note_type', p.note_type), by: labelOf(schema, 'written_by', p.written_by), date: facts.note_date };
@@ -450,13 +487,17 @@ async function jobDetail(locationId, userId, id) {
       || jobsOf(ctx, 'project').find((r) => r.number && String(row.number || '').toUpperCase().startsWith(`R-${r.number.toUpperCase()}-`));
     project = p ? { ...ctx.shape(p), facts: readFacts(ctx.schemas.project, p.props) } : null;
   }
-  const appts = (await appointmentsFor(locationId, row.number)).map((a) => ({ id: a.appointment_id, title: a.title, startsAt: a.starts_at, endsAt: a.ends_at, who: a.assigned_user_name, status: a.appointment_status }));
+  // A project's number is inside its remedials' numbers (R-J000123-01), so a
+  // remedial's booking would match the project too — keep it on the remedial.
+  const ownBooking = (title) => kind !== 'project' || !String(title || '').toUpperCase().includes(`R-${String(row.number || '').toUpperCase()}-`);
+  const appts = (await appointmentsFor(locationId, row.number)).filter((a) => ownBooking(a.title)).map((a) => ({ id: a.appointment_id, title: a.title, startsAt: a.starts_at, endsAt: a.ends_at, who: a.assigned_user_name, status: a.appointment_status }));
   return {
     job,
     facts: readFacts(ctx.schemas[kind], row.props),
     labels: Object.fromEntries((ctx.schemas[kind]?.fields || []).filter((f) => f.options?.length).map((f) => [f.key, labelOf(ctx.schemas[kind], f.key, row.props?.[f.key])])),
     stages,
-    steps: job.stage ? tasks.filter((t) => t.step && t.stage === job.stage.key) : [],
+    // In the order the template made them, which is the order the work goes.
+    steps: job.stage ? tasks.filter((t) => t.step && t.stage === job.stage.key).sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''))) : [],
     tasks,
     orders: kids.order.map((o) => shapeChild(ctx, o)).sort((a, b) => String(a.facts.needed_by_date || '9999').localeCompare(String(b.facts.needed_by_date || '9999'))),
     deliveries: deliveriesOf(kids.order, ctx.schemas.order),
@@ -890,13 +931,33 @@ operationsRouter.post('/jobs/:id/:childPath(tasks|notes|orders|time)', async (re
     const install = await installFor(req.locationId);
     const row = await createChildRecord(req.locationId, install, schemas, job, kind, props);
     if (kind === 'order' && req.body?.supplierId) {
-      try {
-        await link(req.locationId, install, associationToStandard(schema, schema.objectKey, /business|compan/i), row, String(req.body.supplierId));
-      } catch (err) { logger.warn({ err }, 'ops: supplier link failed'); }
+      try { await setSupplier(req.locationId, install, schemas, row, String(req.body.supplierId)); } catch (err) { logger.warn({ err }, 'ops: supplier link failed'); }
     }
     res.status(201).json({ id: row.record_id });
   } catch (err) { sendError(res, next, err, `POST /api/ops/jobs/:id/${req.params.childPath}`, { locationId: req.locationId }); }
 });
+
+/** An order line's supplier: one company. Replaces any earlier supplier link. */
+async function setSupplier(locationId, install, schemas, orderRow, businessId) {
+  const assoc = associationToStandard(schemas.order, orderRow.object_key, /business|compan/i);
+  if (!assoc) throw new OpsError('There is no supplier link defined for order lines in GHL', 409);
+  const existing = await withTenant(locationId, async (client) => {
+    const rels = await relationsOf(client, locationId, [orderRow.record_id]);
+    if (!rels.length) return [];
+    const others = rels.map((r) => (r.first_id === orderRow.record_id ? r.second_id : r.first_id));
+    const { rows } = await client.query('SELECT business_id FROM businesses WHERE location_id = $1 AND business_id = ANY($2)', [locationId, others]);
+    const biz = new Set(rows.map((r) => r.business_id));
+    return rels.filter((r) => biz.has(r.first_id === orderRow.record_id ? r.second_id : r.first_id));
+  });
+  if (existing.some((r) => r.first_id === businessId || r.second_id === businessId)) return;
+  await link(locationId, install, assoc, orderRow, businessId);
+  for (const r of existing) {
+    try {
+      await deleteRelation(install, r.relation_id);
+      await withTenant(locationId, (client) => deleteRelationRow(client, locationId, r.relation_id));
+    } catch (err) { logger.warn({ err, relation: r.relation_id }, 'ops: old supplier link not removed'); }
+  }
+}
 
 async function parentOf(locationId, child) {
   if (!child.parent_number) return null;
@@ -924,9 +985,12 @@ operationsRouter.patch('/children/:childId', async (req, res, next) => {
       if (key) patch.status = key;
       patch.completed_date = req.body.done ? today() : null;
     }
-    const props = buildProps(schemas[row.kind], CHILD_FIELDS[row.kind], patch);
+    const supplierId = row.kind === 'order' && req.body?.supplierId ? String(req.body.supplierId) : null;
     const install = await installFor(req.locationId);
-    const updated = await writeThrough(req.locationId, install, schemas, row, props);
+    // Only the supplier changing is a save too (it is a link, not a field).
+    const props = Object.keys(patch).length || !supplierId ? buildProps(schemas[row.kind], CHILD_FIELDS[row.kind], patch) : null;
+    const updated = props ? await writeThrough(req.locationId, install, schemas, row, props) : row;
+    if (supplierId) await setSupplier(req.locationId, install, schemas, row, supplierId);
     let advanced = null;
     if (row.kind === 'task' && isStepFor(updated, updated.stage) && taskIsDone(schemas.task, updated.props)) {
       advanced = await advanceIfComplete(req.locationId, install, schemas, await parentOf(req.locationId, updated), updated.stage);

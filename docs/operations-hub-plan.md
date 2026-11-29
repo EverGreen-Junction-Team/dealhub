@@ -54,6 +54,39 @@ change when the client answers):
 | People fields | The dropdown options as GHL has them (currently a placeholder). "Mine" matches the signed-in user's email or name. Switching them to GHL's Users field type is the client's call. |
 | Install schedule (s23) | Not built yet. |
 
+### Status (29 Nov 2026) — built, tested, pushed
+
+**Screens** (prototype s1–s24, all but s23): Home "Operations" cards; the
+Operations hub overview (KPIs, needs attention, still to book, coming up from
+calendar bookings carrying the job number, client updates, remedials,
+invoices this month, Ask → Insights AI); Pipeline boards for projects and
+remedials; Projects list (filters, export, list/board); Remedials list
+(grouped by postcode, reasons over 90 days); the project and remedial pages
+with every tab (overview, tasks, orders/parts, milestones/schedule,
+money/cost & time, files & notes, activity, add time); Tasks page; Set up.
+New project (from a won deal or blank), Log remedial, edit any fact, move
+stage, tick/remove steps, add/edit/remove tasks, notes, order lines (with
+supplier company) and time.
+
+**Not built** (each its own piece of work): the install schedule (s23) and
+"Move install date"; importing POs from WorkflowMax / payments from Xero / a
+CSV via Claude; "finance and directors only" visibility (Deal Hub has no
+roles for it — invoices show to everyone with the feature); sending messages
+from the Activity tab (it opens the client's conversation in Deal Hub).
+
+**Tested:** 29 server unit tests, 8 dashboard wiring tests, 27 end-to-end
+checks of every route on Postgres 17 with GHL's custom-object API mocked, and
+every screen driven in a browser against those real routes. **Not yet run
+against real GHL** — the record/property formats (money, dates, checkboxes)
+follow GHL's docs and are the first thing to check live.
+
+**To turn it on for a sub-account:**
+1. Server deploy (migration 149): `cd ~/pipelinePluse/server && git pull && npm ci --omit=dev && npm run migrate && pm2 restart pipelinepulse-server`
+2. `npm run ops:enable -- <locationId> [--users id1,id2]` on the server.
+3. Vercel: `VITE_FEATURE_OPERATIONS=true` (the `VITE_OPS_*` lists are no
+   longer read and can be deleted), redeploy.
+4. Open Operations hub — the first visit copies everything from GHL.
+
 ## 1. Where each thing lives
 
 | Thing | Lives in | Why |

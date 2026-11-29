@@ -5,6 +5,7 @@ import { rawQuery } from '../db.js';
 import { config } from '../config.js';
 import { fetchLocationName } from '../services/locationInfo.js';
 import { logger } from '../utils/logger.js';
+import { featuresFor } from '../services/locationFeatures.js';
 
 // Auth handshake for the embedded dashboard.
 //
@@ -147,12 +148,20 @@ authRouter.post('/verify', async (req, res, next) => {
 
     const sessionToken = signSession({ locationId, companyId, userId });
 
+    // Which features this user has here (location_features, migration 149).
+    // A failure must not stop sign-in — it just shows nothing extra.
+    const features = await featuresFor(locationId, userId).catch((err) => {
+      logger.warn({ err, locationId }, 'auth: could not read features');
+      return {};
+    });
+
     logger.info({ locationId, userId }, 'auth: session minted');
 
     res.json({
       sessionToken,
       user: { id: userId || null },
       location: { id: locationId, name: businessName, currency: 'GBP' },
+      features,
       // Surface reauth state so the dashboard can prompt if the OAuth
       // refresh_token is dead — reads keep working, writes should be gated.
       reauthRequired: !!install.reauth_required_at

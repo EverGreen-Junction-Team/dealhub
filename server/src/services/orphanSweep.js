@@ -16,6 +16,7 @@ import { syncCallMediaForAllInstalls } from './callRecordingSync.js';
 import { syncAllTasks } from './tasksSync.js';
 import { syncAllAppointments } from './appointmentsSync.js';
 import { recordSyncRun, purgeOldSyncRuns } from './syncRunLog.js';
+import { syncOpsForAllInstalls } from './opsSync.js';
 import { config } from '../config.js';
 import { logger } from '../utils/logger.js';
 
@@ -228,6 +229,10 @@ export function startOrphanSweepCron() {
     // reconciliation sweep that catches anything the webhooks dropped.
     try { await syncAllTasks(); }
     catch (err) { logger.error({ err }, 'tasksSync: scheduled run failed'); }
+    // Operations Hub custom objects, for sub-accounts that have it. Webhooks
+    // keep it current through the day; this catches anything they missed.
+    try { await syncOpsForAllInstalls(); }
+    catch (err) { logger.error({ err }, 'opsSync: scheduled run failed'); }
     // AFTER usersSync, contactsSync and opportunitiesSync, and for all three
     // of their reasons at once: an appointment resolves its owner's name
     // against `users`, FK-references `contacts`, and derives its deal from

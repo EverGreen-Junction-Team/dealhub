@@ -12,6 +12,7 @@
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "migrate": "node src/scripts/migrate.js",
+    "ops:enable": "node src/scripts/opsEnable.js",
     "seed:skills": "node src/scripts/seedAiSkills.js",
     "lint": "eslint src",
     "check": "npm run lint && npm test",

@@ -1,93 +1,55 @@
-// /api/ops — Operations Hub, slice 1. See docs/operations-hub-plan.md.
+// /api/ops — the Operations Hub, on GHL custom objects.
+// See docs/operations-hub-plan.md §0.
 //
-// HYBRID: a job's STAGE is its GHL opportunity's stage, in the Operations or
-// Remedials pipeline mapped in ops_settings. Everything else about the job —
-// facts, checklist steps, time, which tasks belong to it — is ours, in the
-// tables from migration 146.
+// GHL is the record: six custom objects (projects, remedials, ops tasks, ops
+// notes, order lines, time entries). Reads come from Deal Hub's copy
+// (ops_records / ops_relations, kept current by services/opsSync.js); every
+// write goes to GHL first and is copied back only once GHL accepts it.
 //
-// An opportunity in the mapped pipeline IS a job. Its row in projects /
-// remedials is created the first time anyone opens or edits it, so these
-// routes do not depend on how opportunities arrive there (client question
-// Q1). Everything that does depend on an open question reads it from
-// services/opsDecisions.js.
+// Switched on per sub-account (and optionally per user) by a row in
+// location_features — the guard below refuses everything else with
+// 403 ops_disabled, so hiding the menu is not the only protection.
 
 import express from 'express';
 import { withTenant } from '../db.js';
 import { requireSession } from './auth.js';
-import { contactLabel } from '../utils/contactLabel.js';
-import { getActiveInstall, explainInactiveInstall } from '../services/ghlClient.js';
-import { updateGhlOpportunity, createGhlOpportunity } from '../services/ghlOpportunityWrite.js';
-import { OpportunityWriteError } from '../services/opportunityPatch.js';
-import { TaskWriteError } from '../services/ghlTaskWrite.js';
-import { recordPendingDealLink, ENTITY_TASK } from '../services/pendingDealLink.js';
-import { userMessage } from '../utils/userMessage.js';
 import { logger } from '../utils/logger.js';
+import { hasFeature } from '../services/locationFeatures.js';
 import {
-  stagesFor, stageKeyForName, matchPipelineStages, nextStageKey,
-  templateSteps, TIME_ACTIVITIES, parseHours, JOB_KINDS
-} from '../services/opsStages.js';
+  KINDS, JOB_KINDS, CHILD_KINDS, JOB_FACTS, CHILD_FIELDS, OWNER_FIELDS,
+  fieldMap, stagesOf, nextStage, findOption, toGhl, OpsValueError, templateSteps,
+  nextJobNumber, nextRemedialNumber, parseHours, fromGhl
+} from '../services/opsSpec.js';
 import {
-  START_PROJECT, decisionsSnapshot, jobNumberIsEditable, resolveJobNumber, issueJobNumber
-} from '../services/opsDecisions.js';
-import { taskStore } from '../services/opsTaskStore.js';
+  shapeJob, readFacts, labelOf, isMine, isoDay, taskIsDone, isStepFor, stageComplete,
+  parentTypeValue, doneStatusKey, todoStatusKey, stepCheckboxValue, deliveriesOf, paymentsOf,
+  orderState
+} from '../services/opsLogic.js';
+import {
+  getSchemas, fullSync, syncState, installFor, syncRelationsFor, OpsSetupError
+} from '../services/opsSync.js';
+import { createRecord, updateRecord, deleteRecord, createRelation } from '../services/opsGhl.js';
+import {
+  listRecords, getRow, upsertRecord, markDeleted, relationsOf, upsertRelation, findByNumber
+} from '../services/opsStore.js';
 
 export const operationsRouter = express.Router();
 operationsRouter.use(requireSession);
 
-// ── Per-sub-account switch (migration 147) ────────────────────────────
-//
-// The build flag decides whether Operations exists at all; this decides
-// whether THIS sub-account has it. Off until someone turns it on in the
-// Control panel. The two routes below are the only ones that answer while
-// it is off — everything after the guard refuses with 'ops_disabled'.
-
-async function isEnabled(locationId) {
-  return withTenant(locationId, async (client) => {
-    const { rows: [r] } = await client.query(
-      'SELECT enabled FROM ops_settings WHERE location_id = $1', [locationId]
-    );
-    return r?.enabled === true;
-  });
-}
-
+// The one route that answers while the feature is off — the dashboard
+// already learns this at sign-in; this is for a re-check.
 operationsRouter.get('/enabled', async (req, res, next) => {
   try {
-    res.json({ enabled: await isEnabled(req.locationId) });
-  } catch (err) {
-    logger.error({ err, locationId: req.locationId }, 'GET /api/ops/enabled failed');
-    next(err);
-  }
+    res.json({ enabled: await hasFeature(req.locationId, 'operations', req.session?.userId) });
+  } catch (err) { next(err); }
 });
 
-operationsRouter.put('/enabled', async (req, res, next) => {
-  const locationId = req.locationId;
-  const enabled = req.body?.enabled;
-  if (typeof enabled !== 'boolean') {
-    return res.status(400).json({ error: 'enabled is true or false', field: 'enabled' });
-  }
-  try {
-    await withTenant(locationId, (client) => client.query(
-      `INSERT INTO ops_settings (location_id, enabled, enabled_by, enabled_at, updated_at)
-       VALUES ($1, $2, $3, now(), now())
-       ON CONFLICT (location_id) DO UPDATE
-         SET enabled = EXCLUDED.enabled, enabled_by = EXCLUDED.enabled_by,
-             enabled_at = now(), updated_at = now()`,
-      [locationId, enabled, req.session?.userId || null]
-    ));
-    logger.notice({ locationId, enabled, by: req.session?.userId || null }, 'ops: sub-account switch changed');
-    res.json({ enabled });
-  } catch (err) {
-    logger.error({ err, locationId }, 'PUT /api/ops/enabled failed');
-    next(err);
-  }
-});
-
-// Everything below needs the sub-account switched on.
+// Everything below needs the Operations Hub switched on for this user here.
 operationsRouter.use(async (req, res, next) => {
   try {
-    if (await isEnabled(req.locationId)) return next();
+    if (await hasFeature(req.locationId, 'operations', req.session?.userId)) return next();
     return res.status(403).json({
-      error: 'The Operations Hub is not switched on for this sub-account — turn it on in the Control panel.',
+      error: 'The Operations Hub is not switched on for you in this sub-account.',
       reason: 'ops_disabled'
     });
   } catch (err) {
@@ -95,12 +57,7 @@ operationsRouter.use(async (req, res, next) => {
   }
 });
 
-// 'projects' / 'remedials' in a path → 'project' / 'remedial'.
-const KIND_BY_PATH = { projects: 'project', remedials: 'remedial' };
-const TABLE = { project: 'projects', remedial: 'remedials' };
-
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const isDate = (v) => typeof v === 'string' && DATE_RE.test(v) && !Number.isNaN(Date.parse(v));
+// ── Errors ───────────────────────────────────────────────────────────
 
 class OpsError extends Error {
   constructor(message, status = 400, field = null, reason = null) {
@@ -111,1053 +68,917 @@ class OpsError extends Error {
   }
 }
 
+/** GHL's own words for a refused write, when it gave any. */
+export function ghlRefusal(err) {
+  const status = err?.response?.status;
+  if (!status || status >= 500) return null;
+  const d = err.response.data || {};
+  const msg = Array.isArray(d.message) ? d.message.join('; ') : (d.message || d.msg || d.error || '');
+  return { status: status === 401 || status === 403 ? 403 : 422, message: msg ? `Your CRM refused that: ${msg}` : 'Your CRM refused that change.' };
+}
+
 function sendError(res, next, err, what, ctx) {
-  if (err instanceof OpsError) {
-    return res.status(err.status).json({ error: err.message, field: err.field, reason: err.reason });
+  if (err instanceof OpsError || err instanceof OpsValueError || err instanceof OpsSetupError) {
+    return res.status(err.status || 400).json({ error: err.message, field: err.field || null, reason: err.reason || null });
   }
-  if (err instanceof OpportunityWriteError || err instanceof TaskWriteError) {
-    return res.status(err.status || 422).json({ error: err.message, field: err.field || null });
+  if (err?.code === 'GHL_SCOPE_MISSING') {
+    return res.status(403).json({ error: 'Deal Hub needs the custom-object permissions in this sub-account — re-authorise the app in GHL.', reason: 'scope_missing' });
   }
-  if (err?.code === '23505') {
-    // A unique index: job number or remedial ref already used.
-    return res.status(409).json({ error: 'That number is already used by another job', field: err.constraint?.includes('ref') ? 'ref' : 'jobNumber' });
+  const refused = ghlRefusal(err);
+  if (refused) {
+    logger.warn({ err, ...ctx }, `${what}: refused by GHL`);
+    return res.status(refused.status).json({ error: refused.message, reason: 'ghl_refused' });
   }
   logger.error({ err, ...ctx }, `${what} failed`);
   return next(err);
 }
 
-// ── Settings: which GHL pipeline is which ────────────────────────────
+const today = () => isoDay(Date.now());
 
-async function loadSettings(client, locationId) {
-  const { rows: [s] } = await client.query(
-    'SELECT operations_pipeline_id, remedials_pipeline_id FROM ops_settings WHERE location_id = $1',
-    [locationId]
-  );
-  return {
-    operationsPipelineId: s?.operations_pipeline_id || null,
-    remedialsPipelineId: s?.remedials_pipeline_id || null
-  };
-}
+// ── Loading everything a screen needs ────────────────────────────────
+//
+// One pass over the copy: every job, task, order line, note and time entry,
+// their relations, and the contacts / companies / deals those point at.
+// Sub-accounts have tens of projects, so this is cheap and keeps every
+// screen's numbers consistent with each other.
 
-const pipelineIdFor = (settings, kind) =>
-  (kind === 'remedial' ? settings.remedialsPipelineId : settings.operationsPipelineId);
-
-async function stageMatch(client, locationId, pipelineId, kind) {
-  if (!pipelineId) return { byKey: {}, missing: stagesFor(kind).map((s) => s.name), extra: [], ok: false };
-  const { rows } = await client.query(
-    `SELECT stage_id, name, position FROM pipeline_stages
-      WHERE location_id = $1 AND pipeline_id = $2 AND is_active = true
-      ORDER BY position`,
-    [locationId, pipelineId]
-  );
-  return matchPipelineStages(kind, rows);
-}
-
-operationsRouter.get('/settings', async (req, res, next) => {
-  const locationId = req.locationId;
-  try {
-    const out = await withTenant(locationId, async (client) => {
-      const settings = await loadSettings(client, locationId);
-      const { rows: pipelines } = await client.query(
-        `SELECT p.pipeline_id, p.name,
-                COALESCE(json_agg(json_build_object('stage_id', s.stage_id, 'name', s.name, 'position', s.position)
-                         ORDER BY s.position) FILTER (WHERE s.stage_id IS NOT NULL), '[]') AS stages
-           FROM pipelines p
-           LEFT JOIN pipeline_stages s
-             ON s.location_id = p.location_id AND s.pipeline_id = p.pipeline_id AND s.is_active = true
-          WHERE p.location_id = $1 AND p.is_active = true
-          GROUP BY p.pipeline_id, p.name
-          ORDER BY p.name`,
-        [locationId]
-      );
-      const check = (kind) => {
-        const id = pipelineIdFor(settings, kind);
-        const p = pipelines.find((x) => x.pipeline_id === id);
-        if (!p) return null;
-        const m = matchPipelineStages(kind, p.stages);
-        return { pipelineId: id, pipelineName: p.name, ok: m.ok, missing: m.missing, extra: m.extra };
-      };
-      return {
-        ...settings,
-        expected: {
-          project: stagesFor('project').map((s) => s.name),
-          remedial: stagesFor('remedial').map((s) => s.name)
-        },
-        check: { project: check('project'), remedial: check('remedial') },
-        pipelines: pipelines.map((p) => ({
-          id: p.pipeline_id,
-          name: p.name,
-          stages: p.stages.map((s) => s.name),
-          // Which kind this pipeline would pass as, to suggest the mapping.
-          matches: JOB_KINDS.filter((k) => matchPipelineStages(k, p.stages).ok)
-        }))
-      };
-    });
-    res.json(out);
-  } catch (err) {
-    sendError(res, next, err, 'GET /api/ops/settings', { locationId });
+async function loadCtx(locationId, { userId } = {}) {
+  const schemas = await getSchemas(locationId);
+  if (!schemas.project || !schemas.remedial) {
+    throw new OpsError('The Projects and Remedials custom objects were not found in this sub-account. Set them up in GHL (Settings → Objects), then Sync now.', 409, null, 'objects_missing');
   }
-});
+  // First visit: nothing copied yet — fetch it now rather than show empty lists.
+  const state = await syncState(locationId);
+  if (!state.lastSyncAt) await fullSync(locationId);
 
-// A Deal Hub setting — nothing in GHL changes.
-operationsRouter.put('/settings', async (req, res, next) => {
-  const locationId = req.locationId;
-  const body = req.body || {};
-  const ops = body.operationsPipelineId ?? null;
-  const rem = body.remedialsPipelineId ?? null;
-  try {
-    if (ops && rem && ops === rem) {
-      throw new OpsError('Projects and remedials need different pipelines', 400, 'remedialsPipelineId');
-    }
-    await withTenant(locationId, async (client) => {
-      for (const [id, field] of [[ops, 'operationsPipelineId'], [rem, 'remedialsPipelineId']]) {
-        if (!id) continue;
-        const { rowCount } = await client.query(
-          'SELECT 1 FROM pipelines WHERE location_id = $1 AND pipeline_id = $2 AND is_active = true',
-          [locationId, id]
-        );
-        if (!rowCount) throw new OpsError('That pipeline was not found', 400, field);
+  return withTenant(locationId, async (client) => {
+    const rows = await listRecords(client, locationId, ['project', 'remedial', 'task', 'order', 'note', 'time']);
+    const ids = rows.filter((r) => r.kind === 'project' || r.kind === 'remedial' || r.kind === 'order').map((r) => r.record_id);
+    const rels = await relationsOf(client, locationId, ids);
+    const otherIds = [...new Set(rels.flatMap((r) => [r.first_id, r.second_id]))];
+
+    // One client, one query at a time (pg refuses overlapping queries).
+    const rowsOf = async (sql, params) => (otherIds.length ? (await client.query(sql, params)).rows : []);
+    const contacts = await rowsOf(
+      `SELECT contact_id, first_name, last_name, email, phone, contact_type, address1, city, postal_code
+         FROM contacts WHERE location_id = $1 AND contact_id = ANY($2) AND deleted_at IS NULL`, [locationId, otherIds]);
+    const businesses = await rowsOf(
+      'SELECT business_id, name, email, phone FROM businesses WHERE location_id = $1 AND business_id = ANY($2)', [locationId, otherIds]);
+    const opps = await rowsOf(
+      `SELECT opportunity_id, name, status, monetary_value, contact_id, pipeline_name, current_stage_name
+         FROM opportunities WHERE location_id = $1 AND opportunity_id = ANY($2)`, [locationId, otherIds]);
+    const me = userId
+      ? (await client.query('SELECT user_id, name, email FROM users WHERE location_id = $1 AND user_id = $2', [locationId, userId])).rows[0] || null
+      : null;
+
+    const contactById = new Map(contacts.map((c) => [c.contact_id, c]));
+    const businessById = new Map(businesses.map((b) => [b.business_id, b]));
+    const oppById = new Map(opps.map((o) => [o.opportunity_id, o]));
+    const recordById = new Map(rows.map((r) => [r.record_id, r]));
+
+    // Each record's links, classified by what the other end turned out to be.
+    const linksOf = new Map();
+    for (const r of rels) {
+      for (const [self, other] of [[r.first_id, r.second_id], [r.second_id, r.first_id]]) {
+        if (!recordById.has(self)) continue;
+        const entry = linksOf.get(self) || { contacts: [], companies: [], opportunity: null, records: [] };
+        if (contactById.has(other)) entry.contacts.push({ relationId: r.relation_id, ...shapeContact(contactById.get(other)) });
+        else if (businessById.has(other)) entry.companies.push({ relationId: r.relation_id, id: other, name: businessById.get(other).name, email: businessById.get(other).email, phone: businessById.get(other).phone });
+        else if (oppById.has(other)) entry.opportunity = shapeOpp(oppById.get(other));
+        else if (recordById.has(other)) entry.records.push(other);
+        linksOf.set(self, entry);
       }
-      await client.query(
-        `INSERT INTO ops_settings (location_id, operations_pipeline_id, remedials_pipeline_id, updated_by, updated_at)
-         VALUES ($1, $2, $3, $4, now())
-         ON CONFLICT (location_id) DO UPDATE
-           SET operations_pipeline_id = EXCLUDED.operations_pipeline_id,
-               remedials_pipeline_id = EXCLUDED.remedials_pipeline_id,
-               updated_by = EXCLUDED.updated_by, updated_at = now()`,
-        [locationId, ops, rem, req.session?.userId || null]
-      );
-    });
-    res.json({ ok: true, operationsPipelineId: ops, remedialsPipelineId: rem });
-  } catch (err) {
-    sendError(res, next, err, 'PUT /api/ops/settings', { locationId });
-  }
-});
+    }
 
-operationsRouter.get('/decisions', (req, res) => {
-  res.json(decisionsSnapshot());
-});
+    const children = new Map();
+    for (const r of rows) {
+      if (!CHILD_KINDS.includes(r.kind) || !r.parent_number) continue;
+      const kinds = r.parent_kind ? [r.parent_kind] : ['project', 'remedial'];
+      for (const k of kinds) {
+        const key = `${k}:${r.parent_number.toLowerCase()}`;
+        const c = children.get(key) || { task: [], order: [], note: [], time: [] };
+        c[r.kind].push(r);
+        children.set(key, c);
+      }
+    }
+    const kidsOf = (job) => children.get(`${job.kind}:${String(job.number || '').toLowerCase()}`) || { task: [], order: [], note: [], time: [] };
 
-// ── Lists ─────────────────────────────────────────────────────────────
+    const stages = { project: stagesOf(schemas.project, 'project'), remedial: stagesOf(schemas.remedial, 'remedial') };
+    const supplierOf = (orderRow) => linksOf.get(orderRow.record_id)?.companies?.[0]?.name || null;
+    const t = today();
 
-// One SELECT for lists and detail, so a job reads the same in both.
-// j.* FIRST: a job with no row yet comes back with every j column NULL, and
-// node-pg keeps the LAST column of a given name — so o.opportunity_id after
-// it wins over the empty j.opportunity_id.
-const JOB_SELECT = `
-  SELECT j.*,
-         o.opportunity_id, o.name AS deal_name, o.status, o.monetary_value, o.currency,
-         o.current_stage_id, o.current_stage_name, o.contact_id, o.assigned_to,
-         o.postcode, o.custom_fields, o.updated_at AS opp_updated_at,
-         c.first_name, c.last_name, c.company_name, c.email, c.phone,
-         c.address1, c.city, c.postal_code,
-         b.name AS business_name,
-         (SELECT COUNT(*)::int FROM ops_task_links l
-            JOIN tasks t ON t.location_id = l.location_id AND t.task_id = l.task_id
-           WHERE l.location_id = o.location_id AND l.opportunity_id = o.opportunity_id
-             AND t.deleted_at IS NULL AND t.status <> 'completed') AS open_tasks,
-         (SELECT COUNT(*)::int FROM ops_task_links l
-            JOIN tasks t ON t.location_id = l.location_id AND t.task_id = l.task_id
-           WHERE l.location_id = o.location_id AND l.opportunity_id = o.opportunity_id
-             AND t.deleted_at IS NULL AND t.status <> 'completed' AND t.due_at < now()) AS overdue_tasks
-    FROM opportunities o
-    LEFT JOIN contacts c ON c.location_id = o.location_id AND c.contact_id = o.contact_id
-    LEFT JOIN %TABLE% j ON j.location_id = o.location_id AND j.opportunity_id = o.opportunity_id
-    %COMPANY%
-   WHERE o.location_id = $1 AND o.pipeline_id = $2
-     AND o.deleted_at IS NULL AND COALESCE(o.is_deleted, false) = false`;
-
-// A remedial has no company of its own: it is done by whoever did the
-// project it belongs to, so the company comes through that project.
-const COMPANY_JOIN = {
-  project: `LEFT JOIN businesses b ON b.location_id = o.location_id AND b.business_id = j.business_id`,
-  remedial: `LEFT JOIN projects pj ON pj.location_id = o.location_id AND pj.opportunity_id = j.project_opportunity_id
-    LEFT JOIN businesses b ON b.location_id = o.location_id AND b.business_id = pj.business_id`
-};
-
-function jobSql(kind) {
-  return JOB_SELECT.replace('%TABLE%', TABLE[kind]).replace('%COMPANY%', COMPANY_JOIN[kind]);
-}
-
-/** A row from jobSql → the shape the dashboard reads. */
-export function shapeJob(kind, r) {
-  const stageKey = stageKeyForName(kind, r.current_stage_name);
-  const base = {
-    kind,
-    id: r.opportunity_id,
-    dealName: r.deal_name,
-    status: r.status,
-    value: r.monetary_value == null ? null : Number(r.monetary_value),
-    currency: r.currency || null,
-    stageKey,
-    stageName: r.current_stage_name || null,
-    contactId: r.contact_id,
-    contactName: r.contact_id ? contactLabel(r) : null,
-    email: r.email || null,
-    phone: r.phone || null,
-    address: [r.address1, r.city].filter(Boolean).join(', ') || null,
-    postcode: r.postcode || r.postal_code || null,
-    businessId: kind === 'project' ? (r.business_id || null) : null,
-    businessName: r.business_name || null,
-    fitterName: r.fitter_name || null,
-    openTasks: Number(r.open_tasks || 0),
-    overdueTasks: Number(r.overdue_tasks || 0),
-    hasRow: r.created_at != null
-  };
-  if (kind === 'project') {
-    return {
-      ...base,
-      jobNumber: resolveJobNumber(r.job_number, r.custom_fields),
-      salesOpportunityId: r.sales_opportunity_id || null,
-      showroomUserId: r.showroom_user_id || null,
-      orderingUserId: r.ordering_user_id || null,
-      adminUserId: r.admin_user_id || null,
-      installStart: r.install_start ? toDateString(r.install_start) : null,
-      installEnd: r.install_end ? toDateString(r.install_end) : null
+    const shaped = new Map();
+    const shape = (row) => {
+      if (shaped.has(row.record_id)) return shaped.get(row.record_id);
+      const kids = kidsOf(row);
+      const links = linksOf.get(row.record_id) || { contacts: [], companies: [], opportunity: null, records: [] };
+      const job = shapeJob(row.kind, row, {
+        schemas, stages: stages[row.kind], orders: kids.order, tasks: kids.task, today: t, supplierOf,
+        client: links.contacts[0] ? { id: links.contacts[0].id, name: links.contacts[0].name } : null
+      });
+      job.mine = (OWNER_FIELDS[row.kind] || []).some((f) => isMine(schemas[row.kind], f, row.props?.[f], me));
+      shaped.set(row.record_id, job);
+      return job;
     };
-  }
+
+    return { schemas, rows, recordById, linksOf, kidsOf, stages, supplierOf, shape, me, today: t };
+  });
+}
+
+function shapeContact(c) {
   return {
-    ...base,
-    ref: r.ref || null,
-    projectId: r.project_opportunity_id || null,
-    remedialKind: r.kind || null,
-    reason: r.reason || null,
-    category: r.category || null,
-    reportedVia: r.reported_via || null,
-    takenByUserId: r.taken_by_user_id || null,
-    reportedAt: r.reported_at ? toDateString(r.reported_at) : null
+    id: c.contact_id,
+    name: [c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || c.phone || 'Contact',
+    email: c.email || null,
+    phone: c.phone || null,
+    role: c.contact_type || null,
+    address: [c.address1, c.city].filter(Boolean).join(', ') || null,
+    postcode: c.postal_code || null
   };
 }
 
-function toDateString(d) {
-  if (typeof d === 'string') return d.slice(0, 10);
-  // DATE columns come back as local-midnight Date objects from node-pg.
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+function shapeOpp(o) {
+  return {
+    id: o.opportunity_id,
+    name: o.name,
+    status: o.status,
+    value: o.monetary_value == null ? null : Number(o.monetary_value),
+    pipeline: o.pipeline_name,
+    stage: o.current_stage_name
+  };
 }
 
-operationsRouter.get(['/projects', '/remedials'], async (req, res, next) => {
-  const locationId = req.locationId;
-  const kind = KIND_BY_PATH[req.path.replace(/^\//, '')];
-  const status = (req.query.status || 'open').toString();
-  const q = (req.query.q || '').toString().trim().slice(0, 100);
+const jobsOf = (ctx, kind) => ctx.rows.filter((r) => r.kind === kind);
+
+function brief(j) {
+  return { id: j.id, kind: j.kind, number: j.number, address: j.address, postcode: j.postcode, name: j.name };
+}
+
+// ── Meta: stages, fields and options for the dashboard ───────────────
+
+operationsRouter.get('/meta', async (req, res, next) => {
   try {
-    const out = await withTenant(locationId, async (client) => {
-      const settings = await loadSettings(client, locationId);
-      const pipelineId = pipelineIdFor(settings, kind);
-      if (!pipelineId) return { connected: false, jobs: [] };
-      const params = [locationId, pipelineId];
-      let sql = jobSql(kind);
-      if (status !== 'all') {
-        params.push(status);
-        sql += ` AND o.status = $${params.length}`;
-      }
-      if (q) {
-        params.push(`%${q.replace(/[%_]/g, (m) => `\\${m}`)}%`);
-        const p = `$${params.length}`;
-        sql += ` AND (o.name ILIKE ${p} OR c.first_name ILIKE ${p} OR c.last_name ILIKE ${p}
-                     OR c.address1 ILIKE ${p} OR o.postcode ILIKE ${p}
-                     OR ${kind === 'project' ? 'j.job_number' : 'j.ref'} ILIKE ${p})`;
-      }
-      sql += ' ORDER BY o.updated_at DESC NULLS LAST LIMIT 500';
-      const { rows } = await client.query(sql, params);
-      return { connected: true, jobs: rows.map((r) => shapeJob(kind, r)) };
-    });
-    res.json({ ...out, stages: stagesFor(kind) });
-  } catch (err) {
-    sendError(res, next, err, `GET /api/ops/${kind}s`, { locationId });
-  }
-});
-
-// ── One job ──────────────────────────────────────────────────────────
-
-/** The job's opportunity, which must be in the mapped pipeline. */
-async function loadJob(client, locationId, kind, opportunityId) {
-  const settings = await loadSettings(client, locationId);
-  const pipelineId = pipelineIdFor(settings, kind);
-  if (!pipelineId) {
-    throw new OpsError(
-      `The ${kind === 'project' ? 'Operations' : 'Remedials'} pipeline is not set up yet`,
-      409, null, 'not_connected'
-    );
-  }
-  const { rows: [r] } = await client.query(
-    `${jobSql(kind)} AND o.opportunity_id = $3`,
-    [locationId, pipelineId, opportunityId]
-  );
-  if (!r) throw new OpsError(`That ${kind} was not found in the ${kind === 'project' ? 'Operations' : 'Remedials'} pipeline`, 404);
-  return { row: r, job: shapeJob(kind, r), settings, pipelineId };
-}
-
-/** Create the job's own row the first time anyone looks at it. */
-async function ensureJobRow(client, locationId, kind, opportunityId, userId) {
-  const { rowCount } = await client.query(
-    `INSERT INTO ${TABLE[kind]} (location_id, opportunity_id, created_by)
-     VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-    [locationId, opportunityId, userId || null]
-  );
-  if (rowCount && kind === 'project') {
-    const issued = await issueJobNumber(client, locationId, null);
-    if (issued) {
-      await client.query(
-        'UPDATE projects SET job_number = $3 WHERE location_id = $1 AND opportunity_id = $2',
-        [locationId, opportunityId, issued]
-      );
+    const schemas = await getSchemas(req.locationId);
+    const fields = {};
+    for (const kind of Object.keys(KINDS)) {
+      fields[kind] = (schemas[kind]?.fields || []).map((f) => ({ key: f.key, name: f.name, dataType: f.dataType, options: f.options }));
     }
-  }
-}
-
-/** Seed a stage's checklist from its template, once per job and stage. */
-async function seedSteps(client, locationId, kind, opportunityId, stageKey, userId) {
-  if (!stageKey) return;
-  const { rowCount } = await client.query(
-    `INSERT INTO ops_stage_seeds (location_id, opportunity_id, stage_key)
-     VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-    [locationId, opportunityId, stageKey]
-  );
-  if (!rowCount) return;
-  const titles = templateSteps(kind, stageKey);
-  for (let i = 0; i < titles.length; i++) {
-    await client.query(
-      `INSERT INTO ops_steps (location_id, job_kind, opportunity_id, stage_key, position, title, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [locationId, kind, opportunityId, stageKey, i, titles[i], userId || null]
-    );
-  }
-}
-
-const shapeStep = (s) => ({
-  id: s.id,
-  stageKey: s.stage_key,
-  position: s.position,
-  title: s.title,
-  assigneeUserId: s.assignee_user_id,
-  assigneeName: s.assignee_name || null,
-  dueOn: s.due_on ? toDateString(s.due_on) : null,
-  done: s.done_at != null,
-  doneAt: s.done_at
+    const me = await withTenant(req.locationId, async (client) => {
+      const { rows: [u] } = await client.query('SELECT user_id, name, email FROM users WHERE location_id = $1 AND user_id = $2', [req.locationId, req.session?.userId || '']);
+      return u ? { id: u.user_id, name: u.name, email: u.email } : { id: req.session?.userId || null, name: null, email: null };
+    });
+    res.json({
+      stages: { project: stagesOf(schemas.project, 'project'), remedial: stagesOf(schemas.remedial, 'remedial') },
+      fields,
+      labels: Object.fromEntries(Object.entries(schemas).map(([k, s]) => [k, s.labels || {}])),
+      me
+    });
+  } catch (err) { sendError(res, next, err, 'GET /api/ops/meta', { locationId: req.locationId }); }
 });
 
-async function listSteps(client, locationId, opportunityId) {
-  const { rows } = await client.query(
-    `SELECT s.*, u.name AS assignee_name FROM ops_steps s
-       LEFT JOIN users u ON u.location_id = s.location_id AND u.user_id = s.assignee_user_id
-      WHERE s.location_id = $1 AND s.opportunity_id = $2
-      ORDER BY s.stage_key, s.position, s.created_at`,
-    [locationId, opportunityId]
-  );
-  return rows.map(shapeStep);
-}
+// ── Set up: what was found in GHL, and the sync ──────────────────────
 
-async function timeSummary(client, locationId, opportunityId) {
-  const { rows: [t] } = await client.query(
-    `SELECT COALESCE(SUM(hours), 0)::float AS total,
-            COALESCE(SUM(hours) FILTER (WHERE work_date >= date_trunc('week', now())::date), 0)::float AS this_week
-       FROM ops_time_entries
-      WHERE location_id = $1 AND opportunity_id = $2 AND deleted_at IS NULL`,
-    [locationId, opportunityId]
-  );
-  const { rows: [top] } = await client.query(
-    `SELECT activity, SUM(hours)::float AS hours FROM ops_time_entries
-      WHERE location_id = $1 AND opportunity_id = $2 AND deleted_at IS NULL
-      GROUP BY activity ORDER BY SUM(hours) DESC, activity LIMIT 1`,
-    [locationId, opportunityId]
-  );
-  return { total: t.total, thisWeek: t.this_week, biggest: top || null };
-}
+export const REQUIRED = {
+  project: ['project_number', 'project_pipeline_stage', ...JOB_FACTS.project],
+  remedial: ['remedial_number', 'remedial_pipeline_stage', ...JOB_FACTS.remedial],
+  task: [...CHILD_FIELDS.task, 'parent_type', 'parent_number'],
+  note: [...CHILD_FIELDS.note, 'parent_type', 'parent_number'],
+  order: [...CHILD_FIELDS.order, 'parent_type', 'parent_number'],
+  time: [...CHILD_FIELDS.time, 'parent_type', 'parent_number']
+};
 
-operationsRouter.get(['/projects/:id', '/remedials/:id'], async (req, res, next) => {
-  const locationId = req.locationId;
-  const kind = KIND_BY_PATH[req.path.split('/')[1]];
-  const opportunityId = req.params.id;
-  const userId = req.session?.userId || null;
+operationsRouter.get('/setup', async (req, res, next) => {
   try {
-    const out = await withTenant(locationId, async (client) => {
-      const { job, pipelineId } = await loadJob(client, locationId, kind, opportunityId);
-      await ensureJobRow(client, locationId, kind, opportunityId, userId);
-      await seedSteps(client, locationId, kind, opportunityId, job.stageKey, userId);
-      const fresh = await loadJob(client, locationId, kind, opportunityId);
-      const match = await stageMatch(client, locationId, pipelineId, kind);
-      const steps = await listSteps(client, locationId, opportunityId);
-      const tasks = await taskStore().listForJob(client, { locationId, opportunityId });
-      const time = await timeSummary(client, locationId, opportunityId);
-
-      // Links between the two kinds of job.
-      let related = [];
-      if (kind === 'project') {
-        const { rows } = await client.query(
-          `SELECT r.opportunity_id, r.ref, o.name, o.current_stage_name
-             FROM remedials r
-             LEFT JOIN opportunities o ON o.location_id = r.location_id AND o.opportunity_id = r.opportunity_id
-            WHERE r.location_id = $1 AND r.project_opportunity_id = $2`,
-          [locationId, opportunityId]
-        );
-        related = rows.map((r) => ({
-          kind: 'remedial', id: r.opportunity_id, label: r.ref || r.name || 'Remedial',
-          stageKey: stageKeyForName('remedial', r.current_stage_name)
-        }));
-      } else if (fresh.job.projectId) {
-        const { rows: [p] } = await client.query(
-          `SELECT p.job_number, o.name, o.custom_fields FROM opportunities o
-             LEFT JOIN projects p ON p.location_id = o.location_id AND p.opportunity_id = o.opportunity_id
-            WHERE o.location_id = $1 AND o.opportunity_id = $2`,
-          [locationId, fresh.job.projectId]
-        );
-        if (p) {
-          related = [{
-            kind: 'project', id: fresh.job.projectId,
-            label: resolveJobNumber(p.job_number, p.custom_fields) || p.name || 'Project'
-          }];
-        }
-      }
-
+    const schemas = await getSchemas(req.locationId, { force: req.query.refresh === '1' });
+    const counts = await withTenant(req.locationId, async (client) => {
+      const { rows } = await client.query(
+        'SELECT kind, count(*)::int AS n FROM ops_records WHERE location_id = $1 AND deleted_at IS NULL GROUP BY kind', [req.locationId]
+      );
+      return Object.fromEntries(rows.map((r) => [r.kind, r.n]));
+    });
+    const objects = Object.entries(KINDS).map(([kind, spec]) => {
+      const s = schemas[kind];
+      const have = fieldMap(s);
       return {
-        job: fresh.job,
-        stages: stagesFor(kind).map((s) => ({ ...s, mapped: Boolean(match.byKey[s.key]) })),
-        stagesOk: match.ok,
-        steps,
-        tasks: tasks.map((t) => ({
-          id: t.task_id, title: t.title, status: t.status, dueAt: t.due_at,
-          assignedTo: t.assigned_to, assignedToName: t.assigned_to_name,
-          contactId: t.contact_id, stageKey: t.stage_key
-        })),
-        time,
-        related,
-        activities: TIME_ACTIVITIES[kind],
-        jobNumberEditable: jobNumberIsEditable()
+        kind,
+        objectKey: spec.objectKey,
+        label: s?.labels?.plural || spec.label,
+        present: Boolean(s),
+        fields: s?.fields?.length || 0,
+        missing: s ? REQUIRED[kind].filter((k) => !have.has(k)) : REQUIRED[kind],
+        records: counts[kind] || 0,
+        links: (s?.associations || []).length
       };
     });
-    res.json(out);
-  } catch (err) {
-    sendError(res, next, err, `GET /api/ops/${kind}s/:id`, { locationId, opportunityId });
-  }
+    res.json({ objects, sync: await syncState(req.locationId), stages: { project: stagesOf(schemas.project, 'project'), remedial: stagesOf(schemas.remedial, 'remedial') } });
+  } catch (err) { sendError(res, next, err, 'GET /api/ops/setup', { locationId: req.locationId }); }
 });
 
-// The facts a person may change, per kind: body key → [column, validate].
-const text = (max) => (v) => {
-  if (v === null || v === '') return null;
-  if (typeof v !== 'string' || v.length > max) throw new OpsError(`Keep it under ${max} characters`);
-  return v.trim() || null;
-};
-const date = (v) => {
-  if (v === null || v === '') return null;
-  if (!isDate(v)) throw new OpsError('Use a date like 2026-12-03');
-  return v;
-};
-const userRef = text(64);
+operationsRouter.post('/sync', async (req, res, next) => {
+  try {
+    const r = await fullSync(req.locationId);
+    res.json({ ok: true, ...r, sync: await syncState(req.locationId) });
+  } catch (err) { sendError(res, next, err, 'POST /api/ops/sync', { locationId: req.locationId }); }
+});
 
-const FACTS = {
-  project: {
-    jobNumber: ['job_number', text(40)],
-    businessId: ['business_id', text(64)],
-    showroomUserId: ['showroom_user_id', userRef],
-    orderingUserId: ['ordering_user_id', userRef],
-    adminUserId: ['admin_user_id', userRef],
-    fitterName: ['fitter_name', text(120)],
-    installStart: ['install_start', date],
-    installEnd: ['install_end', date]
-  },
-  remedial: {
-    ref: ['ref', text(40)],
-    projectId: ['project_opportunity_id', text(64)],
-    remedialKind: ['kind', (v) => {
-      if (v === null || v === '') return null;
-      if (v !== 'product' && v !== 'other') throw new OpsError('Type is product or other');
-      return v;
-    }],
-    reason: ['reason', text(80)],
-    category: ['category', text(80)],
-    fitterName: ['fitter_name', text(120)],
-    reportedVia: ['reported_via', text(80)],
-    takenByUserId: ['taken_by_user_id', userRef],
-    reportedAt: ['reported_at', date]
-  }
-};
+// ── Overview (s2) ────────────────────────────────────────────────────
 
-/** Validate a facts patch → [[column, value]]. Exported for its test. */
-export function buildFactsPatch(kind, body) {
-  const spec = FACTS[kind];
-  const out = [];
-  for (const [key, value] of Object.entries(body || {})) {
-    const entry = spec[key];
-    if (!entry) throw new OpsError(`${key} cannot be changed here`, 400, key);
-    if ((key === 'jobNumber') && !jobNumberIsEditable()) {
-      throw new OpsError('Job numbers come from the CRM and cannot be typed here', 400, key);
-    }
-    try {
-      out.push([entry[0], entry[1](value)]);
-    } catch (e) {
-      if (e instanceof OpsError) { e.field = key; }
-      throw e;
-    }
+async function appointmentsAhead(locationId, days) {
+  return withTenant(locationId, async (client) => {
+    const { rows } = await client.query(
+      `SELECT appointment_id, title, starts_at, ends_at, assigned_user_name, appointment_status
+         FROM appointments
+        WHERE location_id = $1 AND deleted_at IS NULL
+          AND starts_at >= date_trunc('day', now()) AND starts_at < date_trunc('day', now()) + ($2 || ' days')::interval
+          AND coalesce(appointment_status, '') NOT IN ('cancelled', 'invalid')
+        ORDER BY starts_at`,
+      [locationId, String(days)]
+    );
+    return rows;
+  });
+}
+
+/** Which job an appointment is for: its title carries the job number. */
+export function jobForTitle(title, jobsByNumber) {
+  const text = String(title || '').toLowerCase();
+  let best = null;
+  for (const [num, job] of jobsByNumber) {
+    if (num && text.includes(num.toLowerCase()) && (!best || num.length > best.number.length)) best = job;
   }
-  if (out.length === 0) throw new OpsError('Nothing to change');
+  return best;
+}
+
+const isReadyToBook = (j) => /ready.?to.?book/i.test(`${j.stage?.key} ${j.stage?.label}`);
+
+operationsRouter.get('/overview', async (req, res, next) => {
+  try {
+    const ctx = await loadCtx(req.locationId, { userId: req.session?.userId });
+    const projects = jobsOf(ctx, 'project').map(ctx.shape);
+    const remedials = jobsOf(ctx, 'remedial').map(ctx.shape);
+    const mineOnly = req.query.mine === '1';
+    const pick = (list) => (mineOnly ? list.filter((j) => j.mine) : list);
+    const live = pick(projects.filter((j) => !j.closed));
+    const openRem = pick(remedials.filter((j) => !j.closed));
+
+    const lines = [...live, ...openRem].flatMap((j) => ctx.kidsOf(j).order.map((o) => {
+      const status = labelOf(ctx.schemas.order, 'order_status', o.props?.order_status);
+      return { id: o.record_id, job: brief(j), item: o.props?.item || 'Order line', supplier: ctx.supplierOf(o), state: orderState(status), status, neededBy: fromGhl({ dataType: 'DATE' }, o.props?.needed_by_date) };
+    }));
+    const in7 = isoDay(Date.now() + 7 * 864e5);
+    const atRisk = lines.filter((l) => (l.state === 'waiting' || l.state === 'to_order') && l.neededBy && l.neededBy <= in7);
+    const toBook = [
+      ...lines.filter((l) => l.state === 'to_book').map((l) => ({ what: `${l.job.number} · ${l.item}`, job: l.job, kind: 'order' })),
+      ...openRem.filter(isReadyToBook).map((j) => ({ what: `${j.number} · ${j.name || 'Remedial'}`, job: brief(j), kind: 'remedial' }))
+    ];
+
+    const jobsByNumber = new Map([...projects, ...remedials].filter((j) => j.number).map((j) => [j.number, j]));
+    const appts = (await appointmentsAhead(req.locationId, 14)).map((a) => {
+      const job = jobForTitle(a.title, jobsByNumber);
+      return job ? {
+        id: a.appointment_id, job: brief(job), title: a.title, startsAt: a.starts_at, endsAt: a.ends_at,
+        team: a.assigned_user_name, ready: job.attention.length === 0, readyLabel: job.attention[0]?.problem || 'Ready'
+      } : null;
+    }).filter(Boolean).filter((a) => !mineOnly || jobsByNumber.get(a.job.number)?.mine);
+    const firstFixes = appts.filter((a) => /1st\s*fix|first\s*fix/i.test(a.title));
+
+    const updatesDue = [...live, ...openRem].filter((j) => j.nextUpdateDue && j.nextUpdateDue <= ctx.today)
+      .map((j) => ({ job: brief(j), due: j.nextUpdateDue, last: fromGhl({ dataType: 'DATE' }, ctx.recordById.get(j.id)?.props?.last_client_update_sent) }));
+
+    const month = ctx.today.slice(0, 7);
+    const invoices = live.flatMap((j) => (j.payments || []).filter((p) => p.name !== 'Dep' && p.date && p.date.startsWith(month))
+      .map((p) => ({ job: brief(j), invoice: p.name === 'Order' ? 'Order invoice' : 'Final invoice', amount: p.amount, date: p.date, state: p.state, status: p.label || 'Not raised' })));
+
+    res.json({
+      today: ctx.today,
+      me: ctx.me ? { name: ctx.me.name } : null,
+      kpis: {
+        liveProjects: live.length,
+        totalProjects: pick(projects).length,
+        firstFixes: firstFixes.length,
+        firstFixesNotReady: firstFixes.filter((a) => !a.ready).length,
+        deliveriesAtRisk: atRisk.length,
+        stillToBook: toBook.length,
+        openRemedials: openRem.length,
+        readyToBook: openRem.filter(isReadyToBook).length,
+        clientUpdatesDue: updatesDue.length
+      },
+      needsAttention: live.filter((j) => j.attention.length).map((j) => ({ job: brief(j), ...j.attention[0], more: j.attention.length - 1 })).slice(0, 12),
+      stillToBook: toBook.slice(0, 12),
+      comingUp: appts.slice(0, 12),
+      clientUpdates: updatesDue.slice(0, 12),
+      remedials: [...openRem].sort((a, b) => (b.daysOpen || 0) - (a.daysOpen || 0)).slice(0, 8)
+        .map((j) => ({ job: brief(j), issue: [j.name, j.postcode].filter(Boolean).join(' · '), status: j.stage?.label || '—', daysOpen: j.daysOpen })),
+      invoices
+    });
+  } catch (err) { sendError(res, next, err, 'GET /api/ops/overview', { locationId: req.locationId }); }
+});
+
+// ── Lists and boards (s3, s4, s5, s14) ───────────────────────────────
+
+operationsRouter.get('/jobs', async (req, res, next) => {
+  const kind = req.query.kind === 'remedial' ? 'remedial' : 'project';
+  try {
+    const ctx = await loadCtx(req.locationId, { userId: req.session?.userId });
+    const jobs = jobsOf(ctx, kind).map(ctx.shape);
+    const out = { kind, stages: ctx.stages[kind], jobs };
+    if (kind === 'remedial') {
+      const since = isoDay(Date.now() - 90 * 864e5);
+      const byReason = {};
+      for (const j of jobs) if ((j.reportedDate || '') >= since) byReason[j.reason || 'No reason given'] = (byReason[j.reason || 'No reason given'] || 0) + 1;
+      out.reasons = Object.entries(byReason).map(([reason, n]) => ({ reason, n })).sort((a, b) => b.n - a.n);
+    }
+    res.json(out);
+  } catch (err) { sendError(res, next, err, 'GET /api/ops/jobs', { locationId: req.locationId, kind }); }
+});
+
+// ── One job (s6–s13, s15–s22) ────────────────────────────────────────
+
+async function appointmentsFor(locationId, number) {
+  if (!number) return [];
+  return withTenant(locationId, async (client) => {
+    const { rows } = await client.query(
+      `SELECT appointment_id, title, starts_at, ends_at, assigned_user_name, appointment_status
+         FROM appointments
+        WHERE location_id = $1 AND deleted_at IS NULL AND title ILIKE '%' || $2 || '%'
+        ORDER BY starts_at`,
+      [locationId, number]
+    );
+    return rows;
+  });
+}
+
+function shapeChild(ctx, row) {
+  const kind = row.kind;
+  const schema = ctx.schemas[kind];
+  const p = row.props || {};
+  const facts = readFacts(schema, p);
+  const base = { id: row.record_id, kind, facts, createdAt: row.ghl_created_at, updatedAt: row.ghl_updated_at };
+  if (kind === 'task') {
+    return { ...base, title: p.task_title || 'Task', done: taskIsDone(schema, p), due: facts.due_date, assignee: labelOf(schema, 'task_assignee', p.task_assignee),
+      stage: row.stage || null, stageLabel: labelOf(schema, 'stage', p.stage), step: isStepFor(row, row.stage), status: labelOf(schema, 'status', p.status) };
+  }
+  if (kind === 'order') {
+    const status = labelOf(schema, 'order_status', p.order_status);
+    return { ...base, item: p.item || 'Order line', supplier: ctx.supplierOf(row), status, state: orderState(status), deliverTo: labelOf(schema, 'deliver_to', p.deliver_to) };
+  }
+  if (kind === 'note') {
+    return { ...base, title: p.note_title || 'Note', type: labelOf(schema, 'note_type', p.note_type), by: labelOf(schema, 'written_by', p.written_by), date: facts.note_date };
+  }
+  return { ...base, title: p.entry_title || '', person: labelOf(schema, 'person', p.person), activity: labelOf(schema, 'activity_type', p.activity_type), hours: facts.hours, date: facts.entry_date };
+}
+
+async function jobDetail(locationId, userId, id) {
+  const ctx = await loadCtx(locationId, { userId });
+  const row = ctx.recordById.get(id);
+  if (!row || !JOB_KINDS.includes(row.kind)) throw new OpsError('That project or remedial was not found — it may have been deleted in GHL.', 404);
+  const kind = row.kind;
+  const job = ctx.shape(row);
+  const kids = ctx.kidsOf(row);
+  const links = ctx.linksOf.get(id) || { contacts: [], companies: [], opportunity: null, records: [] };
+  const stages = ctx.stages[kind].map((s, i) => ({ ...s, state: job.stage && i < job.stage.index ? 'done' : (job.stage && i === job.stage.index ? 'current' : 'todo') }));
+  const tasks = kids.task.map((t) => shapeChild(ctx, t)).sort((a, b) => (a.done - b.done) || String(a.due || '9999').localeCompare(String(b.due || '9999')));
+  const time = kids.time.map((t) => shapeChild(ctx, t)).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  const related = links.records.map((rid) => ctx.recordById.get(rid)).filter((r) => r && JOB_KINDS.includes(r.kind));
+  let remedials = [];
+  let project = null;
+  if (kind === 'project') {
+    const byLink = related.filter((r) => r.kind === 'remedial');
+    const byNumber = jobsOf(ctx, 'remedial').filter((r) => String(r.number || '').toUpperCase().startsWith(`R-${String(row.number || '').toUpperCase()}-`));
+    remedials = [...new Map([...byLink, ...byNumber].map((r) => [r.record_id, r])).values()].map(ctx.shape);
+  } else {
+    const p = related.find((r) => r.kind === 'project')
+      || jobsOf(ctx, 'project').find((r) => r.number && String(row.number || '').toUpperCase().startsWith(`R-${r.number.toUpperCase()}-`));
+    project = p ? { ...ctx.shape(p), facts: readFacts(ctx.schemas.project, p.props) } : null;
+  }
+  const appts = (await appointmentsFor(locationId, row.number)).map((a) => ({ id: a.appointment_id, title: a.title, startsAt: a.starts_at, endsAt: a.ends_at, who: a.assigned_user_name, status: a.appointment_status }));
+  return {
+    job,
+    facts: readFacts(ctx.schemas[kind], row.props),
+    labels: Object.fromEntries((ctx.schemas[kind]?.fields || []).filter((f) => f.options?.length).map((f) => [f.key, labelOf(ctx.schemas[kind], f.key, row.props?.[f.key])])),
+    stages,
+    steps: job.stage ? tasks.filter((t) => t.step && t.stage === job.stage.key) : [],
+    tasks,
+    orders: kids.order.map((o) => shapeChild(ctx, o)).sort((a, b) => String(a.facts.needed_by_date || '9999').localeCompare(String(b.facts.needed_by_date || '9999'))),
+    deliveries: deliveriesOf(kids.order, ctx.schemas.order),
+    notes: kids.note.map((n) => shapeChild(ctx, n)).sort((a, b) => String(b.date || b.createdAt || '').localeCompare(String(a.date || a.createdAt || ''))),
+    time,
+    timeTotal: time.reduce((s, t) => s + (Number(t.hours) || 0), 0),
+    payments: kind === 'project' ? paymentsOf(row.props, ctx.schemas.project) : null,
+    people: { contacts: links.contacts, companies: links.companies, opportunity: links.opportunity },
+    remedials,
+    project,
+    appointments: appts
+  };
+}
+
+operationsRouter.get('/jobs/:id', async (req, res, next) => {
+  try {
+    res.json(await jobDetail(req.locationId, req.session?.userId, req.params.id));
+  } catch (err) { sendError(res, next, err, 'GET /api/ops/jobs/:id', { locationId: req.locationId, id: req.params.id }); }
+});
+
+function channelName(c) {
+  const s = String(c || '').toLowerCase();
+  if (s.includes('whatsapp')) return 'WhatsApp';
+  if (s.includes('sms')) return 'SMS';
+  if (s.includes('email')) return 'Email';
+  if (s.includes('call') || s.includes('phone')) return 'Call';
+  return s ? s[0].toUpperCase() + s.slice(1) : 'Message';
+}
+
+// Activity (s12, s21): the job's contacts' conversations, its notes and time.
+operationsRouter.get('/jobs/:id/activity', async (req, res, next) => {
+  try {
+    const d = await jobDetail(req.locationId, req.session?.userId, req.params.id);
+    const contactIds = d.people.contacts.map((c) => c.id);
+    const nameOf = new Map(d.people.contacts.map((c) => [c.id, c.name]));
+    const messages = contactIds.length ? await withTenant(req.locationId, async (client) => {
+      const { rows } = await client.query(
+        `SELECT message_id, contact_id, message_timestamp, message_body, message_direction, message_channel, is_call, sender_name, call_duration_seconds, subject
+           FROM messages
+          WHERE location_id = $1 AND contact_id = ANY($2) AND deleted_at IS NULL
+          ORDER BY message_timestamp DESC NULLS LAST LIMIT 80`,
+        [req.locationId, contactIds]
+      );
+      return rows;
+    }) : [];
+    const items = [
+      ...messages.map((m) => ({
+        id: `m:${m.message_id}`, when: m.message_timestamp, type: m.is_call ? 'Call' : channelName(m.message_channel),
+        who: m.message_direction === 'inbound' ? (nameOf.get(m.contact_id) || 'Client') : (m.sender_name || 'Team'),
+        what: m.is_call ? `${m.message_direction === 'inbound' ? 'Inbound' : 'Outbound'} call${m.call_duration_seconds ? ` · ${Math.round(m.call_duration_seconds / 60)} min` : ''}` : String(m.subject || m.message_body || '').slice(0, 300),
+        group: m.is_call ? 'calls' : 'client', contactId: m.contact_id
+      })),
+      ...d.notes.map((n) => ({ id: `n:${n.id}`, when: n.date || n.createdAt, type: 'Note', who: n.by || 'Team', what: n.title, group: 'team' })),
+      ...d.time.map((t) => ({ id: `t:${t.id}`, when: t.date || t.createdAt, type: 'Time', who: t.person || 'Team', what: `${t.activity || 'Time'} · ${Number(t.hours || 0).toFixed(1)} hrs`, group: 'team' }))
+    ].sort((a, b) => String(b.when || '').localeCompare(String(a.when || '')));
+    res.json({ items, contacts: d.people.contacts });
+  } catch (err) { sendError(res, next, err, 'GET /api/ops/jobs/:id/activity', { locationId: req.locationId, id: req.params.id }); }
+});
+
+// ── Writes ───────────────────────────────────────────────────────────
+
+/** Validate a {field: value} patch against the schema → GHL properties. */
+export function buildProps(schema, allowed, patch) {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new OpsError('Nothing to change');
+  const fm = fieldMap(schema);
+  const props = {};
+  for (const [k, v] of Object.entries(patch)) {
+    if (!allowed.includes(k)) throw new OpsError(`${k} cannot be changed here`, 400, k);
+    const f = fm.get(k);
+    if (!f) throw new OpsError(`${k} does not exist on this object in GHL — check Set up`, 400, k);
+    props[k] = toGhl(f, v);
+  }
+  if (!Object.keys(props).length) throw new OpsError('Nothing to change');
+  return props;
+}
+
+/** Like buildProps but skips unknown or empty fields instead of refusing. */
+export function buildPropsLenient(schema, allowed, patch) {
+  if (!patch || typeof patch !== 'object') return {};
+  const fm = fieldMap(schema);
+  const out = {};
+  for (const [k, v] of Object.entries(patch)) {
+    if (!allowed.includes(k) || !fm.has(k) || v === undefined || v === '' || v === null) continue;
+    out[k] = toGhl(fm.get(k), v);
+  }
   return out;
 }
 
-operationsRouter.patch(['/projects/:id', '/remedials/:id'], async (req, res, next) => {
-  const locationId = req.locationId;
-  const kind = KIND_BY_PATH[req.path.split('/')[1]];
-  const opportunityId = req.params.id;
-  try {
-    const patch = buildFactsPatch(kind, req.body);
-    const out = await withTenant(locationId, async (client) => {
-      const { job } = await loadJob(client, locationId, kind, opportunityId);
-      await ensureJobRow(client, locationId, kind, opportunityId, req.session?.userId);
-      const sets = patch.map(([col], i) => `${col} = $${i + 3}`);
-      const vals = patch.map(([, v]) => v);
-      const start = patch.find(([c]) => c === 'install_start');
-      const end = patch.find(([c]) => c === 'install_end');
-      if (start && end && start[1] && end[1] && end[1] < start[1]) {
-        throw new OpsError('The install cannot end before it starts', 400, 'installEnd');
-      }
-      if (kind === 'remedial') {
-        const proj = patch.find(([c]) => c === 'project_opportunity_id');
-        if (proj && proj[1] === opportunityId) throw new OpsError('A remedial cannot be its own project', 400, 'projectId');
-      }
-      await client.query(
-        `UPDATE ${TABLE[kind]} SET ${sets.join(', ')}, updated_at = now()
-          WHERE location_id = $1 AND opportunity_id = $2`,
-        [locationId, opportunityId, ...vals]
-      );
-      return (await loadJob(client, locationId, kind, opportunityId)).job || job;
-    });
-    res.json({ job: out });
-  } catch (err) {
-    sendError(res, next, err, `PATCH /api/ops/${kind}s/:id`, { locationId, opportunityId });
-  }
-});
-
-// ── Stage moves (a GHL write, like dragging a deal on the board) ─────
-
-async function moveToStage(locationId, kind, opportunityId, stageKey) {
-  const target = await withTenant(locationId, async (client) => {
-    const { pipelineId } = await loadJob(client, locationId, kind, opportunityId);
-    const match = await stageMatch(client, locationId, pipelineId, kind);
-    const stageId = match.byKey[stageKey];
-    if (!stageId) {
-      throw new OpsError('That stage is not in the GHL pipeline yet — check the set-up screen', 409, 'stageKey', 'stage_unmapped');
-    }
-    return { pipelineId, stageId };
-  });
-  const install = await getActiveInstall(locationId);
-  if (!install) {
-    const why = await explainInactiveInstall(locationId);
-    throw new OpsError(userMessage(why), 409);
-  }
-  await updateGhlOpportunity(install, opportunityId, {
-    pipelineId: target.pipelineId, pipelineStageId: target.stageId
-  });
-  // Our row follows by the OpportunityStageUpdate webhook; mirror it now so
-  // the reload straight after this does not show the old stage.
-  await withTenant(locationId, (client) => client.query(
-    `UPDATE opportunities o SET current_stage_id = $3,
-            current_stage_name = COALESCE((SELECT name FROM pipeline_stages s
-              WHERE s.location_id = o.location_id AND s.stage_id = $3), o.current_stage_name),
-            updated_at = now()
-      WHERE o.location_id = $1 AND o.opportunity_id = $2`,
-    [locationId, opportunityId, target.stageId]
-  ));
+async function loadRow(locationId, id) {
+  const row = await withTenant(locationId, (client) => getRow(client, locationId, id));
+  if (!row) throw new OpsError('That record was not found — it may have been deleted in GHL. Try Sync now.', 404);
+  return row;
 }
 
-operationsRouter.put(['/projects/:id/stage', '/remedials/:id/stage'], async (req, res, next) => {
-  const locationId = req.locationId;
-  const kind = KIND_BY_PATH[req.path.split('/')[1]];
-  const opportunityId = req.params.id;
-  const stageKey = (req.body?.stageKey || '').toString();
+/** Save to GHL, then copy what GHL now holds. */
+async function writeThrough(locationId, install, schemas, row, props) {
+  const updated = await updateRecord(install, row.object_key, row.record_id, props);
+  const properties = updated?.properties && Object.keys(updated.properties).length
+    ? updated.properties
+    : { ...row.props, ...props };
+  const rec = { id: row.record_id, properties, createdAt: updated?.createdAt || null, updatedAt: updated?.updatedAt || null };
+  return withTenant(locationId, (client) => upsertRecord(client, locationId, row.kind, rec, schemas[row.kind]));
+}
+
+operationsRouter.patch('/jobs/:id', async (req, res, next) => {
   try {
-    if (!stagesFor(kind).some((s) => s.key === stageKey)) throw new OpsError('Choose a stage', 400, 'stageKey');
-    await moveToStage(locationId, kind, opportunityId, stageKey);
-    res.json({ ok: true, stageKey });
-  } catch (err) {
-    sendError(res, next, err, `PUT /api/ops/${kind}s/:id/stage`, { locationId, opportunityId });
-  }
+    const row = await loadRow(req.locationId, req.params.id);
+    if (!JOB_KINDS.includes(row.kind)) throw new OpsError('Not a project or remedial', 400);
+    const schemas = await getSchemas(req.locationId);
+    const props = buildProps(schemas[row.kind], [...JOB_FACTS[row.kind], KINDS[row.kind].number], req.body?.props);
+    const install = await installFor(req.locationId);
+    await writeThrough(req.locationId, install, schemas, row, props);
+    res.json({ ok: true });
+  } catch (err) { sendError(res, next, err, 'PATCH /api/ops/jobs/:id', { locationId: req.locationId, id: req.params.id }); }
 });
 
-// ── Checklist steps ──────────────────────────────────────────────────
+/** The association joining two object keys (either orientation). */
+export function associationBetween(schema, keyA, keyB) {
+  return (schema?.associations || []).find((a) =>
+    (a.firstObjectKey === keyA && a.secondObjectKey === keyB) || (a.firstObjectKey === keyB && a.secondObjectKey === keyA)) || null;
+}
 
-operationsRouter.post(['/projects/:id/steps', '/remedials/:id/steps'], async (req, res, next) => {
-  const locationId = req.locationId;
-  const kind = KIND_BY_PATH[req.path.split('/')[1]];
-  const opportunityId = req.params.id;
-  const b = req.body || {};
-  try {
-    const title = text(200)(b.title);
-    if (!title) throw new OpsError('Say what the step is', 400, 'title');
-    const dueOn = date(b.dueOn ?? null);
-    const step = await withTenant(locationId, async (client) => {
-      const { job } = await loadJob(client, locationId, kind, opportunityId);
-      const stageKey = b.stageKey || job.stageKey;
-      if (!stagesFor(kind).some((s) => s.key === stageKey)) throw new OpsError('Choose a stage', 400, 'stageKey');
-      const { rows: [s] } = await client.query(
-        `INSERT INTO ops_steps (location_id, job_kind, opportunity_id, stage_key, position, title,
-                                assignee_user_id, due_on, created_by)
-         VALUES ($1, $2, $3, $4,
-                 (SELECT COALESCE(MAX(position) + 1, 0) FROM ops_steps
-                   WHERE location_id = $1 AND opportunity_id = $3 AND stage_key = $4),
-                 $5, $6, $7, $8)
-         RETURNING *`,
-        [locationId, kind, opportunityId, stageKey, title, userRef(b.assigneeUserId ?? null), dueOn,
-          req.session?.userId || null]
-      );
-      return shapeStep(s);
-    });
-    res.status(201).json({ step });
-  } catch (err) {
-    sendError(res, next, err, 'POST steps', { locationId, opportunityId });
+/** An association from an object to a standard object (contact / opportunity / business). */
+export function associationToStandard(schema, objectKey, re) {
+  return (schema?.associations || []).find((a) =>
+    (a.firstObjectKey === objectKey && re.test(a.secondObjectKey || '')) || (a.secondObjectKey === objectKey && re.test(a.firstObjectKey || ''))) || null;
+}
+
+/** Link a record to another (custom or standard), honouring the association's orientation. */
+async function link(locationId, install, assoc, selfRow, otherId) {
+  if (!assoc || !otherId) return null;
+  const [a, b] = assoc.firstObjectKey === selfRow.object_key ? [selfRow.record_id, otherId] : [otherId, selfRow.record_id];
+  const rel = await createRelation(install, assoc.id, a, b);
+  if (rel?.id) await withTenant(locationId, (client) => upsertRelation(client, locationId, { ...rel, firstKey: assoc.firstObjectKey, secondKey: assoc.secondObjectKey }));
+  return rel;
+}
+
+/** Create a child record in GHL, link it to its job, copy it. */
+async function createChildRecord(locationId, install, schemas, jobRow, kind, props) {
+  const rec = await createRecord(install, KINDS[kind].objectKey, props);
+  if (!rec?.id) throw new OpsError('Your CRM did not return the new record', 502);
+  const row = await withTenant(locationId, (client) => upsertRecord(client, locationId, kind, { ...rec, properties: { ...props, ...rec.properties } }, schemas[kind]));
+  const assoc = associationBetween(schemas[kind], KINDS[kind].objectKey, jobRow.object_key);
+  if (!assoc) {
+    logger.warn({ kind, job: jobRow.object_key }, 'ops: no association defined between child and job — filed by parent number only');
+    return row;
   }
+  try {
+    await link(locationId, install, assoc, row, jobRow.record_id);
+  } catch (err) {
+    // The record exists and carries parent_number, so Deal Hub still files
+    // it under its job; only GHL's own association view misses it.
+    logger.warn({ err, kind, recordId: rec.id, job: jobRow.record_id }, 'ops: child created but its GHL link failed');
+  }
+  return row;
+}
+
+/** Make the stage steps for a stage, unless that stage already has some. */
+async function makeStepTasks(locationId, install, schemas, jobRow, stageKey) {
+  const kind = jobRow.kind;
+  const titles = templateSteps(kind, stageKey);
+  if (!titles.length || !schemas.task) return [];
+  const existing = await tasksOfJob(locationId, jobRow);
+  if (existing.some((t) => isStepFor(t, stageKey))) return [];
+  const taskSchema = schemas.task;
+  const stageOpt = findOption(fieldMap(taskSchema).get('stage')?.options || [], stageKey);
+  const made = [];
+  for (const title of titles) {
+    const props = {
+      task_title: title,
+      parent_number: jobRow.number,
+      stage_step: stepCheckboxValue(taskSchema)
+    };
+    const pt = parentTypeValue(taskSchema, kind);
+    if (pt) props.parent_type = pt;
+    const todo = todoStatusKey(taskSchema);
+    if (todo) props.status = todo;
+    if (stageOpt) props.stage = stageOpt.key;
+    made.push(await createChildRecord(locationId, install, schemas, jobRow, 'task', props));
+  }
+  return made;
+}
+
+async function tasksOfJob(locationId, jobRow) {
+  return withTenant(locationId, async (client) => {
+    const { rows } = await client.query(
+      `SELECT * FROM ops_records
+        WHERE location_id = $1 AND kind = 'task' AND deleted_at IS NULL AND lower(parent_number) = lower($2)
+          AND (parent_kind IS NULL OR parent_kind = $3)`,
+      [locationId, jobRow.number || '', jobRow.kind]
+    );
+    return rows;
+  });
+}
+
+async function moveStage(locationId, install, schemas, row, stageKey) {
+  const kind = row.kind;
+  const stages = stagesOf(schemas[kind], kind);
+  const target = findOption(stages, stageKey);
+  if (!target) throw new OpsError(`"${stageKey}" is not one of this ${KINDS[kind].label.toLowerCase()}'s stages`, 400, 'stage');
+  const updated = await writeThrough(locationId, install, schemas, row, { [KINDS[kind].stage]: target.key });
+  const made = await makeStepTasks(locationId, install, schemas, updated, target.key);
+  logger.notice({ locationId, id: row.record_id, kind, stage: target.key, steps: made.length }, 'ops: stage moved');
+  return { stage: target, stepsMade: made.length };
+}
+
+operationsRouter.put('/jobs/:id/stage', async (req, res, next) => {
+  try {
+    const row = await loadRow(req.locationId, req.params.id);
+    if (!JOB_KINDS.includes(row.kind)) throw new OpsError('Not a project or remedial', 400);
+    const schemas = await getSchemas(req.locationId);
+    const install = await installFor(req.locationId);
+    res.json({ ok: true, ...(await moveStage(req.locationId, install, schemas, row, req.body?.stage)) });
+  } catch (err) { sendError(res, next, err, 'PUT /api/ops/jobs/:id/stage', { locationId: req.locationId, id: req.params.id }); }
 });
 
 /**
- * After a step is ticked: is that stage now complete, and is it the job's
- * current stage? Then it moves on by itself. Pure so the rule is testable.
+ * After a stage step is ticked or deleted: if the job's current stage has no
+ * open steps left, move it on and make the next stage's steps.
  */
-export function shouldAdvance({ stepStageKey, currentStageKey, openInStage, totalInStage }) {
-  return Boolean(currentStageKey) && stepStageKey === currentStageKey
-    && totalInStage > 0 && openInStage === 0;
+async function advanceIfComplete(locationId, install, schemas, jobRow, stepStage) {
+  if (!jobRow || !stepStage || jobRow.stage !== stepStage) return null;
+  const tasks = await tasksOfJob(locationId, jobRow);
+  if (!stageComplete(tasks, schemas.task, stepStage, { hadSteps: true })) return null;
+  const next = nextStage(stagesOf(schemas[jobRow.kind], jobRow.kind), stepStage);
+  if (!next) return null;
+  return moveStage(locationId, install, schemas, jobRow, next.key);
 }
 
-operationsRouter.patch('/steps/:stepId', async (req, res, next) => {
-  const locationId = req.locationId;
-  const stepId = req.params.stepId;
-  const b = req.body || {};
-  try {
-    const sets = [];
-    const vals = [];
-    const add = (col, v) => { vals.push(v); sets.push(`${col} = $${vals.length + 2}`); };
-    if ('title' in b) {
-      const t = text(200)(b.title);
-      if (!t) throw new OpsError('Say what the step is', 400, 'title');
-      add('title', t);
-    }
-    if ('assigneeUserId' in b) add('assignee_user_id', userRef(b.assigneeUserId));
-    if ('dueOn' in b) add('due_on', date(b.dueOn));
-    if ('done' in b) {
-      if (typeof b.done !== 'boolean') throw new OpsError('done is true or false', 400, 'done');
-      add('done_at', b.done ? new Date() : null);
-      add('done_by', b.done ? (req.session?.userId || null) : null);
-    }
-    if (!sets.length) throw new OpsError('Nothing to change');
+// ── New project (from a won deal, or blank) ──────────────────────────
 
-    const result = await withTenant(locationId, async (client) => {
-      const { rows: [s] } = await client.query(
-        `UPDATE ops_steps SET ${sets.join(', ')}, updated_at = now()
-          WHERE location_id = $1 AND id = $2 RETURNING *`,
-        [locationId, stepId, ...vals]
-      );
-      if (!s) throw new OpsError('That step no longer exists', 404);
-      let advance = null;
-      if (b.done === true) {
-        const { job } = await loadJob(client, locationId, s.job_kind, s.opportunity_id);
-        const { rows: [c] } = await client.query(
-          `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE done_at IS NULL)::int AS open
-             FROM ops_steps WHERE location_id = $1 AND opportunity_id = $2 AND stage_key = $3`,
-          [locationId, s.opportunity_id, s.stage_key]
-        );
-        if (shouldAdvance({
-          stepStageKey: s.stage_key, currentStageKey: job.stageKey,
-          openInStage: c.open, totalInStage: c.total
-        })) {
-          advance = { kind: s.job_kind, opportunityId: s.opportunity_id, to: nextStageKey(s.job_kind, s.stage_key) };
-        }
-      }
-      return { step: shapeStep(s), advance };
+operationsRouter.get('/projects/next-number', async (req, res, next) => {
+  try {
+    const numbers = await withTenant(req.locationId, async (client) => {
+      const { rows } = await client.query("SELECT number FROM ops_records WHERE location_id = $1 AND kind = 'project'", [req.locationId]);
+      return rows.map((r) => r.number);
     });
-
-    // The stage move is a GHL write, outside the transaction: a failure there
-    // must not untick the step the person just ticked.
-    let advancedTo = null;
-    let advanceError = null;
-    if (result.advance?.to) {
-      try {
-        await moveToStage(locationId, result.advance.kind, result.advance.opportunityId, result.advance.to);
-        advancedTo = result.advance.to;
-      } catch (err) {
-        advanceError = err instanceof OpsError ? err.message : userMessage(err, 'The job could not be moved to the next stage');
-        logger.warn({ err, stepId }, 'ops: stage complete but the move failed');
-      }
-    }
-    res.json({ step: result.step, advancedTo, advanceError });
-  } catch (err) {
-    sendError(res, next, err, 'PATCH /api/ops/steps/:id', { locationId, stepId });
-  }
+    res.json({ number: nextJobNumber(numbers) });
+  } catch (err) { sendError(res, next, err, 'GET /api/ops/projects/next-number', { locationId: req.locationId }); }
 });
 
-operationsRouter.delete('/steps/:stepId', async (req, res, next) => {
-  const locationId = req.locationId;
+// Won deals not yet linked to a project — the "New project" picker.
+operationsRouter.get('/won-deals', async (req, res, next) => {
   try {
-    const { rowCount } = await withTenant(locationId, (client) => client.query(
-      'DELETE FROM ops_steps WHERE location_id = $1 AND id = $2', [locationId, req.params.stepId]
-    ));
-    if (!rowCount) return res.status(404).json({ error: 'That step no longer exists' });
-    res.json({ ok: true });
-  } catch (err) {
-    sendError(res, next, err, 'DELETE /api/ops/steps/:id', { locationId });
-  }
-});
-
-// ── Time ─────────────────────────────────────────────────────────────
-
-const shapeTime = (t) => ({
-  id: t.id,
-  userId: t.user_id,
-  who: t.worker_name || t.user_name || null,
-  workerName: t.worker_name,
-  workDate: toDateString(t.work_date),
-  hours: Number(t.hours),
-  activity: t.activity,
-  notes: t.notes
-});
-
-// One entry with its person's name — the create and edit responses need it
-// too, or a fresh row says "who: null" until the page reloads.
-async function loadTime(client, locationId, id) {
-  const { rows: [t] } = await client.query(
-    `SELECT t.*, u.name AS user_name FROM ops_time_entries t
-       LEFT JOIN users u ON u.location_id = t.location_id AND u.user_id = t.user_id
-      WHERE t.location_id = $1 AND t.id = $2`,
-    [locationId, id]
-  );
-  return shapeTime(t);
-}
-
-/** Validate a time entry. Exported for its test. */
-export function buildTimeEntry(kind, b, { partial = false } = {}) {
-  const out = {};
-  if (!partial || 'hours' in b) {
-    const h = parseHours(b.hours);
-    if (h == null) throw new OpsError('Hours must be more than 0 and at most 24', 400, 'hours');
-    out.hours = h;
-  }
-  if (!partial || 'workDate' in b) {
-    if (!isDate(b.workDate)) throw new OpsError('Choose the date the work was done', 400, 'workDate');
-    out.work_date = b.workDate;
-  }
-  if (!partial || 'activity' in b) {
-    if (!TIME_ACTIVITIES[kind].includes(b.activity)) throw new OpsError('Choose an activity', 400, 'activity');
-    out.activity = b.activity;
-  }
-  if (!partial || 'userId' in b || 'workerName' in b) {
-    const userId = userRef(b.userId ?? null);
-    const workerName = text(120)(b.workerName ?? null);
-    if (!userId && !workerName) throw new OpsError('Say who did the work', 400, 'userId');
-    out.user_id = userId;
-    out.worker_name = userId ? null : workerName;
-  }
-  if ('notes' in b) out.notes = text(500)(b.notes ?? null);
-  return out;
-}
-
-operationsRouter.get(['/projects/:id/time', '/remedials/:id/time'], async (req, res, next) => {
-  const locationId = req.locationId;
-  const kind = KIND_BY_PATH[req.path.split('/')[1]];
-  const opportunityId = req.params.id;
-  try {
-    const out = await withTenant(locationId, async (client) => {
-      await loadJob(client, locationId, kind, opportunityId);
-      const { rows } = await client.query(
-        `SELECT t.*, u.name AS user_name FROM ops_time_entries t
-           LEFT JOIN users u ON u.location_id = t.location_id AND u.user_id = t.user_id
-          WHERE t.location_id = $1 AND t.opportunity_id = $2 AND t.deleted_at IS NULL
-          ORDER BY t.work_date DESC, t.created_at DESC`,
-        [locationId, opportunityId]
-      );
-      return { entries: rows.map(shapeTime), summary: await timeSummary(client, locationId, opportunityId) };
-    });
-    res.json({ ...out, activities: TIME_ACTIVITIES[kind] });
-  } catch (err) {
-    sendError(res, next, err, 'GET time', { locationId, opportunityId });
-  }
-});
-
-operationsRouter.post(['/projects/:id/time', '/remedials/:id/time'], async (req, res, next) => {
-  const locationId = req.locationId;
-  const kind = KIND_BY_PATH[req.path.split('/')[1]];
-  const opportunityId = req.params.id;
-  try {
-    const e = buildTimeEntry(kind, req.body || {});
-    const entry = await withTenant(locationId, async (client) => {
-      await loadJob(client, locationId, kind, opportunityId);
-      const { rows: [t] } = await client.query(
-        `INSERT INTO ops_time_entries (location_id, job_kind, opportunity_id, user_id, worker_name,
-                                       work_date, hours, activity, notes, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
-        [locationId, kind, opportunityId, e.user_id, e.worker_name, e.work_date, e.hours,
-          e.activity, e.notes ?? null, req.session?.userId || null]
-      );
-      return loadTime(client, locationId, t.id);
-    });
-    res.status(201).json({ entry });
-  } catch (err) {
-    sendError(res, next, err, 'POST time', { locationId, opportunityId });
-  }
-});
-
-operationsRouter.patch('/time/:entryId', async (req, res, next) => {
-  const locationId = req.locationId;
-  try {
-    const out = await withTenant(locationId, async (client) => {
-      const { rows: [cur] } = await client.query(
-        'SELECT job_kind FROM ops_time_entries WHERE location_id = $1 AND id = $2 AND deleted_at IS NULL',
-        [locationId, req.params.entryId]
-      );
-      if (!cur) throw new OpsError('That entry no longer exists', 404);
-      const e = buildTimeEntry(cur.job_kind, req.body || {}, { partial: true });
-      const cols = Object.keys(e);
-      if (!cols.length) throw new OpsError('Nothing to change');
-      const { rows: [t] } = await client.query(
-        `UPDATE ops_time_entries SET ${cols.map((c, i) => `${c} = $${i + 3}`).join(', ')}, updated_at = now()
-          WHERE location_id = $1 AND id = $2 RETURNING *`,
-        [locationId, req.params.entryId, ...cols.map((c) => e[c])]
-      );
-      return loadTime(client, locationId, t.id);
-    });
-    res.json({ entry: out });
-  } catch (err) {
-    sendError(res, next, err, 'PATCH /api/ops/time/:id', { locationId });
-  }
-});
-
-operationsRouter.delete('/time/:entryId', async (req, res, next) => {
-  const locationId = req.locationId;
-  try {
-    const { rowCount } = await withTenant(locationId, (client) => client.query(
-      `UPDATE ops_time_entries SET deleted_at = now()
-        WHERE location_id = $1 AND id = $2 AND deleted_at IS NULL`,
-      [locationId, req.params.entryId]
-    ));
-    if (!rowCount) return res.status(404).json({ error: 'That entry no longer exists' });
-    res.json({ ok: true });
-  } catch (err) {
-    sendError(res, next, err, 'DELETE /api/ops/time/:id', { locationId });
-  }
-});
-
-// ── Tasks ────────────────────────────────────────────────────────────
-
-// Tasks across every job (s24). Filters mirror the screen's chips.
-operationsRouter.get('/tasks', async (req, res, next) => {
-  const locationId = req.locationId;
-  const filter = (req.query.filter || 'open').toString();
-  const who = (req.query.assignedTo || '').toString() || null;
-  try {
-    const rows = await withTenant(locationId, async (client) => {
-      const params = [locationId];
-      const where = ['t.deleted_at IS NULL'];
-      if (filter === 'done') where.push("t.status = 'completed'");
-      else where.push("t.status <> 'completed'");
-      if (filter === 'overdue') where.push('t.due_at < date_trunc(\'day\', now())');
-      if (filter === 'today') where.push("t.due_at >= date_trunc('day', now()) AND t.due_at < date_trunc('day', now()) + interval '1 day'");
-      if (filter === 'week') where.push("t.due_at < date_trunc('day', now()) + interval '7 days'");
-      if (who) { params.push(who); where.push(`t.assigned_to = $${params.length}`); }
+    const q = String(req.query.q || '').trim();
+    const rows = await withTenant(req.locationId, async (client) => {
       const { rows: r } = await client.query(
-        `SELECT t.task_id, t.title, t.status, t.due_at, t.assigned_to,
-                COALESCE(t.assigned_to_name, u.name) AS assigned_to_name,
-                l.job_kind, l.opportunity_id, l.stage_key,
-                o.name AS deal_name, o.current_stage_name,
-                p.job_number, o.custom_fields, r.ref
-           FROM ops_task_links l
-           JOIN tasks t ON t.location_id = l.location_id AND t.task_id = l.task_id
-           LEFT JOIN users u ON u.location_id = t.location_id AND u.user_id = t.assigned_to
-           LEFT JOIN opportunities o ON o.location_id = l.location_id AND o.opportunity_id = l.opportunity_id
-           LEFT JOIN projects p ON p.location_id = l.location_id AND p.opportunity_id = l.opportunity_id
-           LEFT JOIN remedials r ON r.location_id = l.location_id AND r.opportunity_id = l.opportunity_id
-          WHERE l.location_id = $1 AND ${where.join(' AND ')}
-          ORDER BY t.due_at NULLS LAST, t.title
-          LIMIT 500`,
-        params
+        `SELECT o.opportunity_id, o.name, o.monetary_value, o.won_at, o.pipeline_name, c.first_name, c.last_name
+           FROM opportunities o
+           LEFT JOIN contacts c ON c.location_id = o.location_id AND c.contact_id = o.contact_id
+          WHERE o.location_id = $1 AND o.status = 'won' AND coalesce(o.is_deleted, false) = false AND o.deleted_at IS NULL
+            AND ($2 = '' OR o.name ILIKE '%' || $2 || '%')
+            AND NOT EXISTS (SELECT 1 FROM ops_relations r WHERE r.location_id = o.location_id
+                             AND (r.first_id = o.opportunity_id OR r.second_id = o.opportunity_id))
+          ORDER BY o.won_at DESC NULLS LAST LIMIT 30`,
+        [req.locationId, q]
       );
       return r;
     });
-    res.json({
-      tasks: rows.map((t) => ({
-        id: t.task_id,
-        title: t.title,
-        status: t.status,
-        dueAt: t.due_at,
-        assignedTo: t.assigned_to,
-        assignedToName: t.assigned_to_name,
-        job: {
-          kind: t.job_kind,
-          id: t.opportunity_id,
-          label: (t.job_kind === 'project' ? resolveJobNumber(t.job_number, t.custom_fields) : t.ref)
-            || t.deal_name || 'Job',
-          stageKey: t.stage_key || stageKeyForName(t.job_kind, t.current_stage_name),
-          stageName: stagesFor(t.job_kind).find((s) => s.key === (t.stage_key || stageKeyForName(t.job_kind, t.current_stage_name)))?.name || null
-        }
-      }))
-    });
-  } catch (err) {
-    sendError(res, next, err, 'GET /api/ops/tasks', { locationId });
-  }
+    res.json({ deals: rows.map((d) => ({ id: d.opportunity_id, name: d.name, value: d.monetary_value == null ? null : Number(d.monetary_value), wonAt: d.won_at, pipeline: d.pipeline_name, contact: [d.first_name, d.last_name].filter(Boolean).join(' ') || null })) });
+  } catch (err) { sendError(res, next, err, 'GET /api/ops/won-deals', { locationId: req.locationId }); }
 });
 
-operationsRouter.post(['/projects/:id/tasks', '/remedials/:id/tasks'], async (req, res, next) => {
+operationsRouter.post('/projects', async (req, res, next) => {
   const locationId = req.locationId;
-  const kind = KIND_BY_PATH[req.path.split('/')[1]];
-  const opportunityId = req.params.id;
-  const b = req.body || {};
-  const userId = req.session?.userId || null;
   try {
-    const title = text(200)(b.title);
-    if (!title) throw new OpsError('Say what the task is', 400, 'title');
-    if (!b.dueDate) throw new OpsError('A task needs a due date', 400, 'dueDate');
-    const install = await getActiveInstall(locationId);
-    if (!install) {
-      const why = await explainInactiveInstall(locationId);
-      throw new OpsError(userMessage(why), 409);
-    }
-    const task = await withTenant(locationId, async (client) => {
-      const { job } = await loadJob(client, locationId, kind, opportunityId);
-      if (!job.contactId) throw new OpsError('This job has no customer to hang a task on', 400);
-      const stageKey = b.stageKey && stagesFor(kind).some((s) => s.key === b.stageKey) ? b.stageKey : job.stageKey;
-      return taskStore().create(install, client, {
-        locationId,
-        job: { kind, opportunityId, contactId: job.contactId },
-        input: { title, dueDate: b.dueDate, body: b.body, assignedTo: b.assignedTo },
-        stageKey,
-        userId
-      });
-    });
-    // So the TaskCreate webhook files the task against the job's deal too —
-    // it then also shows on the deal in the Deal hub.
-    if (task?.id) {
-      await recordPendingDealLink(locationId, ENTITY_TASK, task.id, opportunityId, userId, 'app')
-        .catch((err) => logger.warn({ err, taskId: task.id }, 'ops: pending deal link not recorded'));
-    }
-    res.status(201).json({ task, store: taskStore().name });
-  } catch (err) {
-    sendError(res, next, err, 'POST ops task', { locationId, opportunityId });
-  }
-});
+    const schemas = await getSchemas(locationId);
+    const schema = schemas.project;
+    const body = req.body || {};
+    const number = String(body.number || '').trim();
+    if (!number) throw new OpsError('Give the project a number', 400, 'number');
+    const clash = await withTenant(locationId, (client) => findByNumber(client, locationId, 'project', number));
+    if (clash) throw new OpsError(`${number} is already used by another project`, 409, 'number');
 
-// Link an existing task to a job, move it to another, or unlink (job: null).
-operationsRouter.put('/tasks/:taskId/job', async (req, res, next) => {
-  const locationId = req.locationId;
-  const taskId = req.params.taskId;
-  const b = req.body || {};
-  try {
-    await withTenant(locationId, async (client) => {
-      if (b.job === null) {
-        await taskStore().unlink(client, { locationId, taskId });
-        return;
+    let opp = null;
+    let contact = null;
+    if (body.opportunityId) {
+      ({ opp, contact } = await withTenant(locationId, async (client) => {
+        const { rows: [o] } = await client.query(
+          'SELECT opportunity_id, name, monetary_value, contact_id FROM opportunities WHERE location_id = $1 AND opportunity_id = $2', [locationId, body.opportunityId]
+        );
+        if (!o) throw new OpsError('That deal was not found', 404, 'opportunityId');
+        const { rows: [c] } = o.contact_id ? await client.query(
+          'SELECT contact_id, address1, city, postal_code FROM contacts WHERE location_id = $1 AND contact_id = $2', [locationId, o.contact_id]
+        ) : { rows: [] };
+        return { opp: o, contact: c || null };
+      }));
+    }
+    const stages = stagesOf(schema, 'project');
+    const fm = fieldMap(schema);
+    const props = { project_number: number };
+    if (stages[0]) props.project_pipeline_stage = stages[0].key;
+    if (contact?.address1 && fm.has('site_address')) props.site_address = [contact.address1, contact.city].filter(Boolean).join(', ');
+    if (contact?.postal_code && fm.has('postcode')) props.postcode = contact.postal_code;
+    if (opp?.monetary_value != null && fm.has('job_value')) props.job_value = toGhl(fm.get('job_value'), opp.monetary_value);
+    Object.assign(props, buildPropsLenient(schema, JOB_FACTS.project, body.props));
+
+    const install = await installFor(locationId);
+    const rec = await createRecord(install, schema.objectKey, props);
+    if (!rec?.id) throw new OpsError('Your CRM did not return the new project', 502);
+    const row = await withTenant(locationId, (client) => upsertRecord(client, locationId, 'project', { ...rec, properties: { ...props, ...rec.properties } }, schema));
+
+    const warnings = [];
+    if (opp) {
+      try { await link(locationId, install, associationToStandard(schema, schema.objectKey, /opportunit/i), row, opp.opportunity_id); } catch (err) {
+        warnings.push('The project was made, but GHL would not link it to the deal.');
+        logger.warn({ err, project: rec.id, opp: opp.opportunity_id }, 'ops: won-deal link failed');
       }
-      const kind = b.job?.kind;
-      if (!JOB_KINDS.includes(kind)) throw new OpsError('Choose a project or remedial', 400, 'job');
-      const { rows: [t] } = await client.query(
-        'SELECT contact_id FROM tasks WHERE location_id = $1 AND task_id = $2 AND deleted_at IS NULL',
-        [locationId, taskId]
-      );
-      if (!t) throw new OpsError('That task no longer exists', 404);
-      const { job } = await loadJob(client, locationId, kind, b.job.id);
-      // Same rule as a task's deal link: the task's contact must be on the job.
-      const { rowCount } = await client.query(
-        `SELECT 1 FROM opportunities o
-          WHERE o.location_id = $1 AND o.opportunity_id = $2
-            AND (o.contact_id = $3 OR EXISTS (
-                  SELECT 1 FROM opportunity_contacts oc
-                   WHERE oc.location_id = o.location_id AND oc.opportunity_id = o.opportunity_id
-                     AND oc.contact_id = $3))`,
-        [locationId, job.id, t.contact_id]
-      );
-      if (!rowCount) throw new OpsError("That task's customer is not on this job", 400, 'job');
-      const stageKey = b.stageKey && stagesFor(kind).some((s) => s.key === b.stageKey) ? b.stageKey : job.stageKey;
-      await taskStore().link(client, {
-        locationId, taskId, job: { kind, opportunityId: job.id }, stageKey, userId: req.session?.userId
-      });
-    });
-    res.json({ ok: true });
-  } catch (err) {
-    sendError(res, next, err, 'PUT /api/ops/tasks/:id/job', { locationId, taskId });
-  }
-});
-
-// ── Start a project — waiting on client question Q1 ──────────────────
-operationsRouter.post('/projects/start', async (req, res, next) => {
-  try {
-    if (START_PROJECT === null) {
-      throw new OpsError(
-        "Starting a project from a won deal is waiting on the client's decision (question 1 in the plan). "
-        + 'Until then, move or create the deal in the Operations pipeline in your CRM and it appears here.',
-        409, null, 'decision_pending'
-      );
+      if (opp.contact_id) {
+        try { await link(locationId, install, associationToStandard(schema, schema.objectKey, /contact/i), row, opp.contact_id); } catch (err) {
+          warnings.push('The project was made, but GHL would not link the client contact.');
+          logger.warn({ err, project: rec.id }, 'ops: project contact link failed');
+        }
+      }
     }
-    // START_PROJECT === 'new_linked' | 'move_same' — build here when decided.
-    throw new OpsError('Not built yet', 501, null, 'not_built');
-  } catch (err) {
-    sendError(res, next, err, 'POST /api/ops/projects/start', { locationId: req.locationId });
-  }
+    if (props.project_pipeline_stage) await makeStepTasks(locationId, install, schemas, row, props.project_pipeline_stage);
+    logger.notice({ locationId, project: rec.id, number, fromDeal: opp?.opportunity_id || null }, 'ops: project created');
+    res.status(201).json({ id: rec.id, number, warnings });
+  } catch (err) { sendError(res, next, err, 'POST /api/ops/projects', { locationId }); }
 });
 
-// ── Log a remedial ───────────────────────────────────────────────────
-// Creates the opportunity in the Remedials pipeline at "Reported" and writes
-// our row at once (no FK: see migration 146 — the webhook lands seconds later).
+// ── Log remedial (from a project) ────────────────────────────────────
+
 operationsRouter.post('/remedials', async (req, res, next) => {
   const locationId = req.locationId;
-  const b = req.body || {};
-  const userId = req.session?.userId || null;
   try {
-    const name = text(200)(b.name);
-    if (!name) throw new OpsError('Say what the problem is', 400, 'name');
-    // The form's facts, with today as the reported date unless one was given.
-    const factInput = Object.fromEntries(Object.entries(b).filter(([k]) => k in FACTS.remedial));
-    if (!factInput.reportedAt) factInput.reportedAt = new Date().toISOString().slice(0, 10);
-    const facts = buildFactsPatch('remedial', factInput);
+    const body = req.body || {};
+    const schemas = await getSchemas(locationId);
+    const schema = schemas.remedial;
+    const project = await loadRow(locationId, String(body.projectId || ''));
+    if (project.kind !== 'project') throw new OpsError('Pick the project this remedial is for', 400, 'projectId');
+    const name = String(body.props?.remedial_name || '').trim();
+    if (!name) throw new OpsError('Say what the issue is (e.g. Larder door warped)', 400, 'remedial_name');
 
-    const target = await withTenant(locationId, async (client) => {
-      const settings = await loadSettings(client, locationId);
-      if (!settings.remedialsPipelineId) {
-        throw new OpsError('The Remedials pipeline is not set up yet', 409, null, 'not_connected');
-      }
-      const match = await stageMatch(client, locationId, settings.remedialsPipelineId, 'remedial');
-      if (!match.byKey.reported) {
-        throw new OpsError('The Remedials pipeline has no "Reported" stage', 409, null, 'stage_unmapped');
-      }
-      let contactId = b.contactId || null;
-      const projectId = facts.find(([c]) => c === 'project_opportunity_id')?.[1] || null;
-      if (projectId) {
-        const { rows: [p] } = await client.query(
-          `SELECT contact_id FROM opportunities WHERE location_id = $1 AND opportunity_id = $2
-             AND pipeline_id = $3 AND deleted_at IS NULL`,
-          [locationId, projectId, settings.operationsPipelineId]
-        );
-        if (!p) throw new OpsError('That project was not found', 400, 'projectId');
-        contactId = p.contact_id;
-      }
-      if (!contactId) throw new OpsError('Choose the customer, or the project it belongs to', 400, 'contactId');
-      const { rowCount } = await client.query(
-        'SELECT 1 FROM contacts WHERE location_id = $1 AND contact_id = $2 AND deleted_at IS NULL',
-        [locationId, contactId]
-      );
-      if (!rowCount) throw new OpsError('That customer was not found', 400, 'contactId');
-      return { contactId, pipelineId: settings.remedialsPipelineId, stageId: match.byKey.reported };
+    const existing = await withTenant(locationId, async (client) => {
+      const { rows } = await client.query("SELECT number FROM ops_records WHERE location_id = $1 AND kind = 'remedial'", [locationId]);
+      return rows.map((r) => r.number);
     });
-
-    const install = await getActiveInstall(locationId);
-    if (!install) {
-      const why = await explainInactiveInstall(locationId);
-      throw new OpsError(userMessage(why), 409);
+    const number = nextRemedialNumber(project.number, existing);
+    const fm = fieldMap(schema);
+    const props = { remedial_number: number };
+    const stages = stagesOf(schema, 'remedial');
+    if (stages[0]) props.remedial_pipeline_stage = stages[0].key;
+    // Carried over from the original project, where both objects have the field.
+    for (const k of ['site_address', 'postcode', 'project_manager', 'lead_designer', 'technical_designer', 'workshop']) {
+      const v = project.props?.[k];
+      if (v != null && v !== '' && fm.has(k)) props[k] = v;
     }
-    const opp = await createGhlOpportunity(install, {
-      contactId: target.contactId, name, status: 'open',
-      pipelineId: target.pipelineId, pipelineStageId: target.stageId
-    });
-    const opportunityId = opp?.id;
-    if (!opportunityId) throw new OpsError('Your CRM did not return the new remedial', 502);
+    if (fm.has('reported_date')) props.reported_date = today();
+    Object.assign(props, buildPropsLenient(schema, JOB_FACTS.remedial, body.props));
 
-    await withTenant(locationId, async (client) => {
-      const cols = ['location_id', 'opportunity_id', 'created_by', ...facts.map(([c]) => c)];
-      const vals = [locationId, opportunityId, userId, ...facts.map(([, v]) => v)];
-      await client.query(
-        `INSERT INTO remedials (${cols.join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')})
-         ON CONFLICT (location_id, opportunity_id) DO NOTHING`,
-        vals
-      );
+    const install = await installFor(locationId);
+    const rec = await createRecord(install, schema.objectKey, props);
+    if (!rec?.id) throw new OpsError('Your CRM did not return the new remedial', 502);
+    const row = await withTenant(locationId, (client) => upsertRecord(client, locationId, 'remedial', { ...rec, properties: { ...props, ...rec.properties } }, schema));
+
+    const warnings = [];
+    try {
+      await link(locationId, install, associationBetween(schema, schema.objectKey, project.object_key), row, project.record_id);
+    } catch (err) {
+      warnings.push('The remedial was made, but GHL would not link it to its project (its number still does).');
+      logger.warn({ err, remedial: rec.id, project: project.record_id }, 'ops: remedial→project link failed');
+    }
+    // The client contact(s) of the project, on the remedial too.
+    const contactAssoc = associationToStandard(schema, schema.objectKey, /contact/i);
+    const projectContacts = await withTenant(locationId, async (client) => {
+      const rels = await relationsOf(client, locationId, [project.record_id]);
+      const others = rels.map((r) => (r.first_id === project.record_id ? r.second_id : r.first_id));
+      if (!others.length) return [];
+      const { rows } = await client.query('SELECT contact_id FROM contacts WHERE location_id = $1 AND contact_id = ANY($2)', [locationId, others]);
+      return rows.map((r) => r.contact_id);
     });
-    res.status(201).json({ id: opportunityId });
-  } catch (err) {
-    sendError(res, next, err, 'POST /api/ops/remedials', { locationId });
+    for (const cid of projectContacts) {
+      try { await link(locationId, install, contactAssoc, row, cid); } catch (err) { logger.warn({ err }, 'ops: remedial contact link failed'); }
+    }
+    if (props.remedial_pipeline_stage) await makeStepTasks(locationId, install, schemas, row, props.remedial_pipeline_stage);
+    logger.notice({ locationId, remedial: rec.id, number, project: project.record_id }, 'ops: remedial logged');
+    res.status(201).json({ id: rec.id, number, warnings });
+  } catch (err) { sendError(res, next, err, 'POST /api/ops/remedials', { locationId }); }
+});
+
+// ── People on a job ──────────────────────────────────────────────────
+
+operationsRouter.post('/jobs/:id/contacts', async (req, res, next) => {
+  try {
+    const row = await loadRow(req.locationId, req.params.id);
+    if (!JOB_KINDS.includes(row.kind)) throw new OpsError('Not a project or remedial', 400);
+    const contactId = String(req.body?.contactId || '');
+    if (!contactId) throw new OpsError('Pick a contact', 400, 'contactId');
+    const schemas = await getSchemas(req.locationId);
+    const assoc = associationToStandard(schemas[row.kind], row.object_key, /contact/i);
+    if (!assoc) throw new OpsError('There is no contact link defined for this object in GHL', 409);
+    const install = await installFor(req.locationId);
+    await link(req.locationId, install, assoc, row, contactId);
+    res.status(201).json({ ok: true });
+  } catch (err) { sendError(res, next, err, 'POST /api/ops/jobs/:id/contacts', { locationId: req.locationId }); }
+});
+
+// ── Children: tasks, notes, order lines, time ────────────────────────
+
+const PATH_KIND = { tasks: 'task', notes: 'note', orders: 'order', time: 'time' };
+
+function labelFromOptions(schema, key, value) {
+  return findOption(fieldMap(schema).get(key)?.options || [], value)?.label || String(value);
+}
+
+operationsRouter.post('/jobs/:id/:childPath(tasks|notes|orders|time)', async (req, res, next) => {
+  const kind = PATH_KIND[req.params.childPath];
+  try {
+    const job = await loadRow(req.locationId, req.params.id);
+    if (!JOB_KINDS.includes(job.kind)) throw new OpsError('Not a project or remedial', 400);
+    const schemas = await getSchemas(req.locationId);
+    const schema = schemas[kind];
+    if (!schema) throw new OpsError(`The ${KINDS[kind].label} object was not found in GHL — check Set up`, 409);
+    const patch = { ...(req.body?.props || {}) };
+    if (kind === 'time') {
+      const h = parseHours(patch.hours);
+      if (h == null) throw new OpsError('Hours must be more than 0 and at most 24', 400, 'hours');
+      patch.hours = h;
+      if (!patch.entry_date) patch.entry_date = today();
+      if (!patch.entry_title) patch.entry_title = [patch.activity_type ? labelFromOptions(schema, 'activity_type', patch.activity_type) : 'Time', `${h} hrs`].join(' · ');
+    }
+    if (kind === 'note' && !patch.note_date) patch.note_date = today();
+    const title = patch[KINDS[kind].number];
+    if (!title || !String(title).trim()) throw new OpsError(`Give it a ${kind === 'order' ? 'item name' : 'title'}`, 400, KINDS[kind].number);
+    const props = buildProps(schema, CHILD_FIELDS[kind], patch);
+    props.parent_number = job.number;
+    const pt = parentTypeValue(schema, job.kind);
+    if (pt) props.parent_type = pt;
+    if (kind === 'task' && !props.status && todoStatusKey(schema)) props.status = todoStatusKey(schema);
+    const install = await installFor(req.locationId);
+    const row = await createChildRecord(req.locationId, install, schemas, job, kind, props);
+    if (kind === 'order' && req.body?.supplierId) {
+      try {
+        await link(req.locationId, install, associationToStandard(schema, schema.objectKey, /business|compan/i), row, String(req.body.supplierId));
+      } catch (err) { logger.warn({ err }, 'ops: supplier link failed'); }
+    }
+    res.status(201).json({ id: row.record_id });
+  } catch (err) { sendError(res, next, err, `POST /api/ops/jobs/:id/${req.params.childPath}`, { locationId: req.locationId }); }
+});
+
+async function parentOf(locationId, child) {
+  if (!child.parent_number) return null;
+  const kinds = child.parent_kind ? [child.parent_kind] : JOB_KINDS;
+  for (const k of kinds) {
+    const r = await withTenant(locationId, (client) => findByNumber(client, locationId, k, child.parent_number));
+    if (r) return r;
   }
+  return null;
+}
+
+operationsRouter.patch('/children/:childId', async (req, res, next) => {
+  try {
+    const row = await loadRow(req.locationId, req.params.childId);
+    if (!CHILD_KINDS.includes(row.kind)) throw new OpsError('Not a task, note, order line or time entry', 400);
+    const schemas = await getSchemas(req.locationId);
+    const patch = { ...(req.body?.props || {}) };
+    if (row.kind === 'time' && patch.hours !== undefined) {
+      const h = parseHours(patch.hours);
+      if (h == null) throw new OpsError('Hours must be more than 0 and at most 24', 400, 'hours');
+      patch.hours = h;
+    }
+    if (row.kind === 'task' && typeof req.body?.done === 'boolean') {
+      const key = req.body.done ? doneStatusKey(schemas.task) : todoStatusKey(schemas.task);
+      if (key) patch.status = key;
+      patch.completed_date = req.body.done ? today() : null;
+    }
+    const props = buildProps(schemas[row.kind], CHILD_FIELDS[row.kind], patch);
+    const install = await installFor(req.locationId);
+    const updated = await writeThrough(req.locationId, install, schemas, row, props);
+    let advanced = null;
+    if (row.kind === 'task' && isStepFor(updated, updated.stage) && taskIsDone(schemas.task, updated.props)) {
+      advanced = await advanceIfComplete(req.locationId, install, schemas, await parentOf(req.locationId, updated), updated.stage);
+    }
+    res.json({ ok: true, advanced });
+  } catch (err) { sendError(res, next, err, 'PATCH /api/ops/children/:childId', { locationId: req.locationId, id: req.params.childId }); }
+});
+
+operationsRouter.delete('/children/:childId', async (req, res, next) => {
+  try {
+    const row = await loadRow(req.locationId, req.params.childId);
+    if (!CHILD_KINDS.includes(row.kind)) throw new OpsError('Not a task, note, order line or time entry', 400);
+    const schemas = await getSchemas(req.locationId);
+    const install = await installFor(req.locationId);
+    await deleteRecord(install, row.object_key, row.record_id);
+    await withTenant(req.locationId, (client) => markDeleted(client, req.locationId, row.record_id));
+    let advanced = null;
+    if (row.kind === 'task' && isStepFor(row, row.stage)) {
+      advanced = await advanceIfComplete(req.locationId, install, schemas, await parentOf(req.locationId, row), row.stage);
+    }
+    res.json({ ok: true, advanced });
+  } catch (err) { sendError(res, next, err, 'DELETE /api/ops/children/:childId', { locationId: req.locationId, id: req.params.childId }); }
+});
+
+// ── Tasks page (s24): every task on every job ────────────────────────
+
+operationsRouter.get('/tasks', async (req, res, next) => {
+  try {
+    const ctx = await loadCtx(req.locationId, { userId: req.session?.userId });
+    const jobByKey = new Map();
+    for (const r of ctx.rows) if (JOB_KINDS.includes(r.kind) && r.number) jobByKey.set(`${r.kind}:${r.number.toLowerCase()}`, r);
+    const tasks = ctx.rows.filter((r) => r.kind === 'task').map((t) => {
+      const kinds = t.parent_kind ? [t.parent_kind] : JOB_KINDS;
+      const jobRow = kinds.map((k) => jobByKey.get(`${k}:${String(t.parent_number || '').toLowerCase()}`)).find(Boolean) || null;
+      const job = jobRow ? ctx.shape(jobRow) : null;
+      const s = shapeChild(ctx, t);
+      return {
+        ...s,
+        mine: isMine(ctx.schemas.task, 'task_assignee', t.props?.task_assignee, ctx.me),
+        job: job ? { ...brief(job), stage: job.stage?.label || null, closed: job.closed } : null,
+        stageLabel: s.stageLabel || job?.stage?.label || null
+      };
+    });
+    res.json({ tasks, today: ctx.today });
+  } catch (err) { sendError(res, next, err, 'GET /api/ops/tasks', { locationId: req.locationId }); }
+});
+
+// Re-read one job's links from GHL (the job page's refresh).
+operationsRouter.post('/jobs/:id/refresh', async (req, res, next) => {
+  try {
+    const row = await loadRow(req.locationId, req.params.id);
+    await syncRelationsFor(req.locationId, row.record_id);
+    res.json({ ok: true });
+  } catch (err) { sendError(res, next, err, 'POST /api/ops/jobs/:id/refresh', { locationId: req.locationId }); }
 });

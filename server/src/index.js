@@ -14,6 +14,7 @@ import { businessesRouter } from './routes/businesses.js';
 import { tasksRouter } from './routes/tasks.js';
 import { appointmentsRouter } from './routes/appointments.js';
 import { operationsRouter } from './routes/operations.js';
+import { internalRouter } from './routes/internal.js';
 import { notesRouter } from './routes/notes.js';
 import { savedViewsRouter } from './routes/savedViews.js';
 import { preferencesRouter } from './routes/preferences.js';
@@ -126,6 +127,8 @@ async function main() {
   app.use('/api/appointments', dashboardCors, express.json(), appointmentsRouter);
   // Operations Hub (projects, remedials) — see docs/operations-hub-plan.md.
   app.use('/api/ops', dashboardCors, express.json(), operationsRouter);
+  // For us only: X-Internal-Key must equal INTERNAL_API_KEY. No CORS.
+  app.use('/internal', express.json(), internalRouter);
   app.use('/api/saved-views', dashboardCors, express.json(), savedViewsRouter);
   app.use('/api/preferences', dashboardCors, express.json(), preferencesRouter);
   app.use('/api/providers', dashboardCors, express.json(), providersRouter);

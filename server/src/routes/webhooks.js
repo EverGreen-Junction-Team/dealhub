@@ -11,6 +11,7 @@ import { handleAppointmentUpsert, handleAppointmentDelete } from '../services/ap
 import { handleContactUpsert, handleContactDelete, handleContactDndUpdate } from '../services/contactWriter.js';
 import { handleInboundMessage, handleOutboundMessage } from '../services/messageWriter.js';
 import { handleRelationCreate, handleRelationDelete } from '../services/opportunityContactWriter.js';
+import { syncOneRecord, handleOpsRelationEvent, isOpsEnabled } from '../services/opsSync.js';
 import {
   handleBusinessContactRelationCreate, handleBusinessContactRelationDelete
 } from '../services/businessContactRelationWriter.js';
@@ -135,6 +136,9 @@ const MESSAGE_TYPES = new Set(['InboundMessage', 'OutboundMessage']);
 // Opp ↔ contact association events (migration 048). We only care about the
 // OPPORTUNITIES_CONTACTS_ASSOCIATION rows — the writer filters others out.
 const RELATION_TYPES = new Set(['RelationCreate', 'RelationDelete']);
+// Operations Hub custom-object records (any object; opsSync ignores what is
+// not one of its six). The payload is re-read from GHL, not trusted.
+const RECORD_TYPES = new Set(['RecordCreate', 'RecordUpdate', 'RecordDelete']);
 
 // Single ingress for every opportunity-related event GHL sends us. The
 // app-level webhook URL in the GHL developer dashboard points here:
@@ -290,8 +294,9 @@ webhooksRouter.post('/ghl', async (req, res) => {
   const isMessageEvent = MESSAGE_TYPES.has(eventType);
   const isRelationEvent = RELATION_TYPES.has(eventType);
   const isAppointmentEvent = APPOINTMENT_TYPES.has(eventType);
+  const isRecordEvent = RECORD_TYPES.has(eventType);
 
-  if (!isOpportunityEvent && !isTaskEvent && !isNoteEvent && !isUserEvent && !isContactTagEvent && !isContactEvent && !isMessageEvent && !isRelationEvent && !isAppointmentEvent) {
+  if (!isOpportunityEvent && !isTaskEvent && !isNoteEvent && !isUserEvent && !isContactTagEvent && !isContactEvent && !isMessageEvent && !isRelationEvent && !isAppointmentEvent && !isRecordEvent) {
     // An appointment-shaped type we do not handle gets its own, louder line.
     //
     // This is the net for two things we cannot confirm from the docs: a
@@ -595,12 +600,38 @@ webhooksRouter.post('/ghl', async (req, res) => {
           await handleTaskNoteRelationDelete(install, event);
         }
       }
+      // Operations Hub: a link on a project or remedial changed in GHL.
+      // Its own try — a failure here must not mark the deal writers failed.
+      try {
+        if (await isOpsEnabled(locationId)) await handleOpsRelationEvent(locationId, event);
+      } catch (err) {
+        logger.warn({ err, locationId, eventId }, 'webhook: ops relation refresh failed (non-fatal)');
+      }
       await markProcessed(eventId, 'success', null);
       logger.info({ locationId, eventType, eventId }, 'webhook: relation event applied');
       return res.json({ ok: true });
     } catch (err) {
       await markProcessed(eventId, 'failed', err?.message);
       logger.error({ err, locationId, eventType, eventId }, 'webhook: relation writer failed');
+      return res.json({ ok: false, error: 'writer_failed' });
+    }
+  }
+
+  if (isRecordEvent) {
+    try {
+      if (!(await isOpsEnabled(locationId))) {
+        await markProcessed(eventId, 'success', 'operations hub off');
+        return res.json({ ok: true, dropped: 'ops_off' });
+      }
+      const recordId = event.id || event.recordId || event.record?.id || null;
+      const objectKey = event.objectKey || event.schemaKey || event.record?.objectKey || null;
+      const r = await syncOneRecord(locationId, { objectKey, recordId, deleted: eventType === 'RecordDelete' });
+      await markProcessed(eventId, 'success', r?.skipped || null);
+      logger.info({ locationId, eventType, eventId, objectKey, recordId, r }, 'webhook: ops record event applied');
+      return res.json({ ok: true });
+    } catch (err) {
+      await markProcessed(eventId, 'failed', err?.message);
+      logger.error({ err, locationId, eventType, eventId }, 'webhook: ops record sync failed');
       return res.json({ ok: false, error: 'writer_failed' });
     }
   }

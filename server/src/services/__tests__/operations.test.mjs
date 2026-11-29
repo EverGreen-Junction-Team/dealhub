@@ -2,198 +2,356 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  PROJECT_STAGES, REMEDIAL_STAGES, normaliseStageName, stageKeyForName,
-  matchPipelineStages, nextStageKey, templateSteps, parseHours, STEP_TEMPLATES
-} from '../opsStages.js';
-import * as decisions from '../opsDecisions.js';
+  KINDS, kindForObjectKey, toGhl, fromGhl, findOption, stagesOf, nextStage, isClosedStage,
+  nextJobNumber, nextRemedialNumber, projectNumberOfRemedial, parseHours, templateSteps, STEP_TEMPLATES,
+  isTicked, OpsValueError
+} from '../opsSpec.js';
+import {
+  orderState, payState, needsAttention, shapeJob, stageComplete, isStepFor, isMine, labelOf,
+  deliveriesOf, paymentsOf, parentTypeValue, doneStatusKey, todoStatusKey, stepCheckboxValue
+} from '../opsLogic.js';
+import { rowFromRecord, parentKindOf } from '../opsStore.js';
 
-// Operations Hub slice 1 — see docs/operations-hub-plan.md.
+// Operations Hub on GHL custom objects — docs/operations-hub-plan.md §0.
 
-test('the stages are the ones in the plan, in order', () => {
-  assert.deepEqual(PROJECT_STAGES.map((s) => s.name), [
-    'Deposit', 'Ordering', "Fitter's drawing", 'Deliveries & check', 'Installation',
-    'Snagging', 'Balance & completion', 'Aftercare', 'Job analysis'
+// These modules reach config (DATABASE_URL) on import, so load them after
+// setting it.
+process.env.DATABASE_URL ||= 'postgres://localhost/unused';
+const { shapeSchema, shapeOptions, shapeRelation, shapeRecord, shapeAssociation } = await import('../opsGhl.js');
+const { featureAllows } = await import('../locationFeatures.js');
+
+const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
+
+// A schema shaped like Blakes Test Build's (read 29 Nov 2026).
+const opt = (...pairs) => pairs.map(([label, key]) => ({ label, key }));
+const S = {
+  project: { fields: [
+    { key: 'project_number', dataType: 'TEXT' },
+    { key: 'project_pipeline_stage', dataType: 'SINGLE_OPTIONS', options: opt(['Planning', 'planning'], ['Sign-off', 'sign_off'], ['Production', 'production'], ['Ordering & booking', 'ordering_booking'], ['Installation', 'installation'], ['Snagging', 'snagging'], ['Completion', 'completion'], ['Aftercare', 'aftercare'], ['Job analysis', 'job_analysis'], ['Closed', 'closed']) },
+    { key: 'project_manager', dataType: 'SINGLE_OPTIONS', options: opt(['caroline@blakes.example', 'caroline_blakes'], ['Kate', 'kate']) },
+    { key: 'job_value', dataType: 'MONETORY' },
+    { key: 'deposit_status', dataType: 'SINGLE_OPTIONS', options: opt(['Not raised', 'not_raised'], ['Raised, unpaid', 'raised_unpaid'], ['Paid', 'paid']) },
+    { key: 'order_invoice_status', dataType: 'SINGLE_OPTIONS', options: opt(['Not raised', 'not_raised'], ['Raised, unpaid', 'raised_unpaid'], ['Paid', 'paid']) },
+    { key: 'final_invoice_status', dataType: 'SINGLE_OPTIONS', options: opt(['Not raised', 'not_raised'], ['Raised, unpaid', 'raised_unpaid'], ['Paid', 'paid']) },
+    { key: 'next_client_update_due', dataType: 'DATE' },
+    { key: 'site_address', dataType: 'LARGE_TEXT' },
+    { key: 'postcode', dataType: 'TEXT' }
+  ] },
+  remedial: { fields: [
+    { key: 'remedial_number', dataType: 'TEXT' },
+    { key: 'remedial_pipeline_stage', dataType: 'SINGLE_OPTIONS', options: opt(['Reported', 'reported'], ['Parts to order', 'parts_to_order'], ['Parts ordered', 'parts_ordered'], ['Ready to book', 'ready_to_book'], ['Visit booked', 'visit_booked'], ['Fixed and closed', 'fixed_and_closed']) },
+    { key: 'reason', dataType: 'SINGLE_OPTIONS', options: opt(['Factory error', 'factory_error']) },
+    { key: 'reported_date', dataType: 'DATE' }
+  ] },
+  task: { fields: [
+    { key: 'task_title', dataType: 'TEXT' },
+    { key: 'status', dataType: 'SINGLE_OPTIONS', options: opt(['To do', 'to_do'], ['Done', 'done']) },
+    { key: 'stage', dataType: 'SINGLE_OPTIONS', options: opt(['Ordering & booking', 'ordering_booking'], ['Parts ordered', 'parts_ordered']) },
+    { key: 'stage_step', dataType: 'CHECKBOX', options: opt(['Stage step', 'stage_step']) },
+    { key: 'due_date', dataType: 'DATE' },
+    { key: 'parent_type', dataType: 'SINGLE_OPTIONS', options: opt(['Project', 'project'], ['Remedial', 'remedial']) },
+    { key: 'parent_number', dataType: 'TEXT' }
+  ] },
+  order: { fields: [
+    { key: 'item', dataType: 'TEXT' },
+    { key: 'order_status', dataType: 'SINGLE_OPTIONS', options: opt(['To be ordered', 'to_be_ordered'], ['Ordered, not confirmed', 'ordered_not_confirmed'], ['Confirmed', 'confirmed'], ['Delivered', 'delivered'], ['Client supply', 'client_supply'], ['Not booked', 'not_booked'], ['Booked', 'booked']) },
+    { key: 'needed_by_date', dataType: 'DATE' }
+  ] }
+};
+
+test('the six objects and their keys are the client model\'s', () => {
+  assert.deepEqual(Object.values(KINDS).map((k) => k.objectKey), [
+    'custom_objects.projects', 'custom_objects.remedials', 'custom_objects.ops_tasks',
+    'custom_objects.ops_notes', 'custom_objects.order_lines', 'custom_objects.time_entries'
   ]);
-  assert.deepEqual(REMEDIAL_STAGES.map((s) => s.name), [
-    'Reported', 'Parts to order', 'Parts ordered', 'Ready to book', 'Visit booked', 'Fixed and closed'
-  ]);
+  assert.equal(kindForObjectKey('custom_objects.order_lines'), 'order');
+  assert.equal(kindForObjectKey('custom_objects.pets'), null);
 });
 
-test('GHL stage names match loosely: case, &/and, apostrophes, spacing', () => {
-  assert.equal(stageKeyForName('project', "Fitter's drawing"), 'fitters_drawing');
-  assert.equal(stageKeyForName('project', 'FITTERS  DRAWING'), 'fitters_drawing');
-  assert.equal(stageKeyForName('project', 'Fitter’s Drawing'), 'fitters_drawing');
-  assert.equal(stageKeyForName('project', 'Deliveries and Check'), 'deliveries_check');
-  assert.equal(stageKeyForName('remedial', 'Fixed & closed'), 'fixed_closed');
-  assert.equal(normaliseStageName('Balance & completion'), 'balance and completion');
+test('stages come from the dropdown, in GHL order, matched on key', () => {
+  const st = stagesOf(S.project, 'project');
+  assert.equal(st.length, 10);
+  assert.equal(nextStage(st, 'ordering_booking').key, 'installation');
+  assert.equal(nextStage(st, 'closed'), null);
+  assert.ok(isClosedStage(st[9]));
+  assert.ok(!isClosedStage(st[0]));
+  assert.ok(isClosedStage({ key: 'fixed_and_closed', label: 'Fixed and closed' }));
+  // A label still finds its option; key first.
+  assert.equal(findOption(st, 'Ordering and Booking').key, 'ordering_booking');
+  assert.equal(findOption(st, 'snagging').label, 'Snagging');
+  assert.equal(findOption(st, 'Install'), null);
 });
 
-test('a name that is not a stage is never guessed', () => {
-  assert.equal(stageKeyForName('project', 'Install'), null);
-  assert.equal(stageKeyForName('project', ''), null);
-  assert.equal(stageKeyForName('project', null), null);
-  // A remedial stage is not a project stage.
-  assert.equal(stageKeyForName('project', 'Reported'), null);
+test('every step template belongs to a real stage key', () => {
+  const projectKeys = stagesOf(S.project, 'project').map((s) => s.key);
+  const remedialKeys = stagesOf(S.remedial, 'remedial').map((s) => s.key);
+  for (const k of Object.keys(STEP_TEMPLATES.project)) assert.ok(projectKeys.includes(k), k);
+  for (const k of Object.keys(STEP_TEMPLATES.remedial)) assert.ok(remedialKeys.includes(k), k);
+  assert.equal(templateSteps('project', 'ordering_booking').length, 7);
+  assert.deepEqual(templateSteps('project', 'closed'), []);
 });
 
-test('a pipeline check names what is missing and what is extra', () => {
-  const stages = PROJECT_STAGES.map((s, i) => ({ stage_id: `s${i}`, name: s.name }));
-  assert.equal(matchPipelineStages('project', stages).ok, true);
-  const short = stages.filter((s) => s.name !== 'Aftercare').concat([{ stage_id: 'x', name: 'Warranty' }]);
-  const m = matchPipelineStages('project', short);
-  assert.equal(m.ok, false);
-  assert.deepEqual(m.missing, ['Aftercare']);
-  assert.deepEqual(m.extra, ['Warranty']);
-  assert.equal(m.byKey.deposit, 's0');
+test('values to GHL: money, dates, dropdowns by key or label, checkboxes, clearing', () => {
+  const f = (key) => [...S.project.fields, ...S.task.fields].find((x) => x.key === key);
+  assert.deepEqual(toGhl(f('job_value'), '£12,500'), { currency: 'default', value: 12500 });
+  assert.equal(toGhl({ key: 'd', dataType: 'DATE' }, '2026-12-03'), '2026-12-03');
+  assert.throws(() => toGhl({ key: 'd', name: 'Due date', dataType: 'DATE' }, '3 Dec'), /Due date must be a date/);
+  assert.equal(toGhl(f('project_manager'), 'Kate'), 'kate');
+  assert.equal(toGhl(f('project_manager'), 'kate'), 'kate');
+  assert.throws(() => toGhl(f('project_manager'), 'Nobody'), OpsValueError);
+  assert.deepEqual(toGhl(f('stage_step'), true), ['stage_step']);
+  assert.deepEqual(toGhl(f('stage_step'), false), []);
+  assert.equal(toGhl(f('job_value'), ''), null);
+  assert.equal(toGhl({ key: 't', dataType: 'TEXT' }, '  J000123 '), 'J000123');
 });
 
-test('a duplicated stage name maps once; the second is reported extra', () => {
-  const m = matchPipelineStages('remedial', [
-    { stage_id: 'a', name: 'Reported' }, { stage_id: 'b', name: 'reported' }
-  ]);
-  assert.equal(m.byKey.reported, 'a');
-  assert.deepEqual(m.extra, ['reported']);
+test('values from GHL: money objects, timestamps to dates, checkbox arrays', () => {
+  assert.equal(fromGhl({ dataType: 'MONETORY' }, { currency: 'default', value: 99.5 }), 99.5);
+  assert.equal(fromGhl({ dataType: 'MONETORY' }, 120), 120);
+  assert.equal(fromGhl({ dataType: 'DATE' }, '2026-12-03T00:00:00.000Z'), '2026-12-03');
+  assert.equal(fromGhl({ dataType: 'DATE' }, Date.UTC(2026, 11, 3)), '2026-12-03');
+  assert.deepEqual(fromGhl({ dataType: 'CHECKBOX' }, 'x'), ['x']);
+  assert.equal(fromGhl({ dataType: 'TEXT' }, ''), null);
+  assert.ok(isTicked(['stage_step']));
+  assert.ok(!isTicked([]));
 });
 
-test('next stage, and none after the last', () => {
-  assert.equal(nextStageKey('project', 'deliveries_check'), 'installation');
-  assert.equal(nextStageKey('project', 'job_analysis'), null);
-  assert.equal(nextStageKey('remedial', 'parts_ordered'), 'ready_to_book');
-  assert.equal(nextStageKey('remedial', 'nope'), null);
-});
-
-test('every template belongs to a real stage', () => {
-  for (const [kind, byStage] of Object.entries(STEP_TEMPLATES)) {
-    const keys = (kind === 'project' ? PROJECT_STAGES : REMEDIAL_STAGES).map((s) => s.key);
-    for (const k of Object.keys(byStage)) assert.ok(keys.includes(k), `${kind}.${k}`);
-  }
-  assert.ok(templateSteps('remedial', 'parts_ordered').includes('Send client update'));
-  assert.deepEqual(templateSteps('project', 'nope'), []);
+test('numbers: next J number, remedial numbers, the project inside a remedial number', () => {
+  assert.equal(nextJobNumber(['J000123', 'J000099', 'x', null]), 'J000124');
+  assert.equal(nextJobNumber([]), 'J000001');
+  assert.equal(nextRemedialNumber('J000123', ['R-J000123-01', 'R-J000123-02', 'R-J000999-07']), 'R-J000123-03');
+  assert.equal(nextRemedialNumber('J000123', []), 'R-J000123-01');
+  assert.equal(projectNumberOfRemedial('R-J000123-02'), 'J000123');
+  assert.equal(projectNumberOfRemedial('nope'), null);
 });
 
 test('hours: more than 0, at most 24, quarter hours', () => {
-  assert.equal(parseHours('1.0'), 1);
-  assert.equal(parseHours(0.5), 0.5);
+  assert.equal(parseHours('1.5'), 1.5);
   assert.equal(parseHours('2.3'), 2.25);
-  assert.equal(parseHours(24), 24);
-  for (const bad of [0, -1, 24.5, 'abc', '', null, undefined, 0.1]) {
-    assert.equal(parseHours(bad), null, String(bad));
-  }
+  for (const bad of [0, -1, 24.5, 'abc', '', null, 0.1]) assert.equal(parseHours(bad), null, String(bad));
 });
 
-// ── The decision seams ───────────────────────────────────────────────
-
-test('open client questions are open: no start, manual numbers, Deal Hub task links', () => {
-  assert.equal(decisions.START_PROJECT, null);
-  assert.equal(decisions.JOB_NUMBER_SOURCE, null);
-  assert.equal(decisions.REMEDIAL_REF_FORMAT, null);
-  assert.equal(decisions.TASK_LINK_STORE, 'dealhub');
-  const snap = decisions.decisionsSnapshot();
-  assert.equal(snap.canStartProject, false);
-  assert.equal(snap.jobNumbersAreManual, true);
-  assert.deepEqual(snap.pending, ['Q1', 'Q2', 'Q4']);
-  assert.equal(decisions.resolveJobNumber('TBCG-20049', {}), 'TBCG-20049');
-  assert.equal(decisions.resolveJobNumber(null, {}), null);
+test('order and invoice states read the client\'s labels', () => {
+  assert.equal(orderState('Ordered, not confirmed'), 'waiting');
+  assert.equal(orderState('To be ordered'), 'to_order');
+  assert.equal(orderState('Confirmed'), 'ok');
+  assert.equal(orderState('Delivered'), 'ok');
+  assert.equal(orderState('Booked'), 'ok');
+  assert.equal(orderState('Not booked'), 'to_book');
+  assert.equal(orderState('Client supply'), 'client');
+  assert.equal(payState('Paid'), 'paid');
+  assert.equal(payState('Raised, unpaid'), 'raised');
+  assert.equal(payState('Not raised'), 'none');
+  assert.equal(payState(null), 'none');
 });
 
-test('nothing outside the seam reads the raw decision values', () => {
-  // The answers drop into opsDecisions.js and nowhere else.
-  const route = readFileSync(new URL('../../routes/operations.js', import.meta.url), 'utf8');
-  const store = readFileSync(new URL('../opsTaskStore.js', import.meta.url), 'utf8');
-  assert.ok(!/JOB_NUMBER_SOURCE|REMEDIAL_REF_FORMAT/.test(route));
-  assert.ok(!/START_PROJECT\s*=(?!=)/.test(route), 'the route must not set the decision');
-  assert.match(store, /STORES\[TASK_LINK_STORE\]/);
-});
+const row = (kind, record_id, props, extra = {}) => ({ record_id, kind, props, number: props[KINDS[kind].number] || null, stage: props[KINDS[kind].stage] || null, ...extra });
 
-test('starting a project answers "decision pending" while Q1 is open', () => {
-  const route = readFileSync(new URL('../../routes/operations.js', import.meta.url), 'utf8');
-  assert.match(route, /if \(START_PROJECT === null\) \{[\s\S]*?409, null, 'decision_pending'/);
-});
-
-// ── Route helpers (the route module needs config, so set it first) ───
-
-process.env.DATABASE_URL ||= 'postgres://localhost/unused';
-const ops = await import('../../routes/operations.js');
-
-test('facts: only whitelisted keys, validated', () => {
-  assert.deepEqual(ops.buildFactsPatch('project', { jobNumber: ' TBCG-20049 ', installStart: '2026-12-03' }),
-    [['job_number', 'TBCG-20049'], ['install_start', '2026-12-03']]);
-  assert.throws(() => ops.buildFactsPatch('project', { status: 'won' }), /cannot be changed here/);
-  assert.throws(() => ops.buildFactsPatch('project', { installStart: '3 Dec' }), /date like/);
-  assert.throws(() => ops.buildFactsPatch('remedial', { remedialKind: 'fitting' }), /product or other/);
-  assert.throws(() => ops.buildFactsPatch('project', {}), /Nothing to change/);
-  assert.deepEqual(ops.buildFactsPatch('project', { fitterName: '' }), [['fitter_name', null]]);
-});
-
-test('time entries: hours, date, activity from the list, and someone', () => {
-  const ok = ops.buildTimeEntry('project', {
-    hours: '1.5', workDate: '2026-11-19', activity: 'Supplier chasing', userId: 'u1', notes: 'Chased Sonas'
+test('needs attention: unconfirmed order near its date, service not booked, update due, overdue task, invoice unpaid', () => {
+  const today = '2026-11-29';
+  const orders = [
+    row('order', 'o1', { item: 'Appliances', order_status: 'ordered_not_confirmed', needed_by_date: '2026-12-02' }),
+    row('order', 'o2', { item: 'Quooker install', order_status: 'not_booked' }),
+    row('order', 'o3', { item: 'Furniture', order_status: 'confirmed', needed_by_date: '2026-12-02' }),
+    row('order', 'o4', { item: 'Handles', order_status: 'ordered_not_confirmed', needed_by_date: '2027-02-01' })
+  ];
+  const tasks = [
+    row('task', 't1', { task_title: 'Chase workshop', status: 'to_do', due_date: '2026-11-20' }),
+    row('task', 't2', { task_title: 'Done already', status: 'done', due_date: '2026-11-01' })
+  ];
+  const out = needsAttention({
+    kind: 'project',
+    props: { next_client_update_due: '2026-11-29', deposit_status: 'paid', order_invoice_status: 'raised_unpaid' },
+    schema: S.project, orders, orderSchema: S.order, tasks, taskSchema: S.task, today, supplierOf: (o) => (o.record_id === 'o1' ? 'Robell' : null)
   });
-  assert.deepEqual(ok, {
-    hours: 1.5, work_date: '2026-11-19', activity: 'Supplier chasing',
-    user_id: 'u1', worker_name: null, notes: 'Chased Sonas'
+  const problems = out.map((a) => a.problem);
+  assert.ok(problems.includes('Appliances not confirmed by Robell'), problems.join(' | '));
+  assert.ok(problems.includes('Quooker install not booked'));
+  assert.ok(problems.includes('Client update due'));
+  assert.ok(problems.includes('Overdue: Chase workshop'));
+  assert.ok(problems.includes('Order invoice raised, unpaid'));
+  assert.ok(!problems.some((p) => /Furniture|Handles|Done already/.test(p)));
+});
+
+test('a job row: stage index, deliveries, payments, status line', () => {
+  const schemas = S;
+  const j = shapeJob('project', row('project', 'p1', {
+    project_number: 'J000123', project_pipeline_stage: 'ordering_booking', project_manager: 'kate',
+    site_address: '12 High St, London', postcode: 'W14', deposit_status: 'paid', order_invoice_status: 'paid', final_invoice_status: 'not_raised'
+  }), {
+    schemas, stages: stagesOf(S.project, 'project'), today: '2026-11-29',
+    orders: [row('order', 'o1', { item: 'Furniture', order_status: 'confirmed' }), row('order', 'o2', { item: 'Worktops', order_status: 'client_supply' }), row('order', 'o3', { item: 'Paint', order_status: 'to_be_ordered' })],
+    tasks: []
   });
-  assert.equal(ops.buildTimeEntry('remedial', {
-    hours: 1, workDate: '2026-11-19', activity: 'Site visit', workerName: 'Fitter 2'
-  }).worker_name, 'Fitter 2');
-  assert.throws(() => ops.buildTimeEntry('project', { hours: 1, workDate: '2026-11-19', activity: 'Lunch', userId: 'u' }), /activity/);
-  assert.throws(() => ops.buildTimeEntry('project', { hours: 25, workDate: '2026-11-19', activity: 'Admin', userId: 'u' }), /at most 24/);
-  assert.throws(() => ops.buildTimeEntry('project', { hours: 1, workDate: '2026-11-19', activity: 'Admin' }), /who did the work/);
-  // A remedial activity is not a project one.
-  assert.throws(() => ops.buildTimeEntry('remedial', { hours: 1, workDate: '2026-11-19', activity: 'Survey', userId: 'u' }), /activity/);
-  // Partial edits touch only what was sent.
-  assert.deepEqual(ops.buildTimeEntry('project', { hours: 2 }, { partial: true }), { hours: 2 });
+  assert.equal(j.number, 'J000123');
+  assert.equal(j.stage.label, 'Ordering & booking');
+  assert.equal(j.stage.index, 3);
+  assert.equal(j.pm, 'Kate');
+  assert.equal(j.address, '12 High St');
+  assert.deepEqual([j.deliveries.confirmed, j.deliveries.total, j.deliveries.client], [1, 2, 1]);
+  assert.deepEqual(j.payments.map((p) => p.state), ['paid', 'paid', 'none']);
+  assert.equal(j.status, 'On track');
+  assert.equal(j.closed, false);
 });
 
-test('a stage moves on only when its last open step is ticked, and it is current', () => {
-  assert.equal(ops.shouldAdvance({ stepStageKey: 'a', currentStageKey: 'a', openInStage: 0, totalInStage: 3 }), true);
-  assert.equal(ops.shouldAdvance({ stepStageKey: 'a', currentStageKey: 'a', openInStage: 1, totalInStage: 3 }), false);
-  assert.equal(ops.shouldAdvance({ stepStageKey: 'a', currentStageKey: 'b', openInStage: 0, totalInStage: 3 }), false);
-  assert.equal(ops.shouldAdvance({ stepStageKey: 'a', currentStageKey: null, openInStage: 0, totalInStage: 3 }), false);
-  assert.equal(ops.shouldAdvance({ stepStageKey: 'a', currentStageKey: 'a', openInStage: 0, totalInStage: 0 }), false);
+test('stage steps: complete when none of the stage\'s steps is open', () => {
+  const step = (id, status, stage = 'ordering_booking') => row('task', id, { task_title: id, status, stage, stage_step: ['stage_step'] });
+  const plain = row('task', 'x', { task_title: 'x', status: 'to_do', stage: 'ordering_booking' });
+  assert.ok(isStepFor(step('a', 'to_do'), 'ordering_booking'));
+  assert.ok(!isStepFor(plain, 'ordering_booking'));
+  assert.equal(stageComplete([step('a', 'done'), step('b', 'done'), plain], S.task, 'ordering_booking', { hadSteps: true }), true);
+  assert.equal(stageComplete([step('a', 'done'), step('b', 'to_do')], S.task, 'ordering_booking', { hadSteps: true }), false);
+  // A step of another stage does not count.
+  assert.equal(stageComplete([step('a', 'done'), step('z', 'to_do', 'parts_ordered')], S.task, 'ordering_booking', { hadSteps: true }), true);
+  assert.equal(stageComplete([], S.task, 'ordering_booking', { hadSteps: false }), false);
 });
 
-test('a job row reads its stage from the GHL stage name', () => {
-  const j = ops.shapeJob('project', {
-    opportunity_id: 'o1', deal_name: 'Laura Bell', current_stage_name: 'Deliveries & check',
-    first_name: 'Laura', last_name: 'Bell', job_number: 'TBCG-20049', install_start: '2026-12-03',
-    open_tasks: '2', overdue_tasks: '0', created_at: new Date()
-  });
-  assert.equal(j.stageKey, 'deliveries_check');
-  assert.equal(j.jobNumber, 'TBCG-20049');
-  assert.equal(j.installStart, '2026-12-03');
-  assert.equal(j.openTasks, 2);
-  assert.equal(j.hasRow, true);
-  const r = ops.shapeJob('remedial', { opportunity_id: 'o2', current_stage_name: 'Weird', kind: 'product' });
-  assert.equal(r.stageKey, null);
-  assert.equal(r.remedialKind, 'product');
-  assert.equal(r.hasRow, false);
+test('"Mine" matches the signed-in user by email or name', () => {
+  assert.ok(isMine(S.project, 'project_manager', 'caroline_blakes', { email: 'caroline@blakes.example' }));
+  assert.ok(isMine(S.project, 'project_manager', 'kate', { name: 'Kate' }));
+  assert.ok(!isMine(S.project, 'project_manager', 'kate', { email: 'caroline@blakes.example', name: 'Caroline' }));
+  assert.ok(!isMine(S.project, 'project_manager', null, { name: 'Kate' }));
+  assert.equal(labelOf(S.project, 'project_manager', 'kate'), 'Kate');
 });
 
-test('every ops table is location-scoped with RLS', () => {
-  const sql = readFileSync(new URL('../../../migrations/146_operations.sql', import.meta.url), 'utf8');
-  for (const t of ['ops_settings', 'projects', 'remedials', 'ops_task_links', 'ops_steps', 'ops_stage_seeds', 'ops_time_entries']) {
+test('option helpers find parent type, task status and the step checkbox by label', () => {
+  assert.equal(parentTypeValue(S.task, 'remedial'), 'remedial');
+  assert.equal(parentTypeValue(S.task, 'project'), 'project');
+  assert.equal(doneStatusKey(S.task), 'done');
+  assert.equal(todoStatusKey(S.task), 'to_do');
+  assert.deepEqual(stepCheckboxValue(S.task), ['stage_step']);
+  assert.equal(deliveriesOf([], S.order).total, 0);
+  assert.equal(paymentsOf({}, S.project).length, 3);
+});
+
+test('GHL shapes: schema fields lose their object prefix, options both ways, relations, records', () => {
+  const s = shapeSchema({
+    object: { id: 'obj1', labels: { singular: 'Project', plural: 'Projects' }, primaryDisplayProperty: 'custom_objects.projects.project_number' },
+    fields: [
+      { fieldKey: 'custom_objects.projects.project_number', name: 'Project number', dataType: 'TEXT' },
+      { fieldKey: 'custom_objects.projects.project_pipeline_stage', name: 'Project pipeline stage', dataType: 'SINGLE_OPTIONS', options: [{ key: 'planning', label: 'Planning' }] }
+    ]
+  }, 'custom_objects.projects');
+  assert.equal(s.primary, 'project_number');
+  assert.deepEqual(s.fields.map((f) => f.key), ['project_number', 'project_pipeline_stage']);
+  assert.deepEqual(s.fields[1].options, [{ key: 'planning', label: 'Planning' }]);
+  assert.deepEqual(shapeOptions(['A', { value: 'b', label: 'B' }]), [{ key: 'A', label: 'A' }, { key: 'b', label: 'B' }]);
+  assert.deepEqual(shapeRelation({ id: 'r', associationId: 'a', firstRecordId: 'x', secondRecordId: 'y' }), { id: 'r', associationId: 'a', firstId: 'x', secondId: 'y', firstKey: null, secondKey: null });
+  assert.equal(shapeRelation({ id: 'r' }), null);
+  assert.equal(shapeRecord({ record: { id: 'p1', properties: { a: 1 } } }).properties.a, 1);
+  assert.equal(shapeAssociation({ _id: 'z', firstObjectKey: 'custom_objects.projects', secondObjectKey: 'opportunity' }).secondObjectKey, 'opportunity');
+});
+
+test('a record becomes a row: number, stage, parent from parent_type label', () => {
+  const r = rowFromRecord('task', { id: 't1', properties: { task_title: 'Book visit', stage: 'parts_ordered', parent_type: 'remedial', parent_number: 'R-J000123-01' } }, S.task);
+  assert.equal(r.number, 'Book visit');
+  assert.equal(r.stage, 'parts_ordered');
+  assert.equal(r.parent_kind, 'remedial');
+  assert.equal(r.parent_number, 'R-J000123-01');
+  assert.equal(parentKindOf('opt_1', [{ key: 'opt_1', label: 'Project' }]), 'project');
+  assert.equal(parentKindOf(null), null);
+  const p = rowFromRecord('project', { id: 'p1', properties: { project_number: 'J000123', project_pipeline_stage: ['planning'] } }, S.project);
+  assert.equal(p.stage, 'planning');
+  assert.equal(p.parent_kind, null);
+});
+
+test('feature rows: on for everyone, or only listed users', () => {
+  assert.equal(featureAllows(null, 'u1'), false);
+  assert.equal(featureAllows({ enabled: false, user_ids: [] }, 'u1'), false);
+  assert.equal(featureAllows({ enabled: true, user_ids: [] }, 'u1'), true);
+  assert.equal(featureAllows({ enabled: true, user_ids: ['h07KvFvGuKUVRExims8y'] }, 'h07KvFvGuKUVRExims8y'), true);
+  assert.equal(featureAllows({ enabled: true, user_ids: ['h07KvFvGuKUVRExims8y'] }, 'someoneElse'), false);
+  assert.equal(featureAllows({ enabled: true, user_ids: ['x'] }, null), false);
+});
+
+test('every new table is location-scoped with RLS', () => {
+  const sql = read('../../../migrations/149_ops_custom_objects.sql');
+  for (const t of ['location_features', 'ops_schema', 'ops_records', 'ops_relations']) {
     assert.match(sql, new RegExp(`ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY;`), t);
     assert.match(sql, new RegExp(`CREATE POLICY tenant_iso ON ${t}\\s+USING \\(location_id = current_setting\\('app.location_id', true\\)\\)`), t);
   }
 });
 
-// ── Per-sub-account switch (migration 147) ───────────────────────────
-test('off by default, per sub-account', () => {
-  const sql = readFileSync(new URL('../../../migrations/147_ops_location_flag.sql', import.meta.url), 'utf8');
-  assert.match(sql, /ADD COLUMN IF NOT EXISTS enabled\s+BOOLEAN NOT NULL DEFAULT false/);
+test('the route: guard first, writes go to GHL before the copy', () => {
+  const route = read('../../routes/operations.js');
+  const guard = route.indexOf('// Everything below needs the Operations Hub switched on');
+  assert.ok(guard > 0);
+  assert.ok(route.indexOf("operationsRouter.get('/enabled'") < guard);
+  assert.ok(route.indexOf("operationsRouter.get('/meta'") > guard);
+  assert.match(route, /reason: 'ops_disabled'/);
+  assert.match(route, /hasFeature\(req\.locationId, 'operations', req\.session\?\.userId\)/);
+  // writeThrough: GHL update, then upsert.
+  const wt = route.slice(route.indexOf('async function writeThrough'), route.indexOf('operationsRouter.patch(\'/jobs/:id\''));
+  assert.ok(wt.indexOf('updateRecord(') < wt.indexOf('upsertRecord('));
+  // No PUT /enabled any more — switching is ours (internal route / script).
+  assert.ok(!/operationsRouter\.put\('\/enabled'/.test(route));
 });
 
-test('every ops route except the switch is behind the guard', () => {
-  const route = readFileSync(new URL('../../routes/operations.js', import.meta.url), 'utf8');
-  const guard = route.indexOf('// Everything below needs the sub-account switched on.');
-  assert.ok(guard > 0, 'guard missing');
-  assert.ok(route.indexOf("operationsRouter.get('/enabled'") < guard);
-  assert.ok(route.indexOf("operationsRouter.put('/enabled'") < guard);
-  // The first feature route comes after it.
-  assert.ok(route.indexOf("operationsRouter.get('/settings'") > guard);
-  assert.match(route, /reason: 'ops_disabled'/);
-  // The pipeline mapping upsert must not reset the switch.
-  const settingsPut = route.slice(route.indexOf("operationsRouter.put('/settings'"), route.indexOf("operationsRouter.get('/decisions'"));
-  assert.ok(!/enabled/.test(settingsPut.replace(/is_active = true/g, '')), 'PUT /settings must not touch enabled');
+test('webhooks: record events re-read from GHL; relation events refresh ops jobs', () => {
+  const wh = read('../../routes/webhooks.js');
+  assert.match(wh, /const RECORD_TYPES = new Set\(\['RecordCreate', 'RecordUpdate', 'RecordDelete'\]\)/);
+  assert.match(wh, /syncOneRecord\(locationId, \{ objectKey, recordId, deleted: eventType === 'RecordDelete' \}\)/);
+  assert.match(wh, /handleOpsRelationEvent\(locationId, event\)/);
+  assert.match(wh, /!isAppointmentEvent && !isRecordEvent\)/);
+});
+
+test('sign-in sends features; the internal route needs the key', () => {
+  const auth = read('../../routes/auth.js');
+  assert.match(auth, /const features = await featuresFor\(locationId, userId\)/);
+  assert.match(auth, /\n      features,\n/);
+  const internal = read('../../routes/internal.js');
+  assert.match(internal, /keyMatches\(req\.get\('x-internal-key'\), config\.internalApiKey\)/);
+  assert.match(internal, /if \(!config\.internalApiKey\) return res\.status\(503\)/);
+});
+
+// ── Route helpers (the route module needs config, so set it first) ───
+
+const ops = await import('../../routes/operations.js');
+const { keyMatches } = await import('../../routes/internal.js');
+
+test('buildProps: only allowed fields, validated against the schema', () => {
+  assert.deepEqual(ops.buildProps(S.project, ['project_manager', 'job_value'], { project_manager: 'Kate', job_value: '100' }),
+    { project_manager: 'kate', job_value: { currency: 'default', value: 100 } });
+  assert.throws(() => ops.buildProps(S.project, ['job_value'], { project_manager: 'Kate' }), /cannot be changed here/);
+  assert.throws(() => ops.buildProps(S.project, ['ghost'], { ghost: 1 }), /does not exist on this object/);
+  assert.throws(() => ops.buildProps(S.project, ['job_value'], {}), /Nothing to change/);
+  assert.deepEqual(ops.buildPropsLenient(S.project, ['job_value', 'ghost'], { job_value: '5', ghost: 'x', postcode: 'W1' }), { job_value: { currency: 'default', value: 5 } });
+});
+
+test('associations are found in either orientation', () => {
+  const schema = { associations: [
+    { id: 'a1', firstObjectKey: 'custom_objects.ops_tasks', secondObjectKey: 'custom_objects.projects' },
+    { id: 'a2', firstObjectKey: 'opportunity', secondObjectKey: 'custom_objects.projects' },
+    { id: 'a3', firstObjectKey: 'custom_objects.projects', secondObjectKey: 'contact' }
+  ] };
+  assert.equal(ops.associationBetween(schema, 'custom_objects.projects', 'custom_objects.ops_tasks').id, 'a1');
+  assert.equal(ops.associationToStandard(schema, 'custom_objects.projects', /opportunit/i).id, 'a2');
+  assert.equal(ops.associationToStandard(schema, 'custom_objects.projects', /contact/i).id, 'a3');
+  assert.equal(ops.associationToStandard(schema, 'custom_objects.projects', /business/i), null);
+});
+
+test('an appointment belongs to the job whose number its title carries — the longest match', () => {
+  const jobs = new Map([['J000123', { number: 'J000123' }], ['R-J000123-01', { number: 'R-J000123-01' }]]);
+  assert.equal(ops.jobForTitle('J000123 · 1st fix', jobs).number, 'J000123');
+  assert.equal(ops.jobForTitle('R-J000123-01 paint touch-up', jobs).number, 'R-J000123-01');
+  assert.equal(ops.jobForTitle('Lunch', jobs), null);
+});
+
+test('GHL refusals become a sentence; server errors do not', () => {
+  assert.deepEqual(ops.ghlRefusal({ response: { status: 422, data: { message: ['properties.project_number must be unique'] } } }),
+    { status: 422, message: 'Your CRM refused that: properties.project_number must be unique' });
+  assert.equal(ops.ghlRefusal({ response: { status: 500, data: {} } }), null);
+  assert.equal(ops.ghlRefusal(new Error('x')), null);
+});
+
+test('the internal key comparison', () => {
+  assert.equal(keyMatches('abc', 'abc'), true);
+  assert.equal(keyMatches('abd', 'abc'), false);
+  assert.equal(keyMatches('abc', ''), false);
+  assert.equal(keyMatches(undefined, 'abc'), false);
+});
+
+test('Set up checks every field the screens use', () => {
+  assert.ok(ops.REQUIRED.project.includes('project_pipeline_stage'));
+  assert.ok(ops.REQUIRED.order.includes('parent_number'));
 });

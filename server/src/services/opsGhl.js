@@ -1,0 +1,241 @@
+// opsGhl.js — GHL calls for the Operations Hub's custom objects.
+//
+// Every call is scopeOptional: a sub-account that has not granted the object
+// scopes gets GHL_SCOPE_MISSING for THIS feature and is not flagged for
+// reauth across the whole app.
+//
+// Scopes (all granted on the app since 29 Nov 2026):
+//   GET  /objects/:key?fetchProperties=true      objects/schema.readonly
+//   POST /objects/:key/records/search            objects/record.readonly
+//   GET  /objects/:key/records/:id               objects/record.readonly
+//   POST /objects/:key/records                   objects/record.write
+//   PUT  /objects/:key/records/:id               objects/record.write
+//   DEL  /objects/:key/records/:id               objects/record.write
+//   GET  /associations/                          associations.readonly
+//   GET  /associations/relations/:recordId       associations/relation.readonly
+//   POST /associations/relations                 associations/relation.write
+//   DEL  /associations/relations/:id             associations/relation.write
+
+import { ghlRequest } from './ghlClient.js';
+import { logger } from '../utils/logger.js';
+import { associationRows } from './customObjectShapes.js';
+
+const PAGE = 100;
+
+// ── Shaping (pure, exported for tests) ───────────────────────────────
+
+/** A GHL option list → [{key,label}]. Accepts strings or objects. */
+export function shapeOptions(options) {
+  if (!Array.isArray(options)) return [];
+  return options.map((o) => {
+    if (o == null) return null;
+    if (typeof o === 'string') return { key: o, label: o };
+    const key = o.key ?? o.value ?? o.id ?? o.label;
+    const label = o.label ?? o.name ?? o.value ?? o.key;
+    return key == null ? null : { key: String(key), label: String(label ?? key) };
+  }).filter(Boolean);
+}
+
+/** GET /objects/:key?fetchProperties=true → our cached schema shape. */
+export function shapeSchema(data, objectKey) {
+  const obj = data?.object || data?.schema || {};
+  const prefix = `${objectKey}.`;
+  const fields = (Array.isArray(data?.fields) ? data.fields : []).map((f) => {
+    const full = String(f?.fieldKey || f?.key || '');
+    const key = full.startsWith(prefix) ? full.slice(prefix.length) : full.split('.').pop();
+    if (!key) return null;
+    return {
+      key,
+      id: f.id || f._id || null,
+      name: f.name || key,
+      dataType: f.dataType || f.type || null,
+      options: shapeOptions(f.options || f.picklistOptions)
+    };
+  }).filter(Boolean);
+  return {
+    objectId: obj.id || obj._id || null,
+    labels: obj.labels || {},
+    primary: obj.primaryDisplayProperty ? String(obj.primaryDisplayProperty).split('.').pop() : null,
+    fields
+  };
+}
+
+/** One association definition → our shape. */
+export function shapeAssociation(a) {
+  const id = a?.id || a?._id;
+  if (!id) return null;
+  return {
+    id,
+    key: a.key || null,
+    firstObjectKey: a.firstObjectKey || null,
+    secondObjectKey: a.secondObjectKey || null,
+    firstLabel: a.firstObjectLabel || null,
+    secondLabel: a.secondObjectLabel || null
+  };
+}
+
+/** A relation from GET /associations/relations/:id → our shape. */
+export function shapeRelation(r) {
+  const id = r?.id || r?._id || r?.relationId;
+  if (!id || !r.firstRecordId || !r.secondRecordId) return null;
+  return {
+    id,
+    associationId: r.associationId || null,
+    firstId: r.firstRecordId,
+    secondId: r.secondRecordId,
+    firstKey: r.firstObjectKey || null,
+    secondKey: r.secondObjectKey || null
+  };
+}
+
+/** A record from any GHL response shape → { id, properties, createdAt, updatedAt }. */
+export function shapeRecord(data) {
+  const r = data?.record || data;
+  if (!r?.id) return null;
+  return {
+    id: r.id,
+    properties: r.properties && typeof r.properties === 'object' ? r.properties : {},
+    createdAt: r.createdAt || r.dateAdded || null,
+    updatedAt: r.updatedAt || r.dateUpdated || null
+  };
+}
+
+// ── Schema ───────────────────────────────────────────────────────────
+
+export async function fetchObjectSchema(install, objectKey) {
+  const { data } = await ghlRequest(install, {
+    method: 'GET',
+    url: `/objects/${encodeURIComponent(objectKey)}`,
+    params: { locationId: install.location_id, fetchProperties: true },
+    scopeOptional: true
+  });
+  return shapeSchema(data, objectKey);
+}
+
+/** Every association definition in the location (paged, capped). */
+export async function fetchAssociations(install) {
+  const rows = [];
+  for (let skip = 0; skip < 1000; skip += 200) {
+    const { data } = await ghlRequest(install, {
+      method: 'GET', url: '/associations/',
+      params: { locationId: install.location_id, skip, limit: 200 },
+      scopeOptional: true
+    });
+    const page = associationRows(data);
+    rows.push(...page);
+    if (page.length < 200) break;
+  }
+  return rows.map(shapeAssociation).filter(Boolean);
+}
+
+// ── Records ──────────────────────────────────────────────────────────
+
+/** Every record of one object, following searchAfter. */
+export async function searchAllRecords(install, objectKey, { max = 5000 } = {}) {
+  const out = [];
+  let searchAfter = [];
+  for (let page = 1; out.length < max; page += 1) {
+    const { data } = await ghlRequest(install, {
+      method: 'POST',
+      url: `/objects/${encodeURIComponent(objectKey)}/records/search`,
+      // All five fields are REQUIRED by GHL's SearchRecordsBody.
+      data: { locationId: install.location_id, page, pageLimit: PAGE, query: '', searchAfter },
+      scopeOptional: true
+    });
+    const rows = Array.isArray(data?.records) ? data.records : [];
+    for (const r of rows) {
+      const s = shapeRecord(r);
+      if (s) out.push(s);
+    }
+    if (rows.length < PAGE) break;
+    const last = rows[rows.length - 1];
+    if (Array.isArray(last?.searchAfter) && last.searchAfter.length) searchAfter = last.searchAfter;
+    else searchAfter = [];
+  }
+  return out;
+}
+
+export async function getRecord(install, objectKey, id) {
+  const { data } = await ghlRequest(install, {
+    method: 'GET',
+    url: `/objects/${encodeURIComponent(objectKey)}/records/${encodeURIComponent(id)}`,
+    params: { locationId: install.location_id },
+    scopeOptional: true
+  });
+  return shapeRecord(data);
+}
+
+export async function createRecord(install, objectKey, properties) {
+  const { data } = await ghlRequest(install, {
+    method: 'POST',
+    url: `/objects/${encodeURIComponent(objectKey)}/records`,
+    params: { locationId: install.location_id },
+    data: { locationId: install.location_id, properties },
+    scopeOptional: true
+  });
+  const rec = shapeRecord(data);
+  logger.notice({ objectKey, id: rec?.id }, 'ops: record created in GHL');
+  return rec;
+}
+
+export async function updateRecord(install, objectKey, id, properties) {
+  const { data } = await ghlRequest(install, {
+    method: 'PUT',
+    url: `/objects/${encodeURIComponent(objectKey)}/records/${encodeURIComponent(id)}`,
+    params: { locationId: install.location_id },
+    data: { properties },
+    scopeOptional: true
+  });
+  return shapeRecord(data);
+}
+
+export async function deleteRecord(install, objectKey, id) {
+  await ghlRequest(install, {
+    method: 'DELETE',
+    url: `/objects/${encodeURIComponent(objectKey)}/records/${encodeURIComponent(id)}`,
+    params: { locationId: install.location_id },
+    scopeOptional: true
+  });
+  logger.notice({ objectKey, id }, 'ops: record deleted in GHL');
+  return true;
+}
+
+// ── Relations ────────────────────────────────────────────────────────
+
+export async function relationsFor(install, recordId) {
+  const out = [];
+  for (let skip = 0; skip < 1000; skip += 100) {
+    const { data } = await ghlRequest(install, {
+      method: 'GET',
+      url: `/associations/relations/${encodeURIComponent(recordId)}`,
+      params: { locationId: install.location_id, skip, limit: 100 },
+      scopeOptional: true
+    });
+    const rows = Array.isArray(data?.relations) ? data.relations : associationRows(data);
+    out.push(...rows.map(shapeRelation).filter(Boolean));
+    if (rows.length < 100) break;
+  }
+  return out;
+}
+
+export async function createRelation(install, associationId, firstRecordId, secondRecordId) {
+  const { data } = await ghlRequest(install, {
+    method: 'POST',
+    url: '/associations/relations',
+    data: { locationId: install.location_id, associationId, firstRecordId, secondRecordId },
+    scopeOptional: true
+  });
+  const rel = shapeRelation({ associationId, firstRecordId, secondRecordId, ...(data?.relation || data || {}) });
+  logger.notice({ associationId, firstRecordId, secondRecordId, id: rel?.id }, 'ops: relation created in GHL');
+  return rel;
+}
+
+export async function deleteRelation(install, relationId) {
+  await ghlRequest(install, {
+    method: 'DELETE',
+    url: `/associations/relations/${encodeURIComponent(relationId)}`,
+    params: { locationId: install.location_id },
+    scopeOptional: true
+  });
+  return true;
+}

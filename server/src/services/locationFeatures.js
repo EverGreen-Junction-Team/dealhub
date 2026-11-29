@@ -1,0 +1,72 @@
+// locationFeatures.js — which sub-accounts (and users) have a feature.
+//
+// One row per (location, feature) in `location_features` (migration 149).
+// Set by us — `npm run ops:enable` or PUT /internal/features — never from
+// inside a client's sub-account. Read at sign-in so the dashboard knows what
+// to show, and by each feature's routes so hiding the menu is not the only
+// thing standing between a user and the data.
+//
+// user_ids empty = everyone in the sub-account; otherwise only those GHL
+// user ids.
+
+import { withTenant } from '../db.js';
+
+export const FEATURES = ['operations'];
+
+/** Pure: is this row on for this user? */
+export function featureAllows(row, userId) {
+  if (!row || row.enabled !== true) return false;
+  const users = Array.isArray(row.user_ids) ? row.user_ids.filter(Boolean) : [];
+  if (!users.length) return true;
+  return Boolean(userId) && users.includes(userId);
+}
+
+/** { operations: true|false, … } for one signed-in user. */
+export async function featuresFor(locationId, userId) {
+  if (!locationId) return Object.fromEntries(FEATURES.map((f) => [f, false]));
+  const rows = await withTenant(locationId, async (client) => {
+    const { rows: r } = await client.query(
+      'SELECT feature, enabled, user_ids FROM location_features WHERE location_id = $1',
+      [locationId]
+    );
+    return r;
+  });
+  const byFeature = new Map(rows.map((r) => [r.feature, r]));
+  return Object.fromEntries(FEATURES.map((f) => [f, featureAllows(byFeature.get(f), userId)]));
+}
+
+export async function hasFeature(locationId, feature, userId) {
+  return (await featuresFor(locationId, userId))[feature] === true;
+}
+
+/** Turn a feature on or off for a sub-account. userIds: [] = everyone. */
+export async function setFeature(locationId, feature, { enabled, userIds, by }) {
+  if (!FEATURES.includes(feature)) throw new Error(`Unknown feature: ${feature}`);
+  if (typeof enabled !== 'boolean') throw new Error('enabled must be true or false');
+  const users = Array.isArray(userIds) ? userIds.map((u) => String(u).trim()).filter(Boolean) : null;
+  return withTenant(locationId, async (client) => {
+    const { rows: [row] } = await client.query(
+      `INSERT INTO location_features (location_id, feature, enabled, user_ids, updated_by, updated_at)
+       VALUES ($1, $2, $3, COALESCE($4::text[], '{}'), $5, now())
+       ON CONFLICT (location_id, feature) DO UPDATE
+         SET enabled = EXCLUDED.enabled,
+             user_ids = COALESCE($4::text[], location_features.user_ids),
+             updated_by = EXCLUDED.updated_by,
+             updated_at = now()
+       RETURNING location_id, feature, enabled, user_ids, updated_by, updated_at`,
+      [locationId, feature, enabled, users, by || null]
+    );
+    return row;
+  });
+}
+
+export async function getFeatureRow(locationId, feature) {
+  return withTenant(locationId, async (client) => {
+    const { rows: [row] } = await client.query(
+      `SELECT location_id, feature, enabled, user_ids, updated_by, updated_at
+         FROM location_features WHERE location_id = $1 AND feature = $2`,
+      [locationId, feature]
+    );
+    return row || null;
+  });
+}

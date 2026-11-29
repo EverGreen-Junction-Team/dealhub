@@ -1,8 +1,58 @@
-# Operations Hub — build plan (hybrid model)
+# Operations Hub — build plan
 
-Source: the 24 TBCG screens in `Operations-Hub-TBCG-all-screens/` (s1–s24).
-Decision (26 Nov 2026): **hybrid**. A project or remedial's *stage* lives in
-GHL; everything GHL has no home for lives in Deal Hub.
+## 0. Current model: GHL custom objects (29 Nov 2026)
+
+**This section replaces the hybrid model below**, which is kept only for its
+history and the client questions in §4. The client's data model ("Operations
+Hub — custom objects and fields") puts everything in six GHL custom objects,
+and they exist in Blakes Test Build (`BflM58kgEx0JTTxpU7Tj`), checked field by
+field — see the side-session note `ops-custom-objects-blakes.md`.
+
+| Kind | Object key | Number field | Stage field |
+|---|---|---|---|
+| Project | `custom_objects.projects` | `project_number` (unique) | `project_pipeline_stage` |
+| Remedial | `custom_objects.remedials` | `remedial_number` | `remedial_pipeline_stage` |
+| Task | `custom_objects.ops_tasks` | `task_title` | `stage` (+ `stage_step` checkbox) |
+| Note | `custom_objects.ops_notes` | `note_title` | — |
+| Order line | `custom_objects.order_lines` | `item` | — |
+| Time entry | `custom_objects.time_entries` | `entry_title` | — |
+
+Children (task, note, order line, time entry) carry `parent_type` +
+`parent_number` AND a GHL association to their project or remedial. Projects
+link to their won deal (Opportunity, 1:1), contacts and companies; remedials to
+their original project; order lines to a supplier company.
+
+**How Deal Hub works with them**
+
+- **GHL is the record.** Every save goes to GHL first, then to Deal Hub's copy
+  (`ops_records`, `ops_relations`, migration 148). The copy exists so lists,
+  boards and the overview can add up across objects without a GHL call per
+  card. It is kept current by RecordCreate/Update/Delete and Relation
+  webhooks (re-read from GHL, never trusted from the payload), a daily full
+  sync, and a "Sync now" button.
+- **Schema read live, cached** (`ops_schema`): fields, dropdown options and
+  association ids per location. Stages are the stage dropdown's options, in
+  GHL's order, matched on option **key**. A field the client deletes is
+  reported in Set up and hidden, never guessed.
+- **Projects and remedials are one set of screens** over two objects.
+- **Switching it on is a database row** (`location_features`: location,
+  feature, enabled, optional user ids), set by us with
+  `npm run ops:enable` / the internal endpoint. Enforced by the server and sent
+  to the dashboard at sign-in. The build flag `VITE_FEATURE_OPERATIONS` stays
+  as an overall kill switch. The Vercel id lists and the Control panel switch
+  are removed.
+
+**Defaults chosen so the build is not blocked** (each in one place, easy to
+change when the client answers):
+
+| Question | Default |
+|---|---|
+| How a project starts | "New project" on the Projects page, from a won deal (links it, copies the contact and value) or blank. Automatic on win comes later. |
+| Job number | Suggested as the next `J` number after the highest in use (`J000123`), editable; GHL refuses duplicates. |
+| Remedial number | `R-<project number>-<NN>`, NN counting that project's remedials. |
+| Stage steps | Ops tasks with "Stage step" ticked, made from a per-stage template when a job **enters** a stage. Deleting one means it does not apply. When none is left open in the current stage, the stage moves on by itself and the next stage's steps are made. |
+| People fields | The dropdown options as GHL has them (currently a placeholder). "Mine" matches the signed-in user's email or name. Switching them to GHL's Users field type is the client's call. |
+| Install schedule (s23) | Not built yet. |
 
 ## 1. Where each thing lives
 

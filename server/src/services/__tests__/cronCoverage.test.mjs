@@ -66,6 +66,9 @@ const ENTRY = {
   'messagesSync.js': null,
   'conversationProvidersSync.js': 'syncConversationProvidersAllInstalls',
   'tasksSync.js': 'syncAllTasks',
+  // Operations Hub custom objects (migration 149) — only sub-accounts with
+  // the feature switched on are synced.
+  'opsSync.js': 'syncOpsForAllInstalls',
   // Scheduled, and the one on this list where an unscheduled sweep would
   // lose data outright rather than merely leave it stale.
   //

@@ -655,6 +655,22 @@ async function createChildRecord(locationId, install, schemas, jobRow, kind, pro
   return row;
 }
 
+/**
+ * The stage steps, where the job itself is already saved: a refusal here
+ * (a task GHL will not take) becomes a warning, never a failed save of the
+ * project or remedial GHL has already accepted.
+ */
+async function makeStepTasksSafely(locationId, install, schemas, jobRow, stageKey, warnings) {
+  try {
+    return await makeStepTasks(locationId, install, schemas, jobRow, stageKey);
+  } catch (err) {
+    const refused = ghlRefusal(err);
+    logger.warn({ err, job: jobRow.record_id, stageKey }, 'ops: stage steps not made');
+    warnings.push(`The stage steps were not added${refused ? ` — ${refused.message}` : ''}.`);
+    return [];
+  }
+}
+
 /** Make the stage steps for a stage, unless that stage already has some. */
 async function makeStepTasks(locationId, install, schemas, jobRow, stageKey) {
   const kind = jobRow.kind;
@@ -699,9 +715,10 @@ async function moveStage(locationId, install, schemas, row, stageKey) {
   const target = findOption(stages, stageKey);
   if (!target) throw new OpsError(`"${stageKey}" is not one of this ${KINDS[kind].label.toLowerCase()}'s stages`, 400, 'stage');
   const updated = await writeThrough(locationId, install, schemas, row, { [KINDS[kind].stage]: target.key });
-  const made = await makeStepTasks(locationId, install, schemas, updated, target.key);
+  const warnings = [];
+  const made = await makeStepTasksSafely(locationId, install, schemas, updated, target.key, warnings);
   logger.notice({ locationId, id: row.record_id, kind, stage: target.key, steps: made.length }, 'ops: stage moved');
-  return { stage: target, stepsMade: made.length };
+  return { stage: target, stepsMade: made.length, warnings };
 }
 
 operationsRouter.put('/jobs/:id/stage', async (req, res, next) => {
@@ -813,7 +830,7 @@ operationsRouter.post('/projects', async (req, res, next) => {
         }
       }
     }
-    if (props.project_pipeline_stage) await makeStepTasks(locationId, install, schemas, row, props.project_pipeline_stage);
+    if (props.project_pipeline_stage) await makeStepTasksSafely(locationId, install, schemas, row, props.project_pipeline_stage, warnings);
     logger.notice({ locationId, project: rec.id, number, fromDeal: opp?.opportunity_id || null }, 'ops: project created');
     res.status(201).json({ id: rec.id, number, warnings });
   } catch (err) { sendError(res, next, err, 'POST /api/ops/projects', { locationId }); }
@@ -873,7 +890,7 @@ operationsRouter.post('/remedials', async (req, res, next) => {
     for (const cid of projectContacts) {
       try { await link(locationId, install, contactAssoc, row, cid); } catch (err) { logger.warn({ err }, 'ops: remedial contact link failed'); }
     }
-    if (props.remedial_pipeline_stage) await makeStepTasks(locationId, install, schemas, row, props.remedial_pipeline_stage);
+    if (props.remedial_pipeline_stage) await makeStepTasksSafely(locationId, install, schemas, row, props.remedial_pipeline_stage, warnings);
     logger.notice({ locationId, remedial: rec.id, number, project: project.record_id }, 'ops: remedial logged');
     res.status(201).json({ id: rec.id, number, warnings });
   } catch (err) { sendError(res, next, err, 'POST /api/ops/remedials', { locationId }); }

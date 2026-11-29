@@ -165,27 +165,41 @@ export async function getRecord(install, objectKey, id) {
   return shapeRecord(data);
 }
 
+/** Does a GHL refusal name locationId (as missing, or as not allowed)? Pure. */
+export function refusalAboutLocationId(err) {
+  const status = err?.response?.status;
+  if (status !== 400 && status !== 422) return null;
+  const d = err.response.data || {};
+  const msg = (Array.isArray(d.message) ? d.message.join(' ') : String(d.message || d.error || '')).toLowerCase();
+  if (!msg.includes('locationid')) return null;
+  return /should not exist|not allowed/.test(msg) ? 'not_allowed' : 'needed';
+}
+
+/**
+ * Write a record, with locationId in the query string — live GHL refuses it
+ * in the CREATE body ("property locationId should not exist", seen 29 Nov
+ * 2026). If a route ever asks for it in the body instead, one retry adds it.
+ */
+async function writeRecord(install, method, url, properties) {
+  const params = { locationId: install.location_id };
+  try {
+    return (await ghlRequest(install, { method, url, params, data: { properties }, scopeOptional: true })).data;
+  } catch (err) {
+    if (refusalAboutLocationId(err) !== 'needed') throw err;
+    logger.warn({ url, method }, 'ops: GHL wants locationId in the body — retrying with it');
+    return (await ghlRequest(install, { method, url, params, data: { locationId: install.location_id, properties }, scopeOptional: true })).data;
+  }
+}
+
 export async function createRecord(install, objectKey, properties) {
-  const { data } = await ghlRequest(install, {
-    method: 'POST',
-    url: `/objects/${encodeURIComponent(objectKey)}/records`,
-    params: { locationId: install.location_id },
-    data: { locationId: install.location_id, properties },
-    scopeOptional: true
-  });
+  const data = await writeRecord(install, 'POST', `/objects/${encodeURIComponent(objectKey)}/records`, properties);
   const rec = shapeRecord(data);
   logger.notice({ objectKey, id: rec?.id }, 'ops: record created in GHL');
   return rec;
 }
 
 export async function updateRecord(install, objectKey, id, properties) {
-  const { data } = await ghlRequest(install, {
-    method: 'PUT',
-    url: `/objects/${encodeURIComponent(objectKey)}/records/${encodeURIComponent(id)}`,
-    params: { locationId: install.location_id },
-    data: { properties },
-    scopeOptional: true
-  });
+  const data = await writeRecord(install, 'PUT', `/objects/${encodeURIComponent(objectKey)}/records/${encodeURIComponent(id)}`, properties);
   return shapeRecord(data);
 }
 

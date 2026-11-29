@@ -40,7 +40,7 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, onOpenJob, o
       onOk: async () => {
         try {
           const r = await opsAPI.moveStage(job.id, stage.key)
-          say(`${job.number} moved to ${stage.label}${r.stepsMade ? ` · ${r.stepsMade} steps added` : ''}`, 'done')
+          say(`${job.number} moved to ${stage.label}${r.stepsMade ? ` · ${r.stepsMade} steps added` : ''}${r.warnings?.length ? `. ${r.warnings.join(' ')}` : ''}`, r.warnings?.length ? 'error' : 'done')
           await load()
         } catch (e) { say(errText(e)) }
       }

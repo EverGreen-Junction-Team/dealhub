@@ -376,3 +376,12 @@ test('a remedial\'s booking is not its project\'s', () => {
   assert.equal(v.p1, undefined);
   assert.equal(v.r1.next.title, 'R-J000123-01 · Fitter visit');
 });
+
+test('a GHL refusal about locationId: not allowed in the body, or needed', async () => {
+  const { refusalAboutLocationId } = await import('../opsGhl.js');
+  const e = (status, message) => ({ response: { status, data: { message } } });
+  assert.equal(refusalAboutLocationId(e(422, ['property locationId should not exist'])), 'not_allowed');
+  assert.equal(refusalAboutLocationId(e(400, 'locationId must be a string')), 'needed');
+  assert.equal(refusalAboutLocationId(e(422, 'project_number must be unique')), null);
+  assert.equal(refusalAboutLocationId(e(500, 'locationId')), null);
+});

@@ -156,13 +156,7 @@ export async function searchAllRecords(install, objectKey, { max = 5000 } = {}) 
 }
 
 export async function getRecord(install, objectKey, id) {
-  const { data } = await ghlRequest(install, {
-    method: 'GET',
-    url: `/objects/${encodeURIComponent(objectKey)}/records/${encodeURIComponent(id)}`,
-    params: { locationId: install.location_id },
-    scopeOptional: true
-  });
-  return shapeRecord(data);
+  return shapeRecord(await recordCall(install, 'GET', `/objects/${encodeURIComponent(objectKey)}/records/${encodeURIComponent(id)}`));
 }
 
 /** Does a GHL refusal name locationId (as missing, or as not allowed)? Pure. */
@@ -176,40 +170,51 @@ export function refusalAboutLocationId(err) {
 }
 
 /**
- * Write a record, with locationId in the query string — live GHL refuses it
- * in the CREATE body ("property locationId should not exist", seen 29 Nov
- * 2026). If a route ever asks for it in the body instead, one retry adds it.
+ * Where GHL wants the location for each record call is not consistent, and
+ * a wrong guess is refused outright ("property locationId should not exist").
+ * Live, 29 Nov 2026: CREATE refuses it in the query string. So each call
+ * tries its documented placement first and, only on a refusal that names
+ * locationId, the next one. Any other error is GHL's answer and is thrown.
  */
-async function writeRecord(install, method, url, properties) {
-  const params = { locationId: install.location_id };
-  try {
-    return (await ghlRequest(install, { method, url, params, data: { properties }, scopeOptional: true })).data;
-  } catch (err) {
-    if (refusalAboutLocationId(err) !== 'needed') throw err;
-    logger.warn({ url, method }, 'ops: GHL wants locationId in the body — retrying with it');
-    return (await ghlRequest(install, { method, url, params, data: { locationId: install.location_id, properties }, scopeOptional: true })).data;
+export const PLACEMENTS = {
+  POST: ['body', 'query'],          // docs: body (createCustomObjectRecordDto)
+  PUT: ['query', 'body', 'both'],   // docs: query
+  GET: ['query', 'none'],
+  DELETE: ['query', 'none']
+};
+
+export async function recordCall(install, method, url, properties) {
+  const loc = install.location_id;
+  let lastErr = null;
+  for (const where of PLACEMENTS[method]) {
+    const cfg = { method, url, scopeOptional: true };
+    if (where === 'query' || where === 'both') cfg.params = { locationId: loc };
+    if (properties !== undefined) cfg.data = (where === 'body' || where === 'both') ? { locationId: loc, properties } : { properties };
+    try {
+      return (await ghlRequest(install, cfg)).data;
+    } catch (err) {
+      if (!refusalAboutLocationId(err)) throw err;
+      lastErr = err;
+      logger.warn({ method, url, where }, 'ops: GHL refused where locationId was put — trying the next placement');
+    }
   }
+  throw lastErr;
 }
 
 export async function createRecord(install, objectKey, properties) {
-  const data = await writeRecord(install, 'POST', `/objects/${encodeURIComponent(objectKey)}/records`, properties);
+  const data = await recordCall(install, 'POST', `/objects/${encodeURIComponent(objectKey)}/records`, properties);
   const rec = shapeRecord(data);
   logger.notice({ objectKey, id: rec?.id }, 'ops: record created in GHL');
   return rec;
 }
 
 export async function updateRecord(install, objectKey, id, properties) {
-  const data = await writeRecord(install, 'PUT', `/objects/${encodeURIComponent(objectKey)}/records/${encodeURIComponent(id)}`, properties);
+  const data = await recordCall(install, 'PUT', `/objects/${encodeURIComponent(objectKey)}/records/${encodeURIComponent(id)}`, properties);
   return shapeRecord(data);
 }
 
 export async function deleteRecord(install, objectKey, id) {
-  await ghlRequest(install, {
-    method: 'DELETE',
-    url: `/objects/${encodeURIComponent(objectKey)}/records/${encodeURIComponent(id)}`,
-    params: { locationId: install.location_id },
-    scopeOptional: true
-  });
+  await recordCall(install, 'DELETE', `/objects/${encodeURIComponent(objectKey)}/records/${encodeURIComponent(id)}`);
   logger.notice({ objectKey, id }, 'ops: record deleted in GHL');
   return true;
 }

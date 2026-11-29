@@ -4,10 +4,8 @@ import MeddicMappingSection from '../control/MeddicMappingSection'
 import SkillsSection from '../control/SkillsSection'
 import AppearanceSection from '../control/AppearanceSection'
 import OperationsSection from '../control/OperationsSection'
-
-// The Operations Hub's per-sub-account switch only exists in builds that have
-// the feature at all — same build flag DealHubShell reads.
-const OPERATIONS_ENABLED = import.meta.env.VITE_FEATURE_OPERATIONS === 'true'
+import { OPS_BUILD, opsVisibleFor } from '../operations/opsFlags'
+import { useAuth } from '../../context/AuthContext'
 import SectionCard, { PrimaryButton, GhostButton } from '../control/SectionCard'
 import SyncButton from '../shared/SyncButton'
 import { Bar, SkeletonStyles, formatDate, Panel } from '../shared/ListChrome'
@@ -28,6 +26,10 @@ import { Bar, SkeletonStyles, formatDate, Panel } from '../shared/ListChrome'
 const RichEditor = React.lazy(() => import('../shared/RichEditor'))
 
 export default function ControlCentreTab() {
+  // The Operations Hub's per-sub-account switch is shown only to whoever the
+  // build flags offer the feature to — the same check DealHubShell makes.
+  const { session } = useAuth()
+  const opsVisible = OPS_BUILD && opsVisibleFor(session)
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
 
@@ -114,7 +116,7 @@ export default function ControlCentreTab() {
       <SkillsSection />
 
       <MeddicMappingSection fields={data.meddicFields || []} />
-      {OPERATIONS_ENABLED && <OperationsSection />}
+      {opsVisible && <OperationsSection />}
       {/* Last of the configuration sections: it is maintenance rather than
           something to set up, and nobody comes to this page to press it
           first. */}

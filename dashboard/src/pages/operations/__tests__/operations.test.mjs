@@ -15,18 +15,52 @@ const api = read('../../../api/operations.js')
 const decisions = read('../opsDecisions.js')
 
 const control = read('../../tabs/ControlCentreTab.jsx')
+const flags = read('../opsFlags.js')
+const { opsAllowedFor, parseIdList } = await import('../opsAccess.js')
 const section = read('../../control/OperationsSection.jsx')
 
-test('TWO switches: the build flag AND this sub-account\'s switch', () => {
-  assert.match(shell, /const OPERATIONS_ENABLED = import\.meta\.env\.VITE_FEATURE_OPERATIONS === 'true'/)
-  assert.match(shell, /const opsOn = OPERATIONS_ENABLED && opsEnabled === true/)
-  // Not asked at all when the build does not have the feature.
-  assert.match(shell, /useState\(OPERATIONS_ENABLED \? null : false\)/)
-  assert.match(shell, /if \(!OPERATIONS_ENABLED\) return undefined/)
+test('TWO switches: the build flags AND this sub-account\'s switch', () => {
+  assert.match(flags, /export const OPS_BUILD = import\.meta\.env\.VITE_FEATURE_OPERATIONS === 'true'/)
+  assert.match(flags, /locations: parseIdList\(import\.meta\.env\.VITE_OPS_LOCATION_IDS\)/)
+  assert.match(flags, /users: parseIdList\(import\.meta\.env\.VITE_OPS_USER_IDS\)/)
+  assert.match(flags, /locationId: session\?\.locationId, userId: session\?\.user\?\.id/)
+  // The literal first, so a build without the feature drops the screens.
+  assert.match(shell, /const opsVisible = OPS_BUILD && opsVisibleFor\(session\)/)
+  assert.match(shell, /const opsOn = opsVisible && opsEnabled === true/)
+  // Not asked at all unless the build flags offer it to this user here, and
+  // asked again when GHL switches sub-account in place.
+  assert.match(shell, /useState\(opsVisible \? null : false\)/)
+  assert.match(shell, /if \(!opsVisible\) \{ setOpsEnabled\(false\); return undefined \}/)
+  assert.match(shell, /\}, \[opsVisible, opsLocation\]\)/)
   assert.match(shell, /opsOn && OPS_IDS\.has\(activeTab\) && \(\s*<OperationsTab/)
   assert.match(shell, /operationsOn=\{opsOn\}/)
   assert.match(home, /const groupsFor = \(operationsOn\) => GROUPS\.filter\(\(g\) => !g\.operations \|\| operationsOn\)/)
-  assert.ok(!/VITE_FEATURE_OPERATIONS/.test(home), 'Home takes the combined answer from the shell')
+  // Only opsFlags.js reads the env, so the check cannot drift between screens.
+  for (const src of [shell, home, control]) assert.ok(!/import\.meta\.env\.VITE_(FEATURE_OPERATIONS|OPS_)/.test(src))
+})
+
+test('the allowlist: build flag first, then location, then user', () => {
+  const on = { build: true, locations: [], users: [] }
+  const me = { locationId: 'BflM58kgEx0JTTxpU7Tj', userId: 'h07KvFvGuKUVRExims8y' }
+  assert.equal(opsAllowedFor({ ...on, build: false }, me), false)
+  // Empty lists do not restrict.
+  assert.equal(opsAllowedFor(on, me), true)
+  const one = { build: true, locations: ['BflM58kgEx0JTTxpU7Tj'], users: ['h07KvFvGuKUVRExims8y'] }
+  assert.equal(opsAllowedFor(one, me), true)
+  assert.equal(opsAllowedFor(one, { ...me, userId: 'someoneElse' }), false)
+  assert.equal(opsAllowedFor(one, { ...me, locationId: 'IFcSg4YvuVlx56msjbdf' }), false)
+  assert.equal(opsAllowedFor(one, { locationId: me.locationId }), false, 'no user id is not a match')
+  assert.equal(opsAllowedFor(one, {}), false)
+  assert.equal(opsAllowedFor(one, { ...me, userId: 'H07KVFVGUKUVREXIMS8Y' }), false, 'ids are exact')
+  // Location only: every user in that sub-account.
+  assert.equal(opsAllowedFor({ ...one, users: [] }, { ...me, userId: 'someoneElse' }), true)
+  assert.equal(opsAllowedFor(null, me), false)
+})
+
+test('id lists from Vercel: commas, spaces, blanks', () => {
+  assert.deepEqual(parseIdList(' a1 , b2,,c3 '), ['a1', 'b2', 'c3'])
+  assert.deepEqual(parseIdList(''), [])
+  assert.deepEqual(parseIdList(undefined), [])
 })
 
 test('an operations screen in a sub-account without it goes Home, once known', () => {
@@ -34,7 +68,8 @@ test('an operations screen in a sub-account without it goes Home, once known', (
 })
 
 test('the Control panel switch: only in builds with the feature, and the menu follows at once', () => {
-  assert.match(control, /\{OPERATIONS_ENABLED && <OperationsSection \/>\}/)
+  assert.match(control, /const opsVisible = OPS_BUILD && opsVisibleFor\(session\)/)
+  assert.match(control, /\{opsVisible && <OperationsSection \/>\}/)
   assert.match(section, /await opsAPI\.setEnabled\(next\)/)
   assert.match(section, /window\.dispatchEvent\(new CustomEvent\(OPS_ENABLED_EVENT, \{ detail: r\.enabled \}\)\)/)
   assert.match(shell, /window\.addEventListener\(OPS_ENABLED_EVENT, onChange\)/)

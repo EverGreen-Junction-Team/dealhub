@@ -119,8 +119,20 @@ not shown yet.
 it. Migrations **146** and **147** must be run on the server.
 
 - **Turn it on — two switches, both needed:**
-  1. **Build:** `VITE_FEATURE_OPERATIONS=true` in Vercel, then redeploy.
-     Without it nothing operations-related exists in the app.
+  1. **Build (Vercel env, then redeploy — Vite reads them at build time):**
+     - `VITE_FEATURE_OPERATIONS=true` — without it nothing operations-related
+       exists in the app.
+     - `VITE_OPS_LOCATION_IDS` — comma-separated GHL location ids; only these
+       sub-accounts are offered it. Empty = every sub-account.
+     - `VITE_OPS_USER_IDS` — comma-separated GHL user ids; only these users
+       see it. Empty = every user.
+
+     For now: `VITE_OPS_LOCATION_IDS=BflM58kgEx0JTTxpU7Tj` and
+     `VITE_OPS_USER_IDS=h07KvFvGuKUVRExims8y` — one user in one sub-account.
+     Anyone outside the lists sees no menu, Home section or Control panel
+     switch (`dashboard/src/pages/operations/opsAccess.js`). This is the
+     dashboard only: the server still answers `/api/ops` for any user of a
+     sub-account whose switch is on.
   2. **Per sub-account:** Control panel → **Operations Hub** switch (migration
      147, `ops_settings.enabled`, off by default). Only sub-accounts switched
      on see the menu and Home section, and the server refuses every

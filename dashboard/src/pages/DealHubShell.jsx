@@ -10,6 +10,7 @@ import TasksTab from './tabs/TasksTab'
 import CalendarTab from './tabs/CalendarTab'
 import OperationsTab from './tabs/OperationsTab'
 import { opsAPI, OPS_ENABLED_EVENT } from '../api/operations'
+import { OPS_BUILD, opsVisibleFor } from './operations/opsFlags'
 import NotesTab from './tabs/NotesTab'
 import ControlCentreTab from './tabs/ControlCentreTab'
 import HomeTab from './tabs/HomeTab'
@@ -103,16 +104,16 @@ const VISIBLE_TABS = TABS.filter((t) => t.id !== 'calendar' || CALENDAR_ENABLED)
 
 // ── OPERATIONS HUB (docs/operations-hub-plan.md, slice 1) ─────────────
 //
-// Behind its own flag, exactly like the Calendar: build with
-// VITE_FEATURE_OPERATIONS=true to show it; anything else hides every
-// operations pill and screen.
+// Behind build flags (Vercel env, see operations/opsAccess.js):
+// VITE_FEATURE_OPERATIONS=true for the feature to exist at all, and
+// VITE_OPS_LOCATION_IDS / VITE_OPS_USER_IDS to offer it only to those
+// sub-accounts and users. Anyone else sees no operations pill or screen.
 //
 // TWO MENUS, as the design has it (s1: "Opening any Operations card switches
 // the top menu to the Operations items; the Deal hub pill switches back").
 // The sales menu gains an "Operations hub" pill; on any operations screen the
 // menu becomes Home · Deal hub · Pipeline · Projects · Remedials · Tasks ·
 // Control panel, and Deal hub returns to the sales menu.
-const OPERATIONS_ENABLED = import.meta.env.VITE_FEATURE_OPERATIONS === 'true'
 const OPS_TABS = [
   { id: 'opsPipeline',  label: 'Pipeline',  icon: 'view_kanban' },
   { id: 'opsProjects',  label: 'Projects',  icon: 'folder_open' },
@@ -124,10 +125,11 @@ const OPS_IDS = new Set([...OPS_TABS.map((t) => t.id), 'opsSetup'])
 for (const t of [...OPS_TABS, { id: 'opsSetup', label: 'Operations set up', icon: 'tune' }]) {
   TABS.push({ ...t, label: t.id === 'opsPipeline' ? 'Operations hub' : t.label })
 }
-// TWO SWITCHES. The build flag above decides whether Operations exists at
-// all; the sub-account switch (Control panel → Operations Hub, stored by the
-// server, migration 147) decides whether THIS sub-account has it. Both must
-// be on — see `opsOn` in the component. The server enforces the second one.
+// TWO SWITCHES. The build flags decide whether Operations is offered to this
+// user in this sub-account at all (`opsVisible`); the sub-account switch
+// (Control panel → Operations Hub, stored by the server, migration 147)
+// decides whether THIS sub-account has it. Both must be on — see `opsOn` in
+// the component. The server enforces the second one.
 const SALES_MENU_WITH_OPS = VISIBLE_TABS.flatMap((t) => (t.id === 'hub'
   ? [t, { id: 'opsPipeline', label: 'Operations hub', icon: 'engineering' }]
   : [t]))
@@ -200,7 +202,7 @@ export default function DealHubShell() {
   // converting every call site.
   useClipTooltips()
 
-  const { location } = useAuth()
+  const { location, session } = useAuth()
   // Restored once, on the first render, from where we were before a reload.
   // Lazy initialisers so localStorage is read once rather than every render.
   const restored = useRef(readPosition(location?.id)).current
@@ -220,18 +222,22 @@ export default function DealHubShell() {
   const [selectedDealId, setSelectedDealId] = useState(() => restored?.dealId || null)
 
   // Is the Operations Hub switched on for this sub-account? null = not known
-  // yet. Only asked when the build has the feature at all; the Control panel
-  // announces a change with OPS_ENABLED_EVENT so the menu follows at once.
-  const [opsEnabled, setOpsEnabled] = useState(OPERATIONS_ENABLED ? null : false)
+  // yet. Only asked when the build flags offer it to this user here; the
+  // Control panel announces a change with OPS_ENABLED_EVENT so the menu
+  // follows at once. Asked again when GHL switches sub-account in place.
+  const opsVisible = OPS_BUILD && opsVisibleFor(session)
+  const opsLocation = session?.locationId || null
+  const [opsEnabled, setOpsEnabled] = useState(opsVisible ? null : false)
   useEffect(() => {
-    if (!OPERATIONS_ENABLED) return undefined
+    if (!opsVisible) { setOpsEnabled(false); return undefined }
+    setOpsEnabled(null)
     let live = true
     opsAPI.enabled().then((r) => { if (live) setOpsEnabled(r?.enabled === true) }).catch(() => { if (live) setOpsEnabled(false) })
     const onChange = (e) => setOpsEnabled(e.detail === true)
     window.addEventListener(OPS_ENABLED_EVENT, onChange)
     return () => { live = false; window.removeEventListener(OPS_ENABLED_EVENT, onChange) }
-  }, [])
-  const opsOn = OPERATIONS_ENABLED && opsEnabled === true
+  }, [opsVisible, opsLocation])
+  const opsOn = opsVisible && opsEnabled === true
   // Restored onto an operations screen in a sub-account that does not have
   // it (switched off since, or another sub-account): Home, not a blank page.
   // Only once the answer is known — null means still asking.

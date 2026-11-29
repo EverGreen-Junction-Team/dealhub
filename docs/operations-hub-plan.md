@@ -38,9 +38,10 @@ their original project; order lines to a supplier company.
 - **Switching it on is a database row** (`location_features`: location,
   feature, enabled, optional user ids), set by us with
   `npm run ops:enable` / the internal endpoint. Enforced by the server and sent
-  to the dashboard at sign-in. The build flag `VITE_FEATURE_OPERATIONS` stays
-  as an overall kill switch. The Vercel id lists and the Control panel switch
-  are removed.
+  to the dashboard at sign-in. **That is the only switch** — no build flag,
+  nothing in Vercel (decided 29 Nov 2026). The Vercel variables
+  (`VITE_FEATURE_OPERATIONS`, `VITE_OPS_*`) and the Control panel switch are
+  gone.
 
 **Defaults chosen so the build is not blocked** (each in one place, easy to
 change when the client answers):
@@ -83,9 +84,9 @@ follow GHL's docs and are the first thing to check live.
 **To turn it on for a sub-account:**
 1. Server deploy (migration 149): `cd ~/pipelinePluse/server && git pull && npm ci --omit=dev && npm run migrate && pm2 restart pipelinepulse-server`
 2. `npm run ops:enable -- <locationId> [--users id1,id2]` on the server.
-3. Vercel: `VITE_FEATURE_OPERATIONS=true` (the `VITE_OPS_*` lists are no
-   longer read and can be deleted), redeploy.
-4. Open Operations hub — the first visit copies everything from GHL.
+3. Open Operations hub — the first visit copies everything from GHL.
+   Nothing to set in Vercel; the old `VITE_FEATURE_OPERATIONS` / `VITE_OPS_*`
+   variables are not read and can be deleted.
 
 ## 1. Where each thing lives
 

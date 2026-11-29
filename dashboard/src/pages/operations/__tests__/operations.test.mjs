@@ -15,9 +15,9 @@ const auth = read('../../../context/AuthContext.jsx')
 const api = read('../../../api/operations.js')
 const route = read('../../../../../server/src/routes/operations.js')
 
-test('two switches: the build flag AND the feature sent at sign-in', () => {
-  assert.match(shell, /const OPS_BUILD = import\.meta\.env\.VITE_FEATURE_OPERATIONS === 'true'/)
-  assert.match(shell, /const opsOn = OPS_BUILD && session\?\.features\?\.operations === true/)
+test('one switch, on the server: the feature sent at sign-in — no build flag', () => {
+  assert.match(shell, /const opsOn = session\?\.features\?\.operations === true/)
+  assert.ok(!/VITE_FEATURE_OPERATIONS|OPS_BUILD/.test(shell), 'nothing to set in Vercel')
   assert.match(auth, /features: res\.features \|\| \{\}/)
   assert.match(shell, /opsOn && OPS_IDS\.has\(activeTab\) && \(\s*<OperationsTab/)
   assert.match(shell, /operationsOn=\{opsOn\}/)

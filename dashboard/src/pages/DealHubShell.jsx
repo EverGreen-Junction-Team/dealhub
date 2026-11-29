@@ -102,18 +102,17 @@ const VISIBLE_TABS = TABS.filter((t) => t.id !== 'calendar' || CALENDAR_ENABLED)
 
 // ── OPERATIONS HUB (docs/operations-hub-plan.md §0) ──────────────────
 //
-// TWO SWITCHES, both needed:
-//   the build flag VITE_FEATURE_OPERATIONS=true — the feature exists at all
-//   session.features.operations — sent at sign-in from location_features,
-//     set per sub-account (and optionally per user) by us; the server
-//     refuses /api/ops for anyone else, so hiding the menu is not the guard.
+// ONE SWITCH, on the server: session.features.operations, sent at sign-in
+// from location_features — set per sub-account (and optionally per user) by
+// us with `npm run ops:enable`. No build flag: nothing to set in Vercel, and
+// the server refuses /api/ops for anyone switched off, so hiding the menu is
+// not the guard.
 //
 // TWO MENUS, as the design has it (s1: "Opening any Operations card switches
 // the top menu to the Operations items; the Deal hub pill switches back").
 // The sales menu gains an "Operations hub" pill; on any operations screen the
 // menu becomes Home · Deal hub · Operations hub · Pipeline · Projects ·
 // Remedials · Tasks · Control panel. The install schedule (s23) is not built.
-const OPS_BUILD = import.meta.env.VITE_FEATURE_OPERATIONS === 'true'
 const OPS_HUB = { id: 'opsOverview', label: 'Operations hub', icon: 'engineering' }
 const OPS_TABS = [
   { id: 'opsPipeline',  label: 'Pipeline',  icon: 'view_kanban' },
@@ -214,8 +213,8 @@ export default function DealHubShell() {
   })
   const [selectedDealId, setSelectedDealId] = useState(() => restored?.dealId || null)
 
-  // The Operations Hub, for this user in this sub-account (see OPS_BUILD).
-  const opsOn = OPS_BUILD && session?.features?.operations === true
+  // The Operations Hub, for this user in this sub-account (the server's switch).
+  const opsOn = session?.features?.operations === true
   // Restored onto an operations screen without the feature (switched off
   // since, or another sub-account / user): Home, not a blank page. Only once
   // signed in — before that, features are not known yet.

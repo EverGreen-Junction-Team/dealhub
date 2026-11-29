@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { opsAPI } from '../../api/operations'
-import { Card, Chips, Tone, Empty, Payments, fmtDM, loggedText, errText } from './opsKit'
+import { Card, Chips, Tone, Empty, Payments, fmtDM, loggedText, datesIn, errText } from './opsKit'
 import { NewProjectDialog, LogRemedialDialog } from './OpsDialogs'
 import BoardPage from './BoardPage'
 
@@ -141,7 +141,7 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
                   <span>{j.visits?.firstFix ? fmtDM(j.visits.firstFix) : '–'}</span>
                   <span>{deliveriesText(j.deliveries)}</span>
                   <Payments payments={j.payments} />
-                  <Tone tone={j.statusTone}>{j.status}</Tone>
+                  <Tone tone={j.statusTone}>{datesIn(j.status)}</Tone>
                 </div>
               ))}
             </div>

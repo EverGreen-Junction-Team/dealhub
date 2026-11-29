@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { opsAPI } from '../../api/operations'
-import { Chips, StageBar, Tone, Empty, fmtDM, loggedText, errText } from './opsKit'
+import { Chips, StageBar, Tone, Empty, fmtDM, loggedText, datesIn, errText } from './opsKit'
 
 // s3 / s4 · Pipeline — every project (or remedial) by stage.
 
@@ -87,7 +87,7 @@ function JobCard({ j, onOpen }) {
   const when = j.visits?.next ? `${j.visits.next.title.replace(j.number, '').replace(/^[\s·:-]+/, '') || 'visit'} ${fmtDM(j.visits.next.startsAt)}` : null
   const status = j.kind === 'remedial' && j.attention.length === 0 && j.daysOpen != null && /reported/i.test(j.stage?.key || '')
     ? loggedText(j.daysOpen)
-    : j.status
+    : datesIn(j.status)
   return (
     <button type="button" className="kd" onClick={onOpen}>
       <strong>{j.number}</strong>

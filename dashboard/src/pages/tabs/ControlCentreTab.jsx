@@ -22,17 +22,29 @@ import { Bar, SkeletonStyles, formatDate, Panel } from '../shared/ListChrome'
 
 const RichEditor = React.lazy(() => import('../shared/RichEditor'))
 
-export default function ControlCentreTab() {
+// appearanceOnly: opened from the Operations hub's menu, where the sales
+// configuration (business context, AI skills, qualification headings, CRM
+// sync) has nothing to do with the work on screen — only Appearance applies.
+export default function ControlCentreTab({ appearanceOnly = false }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
 
   useEffect(() => {
+    if (appearanceOnly) return undefined
     let alive = true
     controlAPI.get()
       .then((d) => alive && setData(d))
       .catch((err) => alive && setError(err.message || 'Failed to load the control panel'))
     return () => { alive = false }
-  }, [])
+  }, [appearanceOnly])
+
+  if (appearanceOnly) {
+    return (
+      <Shell>
+        <AppearanceSection />
+      </Shell>
+    )
+  }
 
   if (error) {
     return (

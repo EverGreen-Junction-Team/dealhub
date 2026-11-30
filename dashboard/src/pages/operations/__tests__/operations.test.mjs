@@ -38,6 +38,16 @@ test('two menus, with the Operations hub pill, and no install schedule yet', () 
   assert.match(shell, /onOpenContact=\{openContact\} onOpenDeal=\{openDeal\}/)
 })
 
+test('Control panel from the Operations hub: the ops menu stays, and only Appearance shows', () => {
+  assert.match(shell, /const opsMenu = opsOn && \(OPS_IDS\.has\(activeTab\) \|\| \(activeTab === 'control' && inOps\)\)/)
+  assert.match(shell, /\(opsMenu \? OPS_MENU : \(opsOn \? SALES_MENU_WITH_OPS : VISIBLE_TABS\)\)\.map/)
+  assert.match(shell, /else if \(activeTab !== 'control'\) setInOps\(false\)/)
+  assert.match(shell, /<ControlCentreTab appearanceOnly=\{opsMenu\} \/>/)
+  assert.match(control, /if \(appearanceOnly\) \{\s*return \(\s*<Shell>\s*<AppearanceSection \/>\s*<\/Shell>/)
+  // Nothing of the sales configuration is even fetched there.
+  assert.match(control, /if \(appearanceOnly\) return undefined/)
+})
+
 test('every view has a screen', () => {
   for (const v of ['opsSetup', 'opsPipeline', 'opsProjects', 'opsRemedials', 'opsTasks']) assert.match(tab, new RegExp(`view === '${v}'`))
   assert.match(tab, /<OverviewPage /)

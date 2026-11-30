@@ -215,6 +215,16 @@ export default function DealHubShell() {
 
   // The Operations Hub, for this user in this sub-account (the server's switch).
   const opsOn = session?.features?.operations === true
+  // Which menu the rep is in. An operations screen puts them in the
+  // Operations hub; a sales screen or Home takes them out. Control panel is
+  // shared, so it keeps whichever they came from — and from the Operations
+  // hub it shows Appearance only.
+  const [inOps, setInOps] = useState(() => OPS_IDS.has(activeTab))
+  useEffect(() => {
+    if (OPS_IDS.has(activeTab)) setInOps(true)
+    else if (activeTab !== 'control') setInOps(false)
+  }, [activeTab])
+  const opsMenu = opsOn && (OPS_IDS.has(activeTab) || (activeTab === 'control' && inOps))
   // Restored onto an operations screen without the feature (switched off
   // since, or another sub-account / user): Home, not a blank page. Only once
   // signed in — before that, features are not known yet.
@@ -498,7 +508,7 @@ export default function DealHubShell() {
             NAME any more, so the binding went with the markup. */}
         {/* Tab chips */}
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {(opsOn && OPS_IDS.has(activeTab) ? OPS_MENU : (opsOn ? SALES_MENU_WITH_OPS : VISIBLE_TABS)).map((t) => {
+          {(opsMenu ? OPS_MENU : (opsOn ? SALES_MENU_WITH_OPS : VISIBLE_TABS)).map((t) => {
             const active = activeTab === t.id
             // Location-wide count on each section chip. Deal-hub + Control
             // centre chips don't have a meaningful total, so we skip them.
@@ -688,7 +698,7 @@ export default function DealHubShell() {
             onOpenBusiness={openBusiness}
           />
         )}
-        {activeTab === 'control' && <ControlCentreTab />}
+        {activeTab === 'control' && <ControlCentreTab appearanceOnly={opsMenu} />}
       </main>
     </div>
   )

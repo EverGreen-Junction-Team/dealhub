@@ -53,7 +53,7 @@ change when the client answers):
 | Remedial number | `R-<project number>-<NN>`, NN counting that project's remedials. |
 | Stage steps | Ops tasks with "Stage step" ticked, made from a per-stage template when a job **enters** a stage. Deleting one means it does not apply. When none is left open in the current stage, the stage moves on by itself and the next stage's steps are made. |
 | People fields | The dropdown options as GHL has them (currently a placeholder). "Mine" matches the signed-in user's email or name. Switching them to GHL's Users field type is the client's call. |
-| Install schedule (s23) | Not built yet. |
+| Install schedule (s23) | Deal Hub's own Calendar component, mounted with jobs (People board, coloured by visit type, booking writes "J000123 · 1st fix"). |
 
 ### Status (29 Nov 2026) — built, tested, pushed
 
@@ -69,8 +69,16 @@ New project (from a won deal or blank), Log remedial, edit any fact, move
 stage, tick/remove steps, add/edit/remove tasks, notes, order lines (with
 supplier company) and time.
 
-**Not built** (each its own piece of work): the install schedule (s23) and
-"Move install date"; importing POs from WorkflowMax / payments from Xero / a
+**Install schedule (s23)** — built 30 Nov on the Calendar tab's component
+(`CalendarTab stateKey="install" withJobs install`): a booking is a job's
+when its title carries the job number (longest match, so a remedial's is
+not its project's). Cards coloured by visit type, showing ready / not ready,
+open the job; booking asks for job + visit and fills in client and address;
+Not ready and Still to book underneath. The Deal Hub calendar shows the job
+on such bookings and opens it in the hub.
+
+**Not built** (each its own piece of work): "Move install date" (shift every
+later booking); importing POs from WorkflowMax / payments from Xero / a
 CSV via Claude; "finance and directors only" visibility (Deal Hub has no
 roles for it — invoices show to everyone with the feature); sending messages
 from the Activity tab (it opens the client's conversation in Deal Hub).

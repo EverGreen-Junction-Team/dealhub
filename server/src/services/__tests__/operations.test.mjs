@@ -392,3 +392,12 @@ test('steps keep the template\'s order, whatever is ticked', () => {
     ['Book 1st fix', 'Book 2nd fix', 'Request appliance serial numbers', 'Raise final invoice']);
   assert.deepEqual(out.map((x) => x.title), ['Book 1st fix', 'Book 2nd fix', 'Raise final invoice', 'Something extra']);
 });
+
+test('a stage move leaves behind only other stages\' open steps', () => {
+  const t = (id, stage, status, step = true) => ({ record_id: id, stage, props: { stage, status, ...(step ? { stage_step: ['stage_step'] } : {}) } });
+  const left = ops.stepsLeftBehind([
+    t('a', 'ordering_booking', 'to_do'), t('b', 'ordering_booking', 'done'), t('c', 'installation', 'to_do'),
+    t('d', 'production', 'to_do'), t('e', 'ordering_booking', 'to_do', false)
+  ], S.task, 'installation');
+  assert.deepEqual(left.map((x) => x.record_id), ['a', 'd']);
+});

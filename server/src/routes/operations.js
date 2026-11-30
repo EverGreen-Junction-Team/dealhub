@@ -18,7 +18,7 @@ import { hasFeature } from '../services/locationFeatures.js';
 import {
   KINDS, JOB_KINDS, CHILD_KINDS, JOB_FACTS, CHILD_FIELDS, OWNER_FIELDS,
   fieldMap, stagesOf, nextStage, findOption, toGhl, OpsValueError, templateSteps,
-  nextJobNumber, nextRemedialNumber, parseHours, fromGhl
+  nextJobNumber, nextRemedialNumber, parseHours, fromGhl, isTicked
 } from '../services/opsSpec.js';
 import {
   shapeJob, readFacts, labelOf, isMine, isoDay, taskIsDone, isStepFor, stageComplete,
@@ -731,9 +731,40 @@ async function moveStage(locationId, install, schemas, row, stageKey) {
   if (!target) throw new OpsError(`"${stageKey}" is not one of this ${KINDS[kind].label.toLowerCase()}'s stages`, 400, 'stage');
   const updated = await writeThrough(locationId, install, schemas, row, { [KINDS[kind].stage]: target.key });
   const warnings = [];
+  const closed = await closeOtherStageSteps(locationId, install, schemas, updated, target.key, warnings);
   const made = await makeStepTasksSafely(locationId, install, schemas, updated, target.key, warnings);
-  logger.notice({ locationId, id: row.record_id, kind, stage: target.key, steps: made.length }, 'ops: stage moved');
-  return { stage: target, stepsMade: made.length, warnings };
+  logger.notice({ locationId, id: row.record_id, kind, stage: target.key, steps: made.length, closed }, 'ops: stage moved');
+  return { stage: target, stepsMade: made.length, stepsClosed: closed, warnings };
+}
+
+/** The open stage steps a move to `stageKey` leaves behind: any other stage's. Pure. */
+export function stepsLeftBehind(tasks, taskSchema, stageKey) {
+  return tasks.filter((t) => isTicked(t.props?.stage_step) && t.stage && t.stage !== stageKey && !taskIsDone(taskSchema, t.props));
+}
+
+/**
+ * Moving the stage closes the steps it leaves behind (decided 30 Nov 2026):
+ * a stage moved on by hand otherwise left its unticked steps open on the
+ * Tasks page for good. Closed as Done with today's date, in GHL. Plain
+ * tasks (not stage steps) are left alone — they are someone's real work.
+ */
+async function closeOtherStageSteps(locationId, install, schemas, jobRow, stageKey, warnings) {
+  const done = doneStatusKey(schemas.task);
+  if (!done) return 0;
+  const open = stepsLeftBehind(await tasksOfJob(locationId, jobRow), schemas.task, stageKey);
+  let closed = 0;
+  for (const t of open) {
+    try {
+      const props = { status: done };
+      if (fieldMap(schemas.task).has('completed_date')) props.completed_date = today();
+      await writeThrough(locationId, install, schemas, t, props);
+      closed += 1;
+    } catch (err) {
+      logger.warn({ err, task: t.record_id }, 'ops: an earlier stage step was not closed');
+    }
+  }
+  if (closed < open.length) warnings.push(`${open.length - closed} earlier step${open.length - closed === 1 ? ' was' : 's were'} not closed — your CRM refused.`);
+  return closed;
 }
 
 operationsRouter.put('/jobs/:id/stage', async (req, res, next) => {

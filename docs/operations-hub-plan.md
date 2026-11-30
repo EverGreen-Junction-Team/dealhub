@@ -51,7 +51,7 @@ change when the client answers):
 | How a project starts | "New project" on the Projects page, from a won deal (links it, copies the contact and value) or blank. Automatic on win comes later. |
 | Job number | Suggested as the next `J` number after the highest in use (`J000123`), editable; GHL refuses duplicates. |
 | Remedial number | `R-<project number>-<NN>`, NN counting that project's remedials. |
-| Stage steps | Ops tasks with "Stage step" ticked, made from a per-stage template when a job **enters** a stage. Deleting one means it does not apply. When none is left open in the current stage, the stage moves on by itself and the next stage's steps are made. |
+| Stage steps | Ops tasks with "Stage step" ticked, made from a per-stage template when a job **enters** a stage. Deleting one means it does not apply. When none is left open in the current stage, the stage moves on by itself and the next stage's steps are made. Moving the stage by hand closes every other stage's open steps (Done, today's date, in GHL); plain tasks are left alone. |
 | People fields | The dropdown options as GHL has them (currently a placeholder). "Mine" matches the signed-in user's email or name. Switching them to GHL's Users field type is the client's call. |
 | Install schedule (s23) | Deal Hub's own Calendar component, mounted with jobs (People board, coloured by visit type, booking writes "J000123 · 1st fix"). |
 

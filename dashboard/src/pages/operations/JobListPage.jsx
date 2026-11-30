@@ -131,7 +131,9 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
               <div className="row rh" style={{ gridTemplateColumns: COLS_P }}>
                 <span>Job</span><span>Client</span><span>Stage</span><span>Workshop</span><span>1st fix</span><span>Deliveries</span><span>Payments</span><span>Status</span>
               </div>
-              {live.length === 0 && <Empty>{all.length ? 'No live projects match these filters.' : 'No projects yet — make the first with New project.'}</Empty>}
+              {live.length === 0 && <Empty>{!all.length ? 'No projects yet — make the first with New project.'
+                : mine && !mineN ? 'No project names you yet. "My projects" are the ones where you are the project manager, lead designer or technical designer — set those on each project (Edit), from the options your CRM\'s dropdowns offer.'
+                : 'No live projects match these filters.'}</Empty>}
               {[...live].sort((a, b) => String(a.visits?.firstFix || '9999').localeCompare(String(b.visits?.firstFix || '9999'))).map((j) => (
                 <div key={j.id} className="row" style={{ gridTemplateColumns: COLS_P }}>
                   <span><button className="link" onClick={() => onOpenJob({ id: j.id, kind: 'project' })}>{j.number}</button><span className="muted"> · {[j.address, j.postcode].filter(Boolean).join(' · ') || '–'}</span></span>

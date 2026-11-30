@@ -7,6 +7,7 @@ import {
   fmtDM, fmtDay, fmtMoney, fmtHours, todayIso, orderTone, datesIn, errText
 } from './opsKit'
 import { NewTaskDialog } from './TasksPage'
+import ContactPicker from '../shared/ContactPicker'
 import { dueGroup, dueLabel } from './opsDue'
 
 // The tabs of a project / remedial page (prototype s6–s13, s15–s22).
@@ -128,7 +129,7 @@ export function OverviewTab({ d, job, kind, meta, after, say, setTab, edit, show
           </Card>
         )}
 
-        <People d={d} />
+        <People d={d} job={job} after={after} />
 
         {kind === 'project' ? (
           <Card title="Specification" actions={<button className="ib" onClick={() => edit({ title: 'Specification', fields: sets.spec })}>Edit</button>}>
@@ -154,10 +155,26 @@ export function OverviewTab({ d, job, kind, meta, after, say, setTab, edit, show
   )
 }
 
-function People({ d }) {
+function People({ d, job, after }) {
   const { contacts, companies, opportunity } = d.people
+  const [adding, setAdding] = useState(false)
+  const [contactId, setContactId] = useState(null)
   return (
-    <Card title="People">
+    <Card title="People" actions={<button className="ib" onClick={() => { setContactId(null); setAdding(true) }}>Add person</button>}>
+      {/* Linked in the CRM as well: the job's contact association. The
+          first contact is the client — Message client, booking and the
+          Activity timeline all use them. */}
+      <Dialog open={adding} title={`Add a person to ${job.number}`} saveLabel="Add" canSave={Boolean(contactId)} onClose={() => setAdding(false)}
+        onSave={async () => {
+          try { await opsAPI.linkContact(job.id, contactId) } catch (e) { throw new Error(errText(e)) }
+          setAdding(false)
+          await after('Added')()
+        }}>
+        <Label text="Contact">
+          <ContactPicker value={contactId} onChange={setContactId} exclude={contacts.map((c) => c.id)} autoFocus />
+        </Label>
+        <p className="sub">Their role (client, architect, contractor…) is the contact's own type in Deal Hub.</p>
+      </Dialog>
       <div>
         {contacts.length === 0 && companies.length === 0 && !opportunity && <Empty>No contacts linked in your CRM.</Empty>}
         {contacts.map((c, i) => (

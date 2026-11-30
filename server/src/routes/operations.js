@@ -464,6 +464,15 @@ function shapeChild(ctx, row) {
   return { ...base, title: p.entry_title || '', person: labelOf(schema, 'person', p.person), activity: labelOf(schema, 'activity_type', p.activity_type), hours: facts.hours, date: facts.entry_date };
 }
 
+/**
+ * A stage's steps in the template's order (the order the work goes), then
+ * any others by when they were made — so ticking one never moves the rows.
+ */
+export function stepsInOrder(steps, templateTitles) {
+  const rank = (t) => { const i = templateTitles.indexOf(t.title); return i === -1 ? templateTitles.length : i; };
+  return [...steps].sort((a, b) => rank(a) - rank(b) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || String(a.id).localeCompare(String(b.id)));
+}
+
 async function jobDetail(locationId, userId, id) {
   const ctx = await loadCtx(locationId, { userId });
   const row = ctx.recordById.get(id);
@@ -497,7 +506,7 @@ async function jobDetail(locationId, userId, id) {
     labels: Object.fromEntries((ctx.schemas[kind]?.fields || []).filter((f) => f.options?.length).map((f) => [f.key, labelOf(ctx.schemas[kind], f.key, row.props?.[f.key])])),
     stages,
     // In the order the template made them, which is the order the work goes.
-    steps: job.stage ? tasks.filter((t) => t.step && t.stage === job.stage.key).sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''))) : [],
+    steps: job.stage ? stepsInOrder(tasks.filter((t) => t.step && t.stage === job.stage.key), templateSteps(kind, job.stage.key)) : [],
     tasks,
     orders: kids.order.map((o) => shapeChild(ctx, o)).sort((a, b) => String(a.facts.needed_by_date || '9999').localeCompare(String(b.facts.needed_by_date || '9999'))),
     deliveries: deliveriesOf(kids.order, ctx.schemas.order),

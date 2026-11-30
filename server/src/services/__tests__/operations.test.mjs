@@ -385,3 +385,10 @@ test('a GHL refusal about locationId: not allowed in the body, or needed', async
   assert.equal(refusalAboutLocationId(e(422, 'project_number must be unique')), null);
   assert.equal(refusalAboutLocationId(e(500, 'locationId')), null);
 });
+
+test('steps keep the template\'s order, whatever is ticked', () => {
+  const t = (id, title, done) => ({ id, title, done, createdAt: '2026-11-29T16:36:00Z' });
+  const out = ops.stepsInOrder([t('a', 'Book 2nd fix', false), t('b', 'Raise final invoice', true), t('c', 'Book 1st fix', true), t('d', 'Something extra', false)],
+    ['Book 1st fix', 'Book 2nd fix', 'Request appliance serial numbers', 'Raise final invoice']);
+  assert.deepEqual(out.map((x) => x.title), ['Book 1st fix', 'Book 2nd fix', 'Raise final invoice', 'Something extra']);
+});

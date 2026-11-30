@@ -20,7 +20,14 @@ export default function TasksPage({ meta, onOpenJob, say }) {
 
   useEffect(() => {
     let live = true
-    opsAPI.tasks().then((d) => { if (live) setData(d) }).catch((e) => { if (live) setError(errText(e)) })
+    opsAPI.tasks().then((d) => {
+      if (!live) return
+      // First load: open on "My tasks" only when there are some to show.
+      setData((prev) => {
+        if (!prev && !d.tasks.some((t) => t.mine && !t.done)) setScope('open')
+        return d
+      })
+    }).catch((e) => { if (live) setError(errText(e)) })
     return () => { live = false }
   }, [tick])
 

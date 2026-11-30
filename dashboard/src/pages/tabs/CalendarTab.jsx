@@ -15,6 +15,10 @@ import { appointmentsAPI } from '../../api/appointments'
 import { boardZone } from '../../utils/calendarTime'
 import { Shell, StateMessage } from '../shared/ListChrome'
 import { useTabState } from '../../hooks/useTabState'
+import { opsAPI } from '../../api/operations'
+import { CalendarJobsContext } from '../calendar/CalendarJobsContext'
+import { jobIndex, jobForTitle, visitTypeOf } from '../calendar/calendarJobs'
+import { datesIn } from '../operations/opsKit'
 
 // The operations calendar — option B: a board with a column per person.
 //
@@ -118,7 +122,28 @@ const KIND_OPTIONS = [
   { label: 'Blocked time', value: 'blocked' }
 ]
 
-export default function CalendarTab({ onOpenDeal }) {
+export default function CalendarTab({
+  onOpenDeal,
+  // ONE CALENDAR, TWO PLACES. The Deal Hub calendar, and the Operations hub's
+  // install schedule mounted from the same component:
+  //   stateKey     its remembered filters, kept apart from the other's
+  //   defaultView  'people' for the install schedule — fitters by day
+  //   withJobs     read Operations Hub jobs; cards show the job their title
+  //                carries the number of (CalendarJobsContext)
+  //   install      the install schedule: cards coloured by visit type and a
+  //                click opens the job; the booking form asks for the job
+  //                and visit type and writes the title the model asks for
+  //   onOpenJob    open a job (the Operations hub's page)
+  //   bookRequest  open the booking form prefilled, from outside — "Book" on
+  //                a job or in Still to book — then onBookRequestUsed()
+  stateKey = 'calendar',
+  defaultView = 'week',
+  withJobs = false,
+  install = false,
+  onOpenJob,
+  bookRequest = null,
+  onBookRequestUsed
+}) {
   // REMEMBERED, like every other tab's filters. The shell unmounts tabs, so
   // plain state would send a dispatcher back to today-everyone-everything
   // each time they stepped out to look at a deal.
@@ -127,7 +152,7 @@ export default function CalendarTab({ onOpenDeal }) {
   // snapshot goes through JSON and a dayjs instance does not survive that —
   // it would come back as a string that every date call then mishandled.
   const [fromDayKey, setFromDayKey] = useTabState(
-    'calendar', 'day', dayjs().startOf('day').format('YYYY-MM-DD')
+    stateKey, 'day', dayjs().startOf('day').format('YYYY-MM-DD')
   )
   const fromDay = useMemo(() => dayjs(fromDayKey).startOf('day'), [fromDayKey])
   // ACCEPTS AN UPDATER, like any React setter. It did not, and `step`
@@ -151,17 +176,17 @@ export default function CalendarTab({ onOpenDeal }) {
   //   Day / Week   days across, hours down. "What is happening?"
   //   Month        which DAY a thing is on; no room for time, by design.
   //   People       who should take it. Dragging sideways reassigns.
-  const [view, setView] = useTabState('calendar', 'view', 'week')
+  const [view, setView] = useTabState(stateKey, 'view', defaultView)
 
   // Only the People board uses this — 1 or 3 columns of people.
-  const [days, setDays] = useTabState('calendar', 'days', 1)
-  const [kind, setKind] = useTabState('calendar', 'kind', 'all')
+  const [days, setDays] = useTabState(stateKey, 'days', 1)
+  const [kind, setKind] = useTabState(stateKey, 'kind', 'all')
   // WHO IS TICKED. null means everyone, which is not the same as [] meaning
   // nobody — see CalendarSidebar. Replaces a single-select "Everyone / one
   // person" dropdown that could not express "the two surveyors, not the
   // marketing logins", which is the only question worth asking on an account
   // whose user list is mostly system logins.
-  const [people, setPeople] = useTabState('calendar', 'people', null)
+  const [people, setPeople] = useTabState(stateKey, 'people', null)
 
   // WHICH CALENDARS. Same null-means-everything rule as people.
   //
@@ -172,7 +197,7 @@ export default function CalendarTab({ onOpenDeal }) {
   // than threading this down into it.
   const [calendars, setCalendars] = useState([])
   const [selectedCalendars, setSelectedCalendars] = useTabState(
-    'calendar', 'calendars', null
+    stateKey, 'calendars', null
   )
 
   // Hide people with nothing booked. ON by default, and that default is the
@@ -188,7 +213,7 @@ export default function CalendarTab({ onOpenDeal }) {
   // Off shows everyone, which is the right answer to "who is free this
   // afternoon". That question is real, so this is a toggle rather than a
   // filter applied once and forgotten.
-  const [hideEmpty, setHideEmpty] = useTabState('calendar', 'hideEmpty', true)
+  const [hideEmpty, setHideEmpty] = useTabState(stateKey, 'hideEmpty', true)
 
   const [data, setData] = useState({ appointments: [], resources: [], timezone: null })
   // TWO KINDS OF LOADING, and conflating them is what made the calendar
@@ -362,10 +387,47 @@ export default function CalendarTab({ onOpenDeal }) {
   // Each calendar's colour — what its bookings are drawn in on every view —
   // and each person's Personal calendar, which their blocked time (no
   // calendar of its own in GHL) belongs to.
-  const calendarColours = useMemo(
-    () => calendarIndex(calendars, data.resources),
-    [calendars, data.resources]
-  )
+  // ── Operations Hub jobs (withJobs) ─────────────────────────────────
+  // Both kinds, once per mount: a booking for a remedial (R-J000123-01) has
+  // to be told apart from its project's (J000123), so both are matched.
+  const [jobs, setJobs] = useState([])
+  useEffect(() => {
+    if (!withJobs) return undefined
+    let live = true
+    Promise.all([opsAPI.jobs('project'), opsAPI.jobs('remedial')])
+      .then(([p, r]) => {
+        if (!live) return
+        setJobs([...p.jobs, ...r.jobs].map((j) => ({
+          id: j.id, kind: j.kind, number: j.number, name: j.name, address: j.address,
+          postcode: j.postcode, client: j.client, stage: j.stage?.label || null,
+          notReady: j.attention?.[0]?.problem ? datesIn(j.attention[0].problem) : null
+        })))
+      })
+      .catch(() => { /* no jobs: the calendar still works as a calendar */ })
+    return () => { live = false }
+  }, [withJobs])
+  const jobIdx = useMemo(() => jobIndex(jobs), [jobs])
+  const jobsCtx = useMemo(() => (withJobs ? {
+    jobOf: (a) => jobForTitle(a?.title, jobIdx),
+    onOpenJob,
+    install
+  } : null), [withJobs, jobIdx, onOpenJob, install])
+
+  const calendarColours = useMemo(() => {
+    const index = calendarIndex(calendars, data.resources)
+    // The install schedule colours by VISIT TYPE (1st fix, 2nd fix,
+    // painting, remedial, not linked) — what a dispatcher reads the board
+    // by — instead of by calendar.
+    if (install) index.override = (a) => (a?.kind === 'blocked' ? null : visitTypeOf(a?.title, jobForTitle(a?.title, jobIdx)).colour)
+    return index
+  }, [calendars, data.resources, install, jobIdx])
+
+  // A booking asked for from outside (a job's Book, Still to book).
+  useEffect(() => {
+    if (!bookRequest) return
+    setBooking({ day: dayjs().startOf('day').format('YYYY-MM-DD'), ...bookRequest })
+    onBookRequestUsed?.()
+  }, [bookRequest, onBookRequestUsed])
 
   useEffect(() => {
     let live = true
@@ -646,6 +708,7 @@ export default function CalendarTab({ onOpenDeal }) {
   const empty = !loading && !error && !hasBoard
 
   return (
+    <CalendarJobsContext.Provider value={jobsCtx}>
     <Shell style={CALENDAR_TYPE_SCALE}>
       <style>{REFRESH_CSS}</style>
       {/* STICKY. The month grid is six rows tall and the page scrolls behind
@@ -986,6 +1049,9 @@ export default function CalendarTab({ onOpenDeal }) {
           resources={data.resources}
           onClose={() => setBooking(null)}
           onBooked={handleBooked}
+          // The install schedule books for a job: it asks which job and
+          // which visit, and writes the title the model asks for.
+          jobs={install ? jobs : null}
         />
       )}
 
@@ -1000,6 +1066,7 @@ export default function CalendarTab({ onOpenDeal }) {
 
       {toast && <Toast tone={toast.tone}>{toast.text}</Toast>}
     </Shell>
+    </CalendarJobsContext.Provider>
   )
 }
 

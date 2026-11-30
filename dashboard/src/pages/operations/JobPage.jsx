@@ -16,7 +16,7 @@ const TABS = {
   remedial: [['overview', 'Overview'], ['tasks', 'Tasks'], ['orders', 'Parts & deliveries'], ['schedule', 'Schedule'], ['money', 'Cost & time'], ['files', 'Files & notes'], ['activity', 'Activity'], ['time', 'Add time']]
 }
 
-export default function JobPage({ id, kind: kindHint, meta, onBack, onOpenJob, onOpenContact, onOpenDeal, onNavigate, say }) {
+export default function JobPage({ id, kind: kindHint, meta, onBack, onOpenJob, onOpenContact, onOpenDeal, onNavigate, onBook, say }) {
   const [d, setD] = useState(null)
   const [error, setError] = useState(null)
   const [tab, setTab] = useState('overview')
@@ -75,7 +75,7 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, onOpenJob, o
     : [['Assigned to', show('person_in_charge')], ['Reason', show('reason')], ['Assigned fitter', show('assigned_fitter')], ['Visit', nextVisit(d.appointments) || 'Not booked'],
       ['Project', d.project ? <button className="link" onClick={() => onOpenJob({ id: d.project.id, kind: 'project' })}>{d.project.number}</button> : '–']]
 
-  const tabProps = { d, job, kind, meta, reload: load, after, say, onOpenJob, onOpenContact, onOpenDeal, onNavigate, setTab, edit: setEditing, show }
+  const tabProps = { d, job, kind, meta, reload: load, after, say, onOpenJob, onOpenContact, onOpenDeal, onNavigate, onBook, setTab, edit: setEditing, show }
 
   return (
     <>
@@ -95,7 +95,7 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, onOpenJob, o
                   const last = d.stages[d.stages.length - 1]
                   if (last) moveTo(last)
                 }} disabled={job.closed}>Mark complete</button>
-                <button className="btn p" onClick={() => { say(`Book it in the Calendar with ${job.number} in the title — it then shows here.`, 'done'); onNavigate?.('calendar') }}>Book visit</button>
+                <button className="btn p" onClick={() => onBook?.({ ...job, client: d.people.contacts[0] || null }, 'Fitter visit')}>Book visit</button>
               </>
             )}
           <button className="btn" onClick={() => setEditing({ title: 'Edit details', fields: FIELD_SETS[kind].strip })}>Edit</button>

@@ -281,7 +281,7 @@ const COLS_O = '1.5fr 1fr 100px 150px 90px 100px 110px 80px'
 
 // ── Milestones / Schedule (s9 / s18) ─────────────────────────────────
 
-export function ScheduleTab({ d, kind, meta, onNavigate }) {
+export function ScheduleTab({ d, job, kind, meta, onBook }) {
   const f = (k) => fieldOf(meta, kind, k)
   const rows = useMemo(() => {
     const list = []
@@ -294,7 +294,7 @@ export function ScheduleTab({ d, kind, meta, onNavigate }) {
     return list.sort((a, b) => String(a.date).localeCompare(String(b.date)))
   }, [d, kind, meta]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Card title={`Schedule for this ${kind === 'project' ? 'job' : 'remedial'}`} actions={<button className="ib" onClick={() => onNavigate?.('calendar')}>Open calendar</button>}>
+    <Card title={`Schedule for this ${kind === 'project' ? 'job' : 'remedial'}`} actions={<button className="ib" onClick={() => onBook?.({ ...job, client: d.people.contacts[0] || null }, kind === 'remedial' ? 'Fitter visit' : null)}>Book a visit</button>}>
       <p className="sub">Every visit, delivery and key date in date order. Visits come from calendar bookings whose title carries {d.job.number}.</p>
       <div className="row rh" style={{ gridTemplateColumns: '1.6fr 1fr 130px 150px' }}><span>What</span><span>Who</span><span>Date</span><span>Status</span></div>
       {rows.length === 0 ? <Empty>Nothing scheduled yet.</Empty> : rows.map((r, i) => (

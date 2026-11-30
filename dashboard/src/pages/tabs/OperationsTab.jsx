@@ -8,6 +8,7 @@ import JobListPage from '../operations/JobListPage'
 import JobPage from '../operations/JobPage'
 import TasksPage from '../operations/TasksPage'
 import SetUpPage from '../operations/SetUpPage'
+import InstallSchedulePage from '../operations/InstallSchedulePage'
 
 // Operations Hub — after the deal is won: projects, remedials and fitting.
 // On GHL custom objects (docs/operations-hub-plan.md §0); the screens are
@@ -17,7 +18,7 @@ import SetUpPage from '../operations/SetUpPage'
 // tab id). A project or remedial page opens over whichever screen it was
 // opened from; the crumb goes back to it.
 
-export default function OperationsTab({ view = 'opsOverview', onNavigate, onOpenContact, onOpenDeal }) {
+export default function OperationsTab({ view = 'opsOverview', onNavigate, onOpenContact, onOpenDeal, openRequest, onOpenRequestUsed }) {
   const { session } = useAuth()
   const [meta, setMeta] = useState(null)
   const [metaError, setMetaError] = useState(null)
@@ -38,11 +39,29 @@ export default function OperationsTab({ view = 'opsOverview', onNavigate, onOpen
 
   const openJob = useCallback((j) => { setOpen({ id: j.id, kind: j.kind }); window.scrollTo?.(0, 0) }, [])
 
+  // A job asked for from outside the Operations hub — a booking on the Deal
+  // Hub calendar. After the view-change reset above, so it is not undone.
+  useEffect(() => {
+    if (!openRequest) return
+    openJob(openRequest)
+    onOpenRequestUsed?.()
+  }, [openRequest, openJob, onOpenRequestUsed])
+
+  // "Book" anywhere in the hub — a job, Still to book — opens the install
+  // schedule's booking form for that job and visit.
+  const [bookRequest, setBookRequest] = useState(null)
+  const book = useCallback((job, visit = null) => {
+    setBookRequest({ jobId: job.id, visit, contactId: job.client?.id || undefined })
+    setOpen(null)
+    if (view !== 'opsSchedule') onNavigate?.('opsSchedule')
+  }, [view, onNavigate])
+  const clearBook = useCallback(() => setBookRequest(null), [])
+
   let body
   if (open) {
     body = (
       <JobPage key={open.id} id={open.id} kind={open.kind} meta={meta} say={say}
-        onBack={() => setOpen(null)} onOpenJob={openJob}
+        onBack={() => setOpen(null)} onOpenJob={openJob} onBook={book}
         onOpenContact={onOpenContact} onOpenDeal={onOpenDeal} onNavigate={onNavigate} />
     )
   } else if (view === 'opsSetup') {
@@ -53,15 +72,20 @@ export default function OperationsTab({ view = 'opsOverview', onNavigate, onOpen
     body = <JobListPage kind="project" meta={meta} onOpenJob={openJob} say={say} />
   } else if (view === 'opsRemedials') {
     body = <JobListPage kind="remedial" meta={meta} onOpenJob={openJob} say={say} />
+  } else if (view === 'opsSchedule') {
+    body = <InstallSchedulePage onOpenJob={openJob} onBook={book} bookRequest={bookRequest} onBookRequestUsed={clearBook} />
   } else if (view === 'opsTasks') {
     body = <TasksPage meta={meta} onOpenJob={openJob} say={say} />
   } else {
-    body = <OverviewPage meName={session?.user?.name} onOpenJob={openJob} onNavigate={onNavigate} />
+    body = <OverviewPage meName={session?.user?.name} onOpenJob={openJob} onNavigate={onNavigate} onBook={book} />
   }
 
   return (
     <div className="ops2" style={{ background: '#F0F1F4', minHeight: '100%' }}>
       <OpsStyles />
+      {/* The install schedule is the calendar, full width, with its own
+          padding; everything else sits in the prototype's page frame. */}
+      {!open && view === 'opsSchedule' ? body : (
       <div className="wrap">
         {metaError && (
           <div className="err" style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center' }}>
@@ -76,6 +100,7 @@ export default function OperationsTab({ view = 'opsOverview', onNavigate, onOpen
           </p>
         )}
       </div>
+      )}
       {toast && (
         <div role="status" style={{
           position: 'fixed', bottom: 20, right: 20, zIndex: 1000, maxWidth: 440,

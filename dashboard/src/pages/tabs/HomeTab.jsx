@@ -64,7 +64,9 @@ const GROUPS = [
       { tab: 'opsProjects', label: 'Projects', icon: 'folder_open', accent: 'teal',
         blurb: 'Every sold job from deposit to job analysis: orders, deliveries, payments, drawings and time.' },
       { tab: 'opsRemedials', label: 'Remedials', icon: 'build', accent: 'clay',
-        blurb: 'Furniture remedials and snags in one list, grouped by postcode, with parts and visits.' }
+        blurb: 'Furniture remedials and snags in one list, grouped by postcode, with parts and visits.' },
+      { tab: 'opsSchedule', label: 'Install schedule', icon: 'calendar_month', accent: 'pine',
+        blurb: 'Fitters and painters by day, with the deliveries each fit depends on.' }
     ]
   },
   {

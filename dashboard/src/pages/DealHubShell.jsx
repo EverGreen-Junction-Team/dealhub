@@ -112,12 +112,13 @@ const VISIBLE_TABS = TABS.filter((t) => t.id !== 'calendar' || CALENDAR_ENABLED)
 // the top menu to the Operations items; the Deal hub pill switches back").
 // The sales menu gains an "Operations hub" pill; on any operations screen the
 // menu becomes Home · Deal hub · Operations hub · Pipeline · Projects ·
-// Remedials · Tasks · Control panel. The install schedule (s23) is not built.
+// Remedials · Install schedule · Tasks · Control panel.
 const OPS_HUB = { id: 'opsOverview', label: 'Operations hub', icon: 'engineering' }
 const OPS_TABS = [
   { id: 'opsPipeline',  label: 'Pipeline',  icon: 'view_kanban' },
   { id: 'opsProjects',  label: 'Projects',  icon: 'folder_open' },
   { id: 'opsRemedials', label: 'Remedials', icon: 'build' },
+  { id: 'opsSchedule',  label: 'Install schedule', icon: 'calendar_month' },
   { id: 'opsTasks',     label: 'Tasks',     icon: 'checklist' }
 ]
 // Set up is reached from a link on the operations screens, not the menu.
@@ -219,6 +220,10 @@ export default function DealHubShell() {
   // Operations hub; a sales screen or Home takes them out. Control panel is
   // shared, so it keeps whichever they came from — and from the Operations
   // hub it shows Appearance only.
+  // A job to open in the Operations hub, asked for from outside it — a
+  // booking on the Deal Hub calendar whose title carries a job number.
+  const [opsOpenRequest, setOpsOpenRequest] = useState(null)
+  const clearOpsOpenRequest = useCallback(() => setOpsOpenRequest(null), [])
   const [inOps, setInOps] = useState(() => OPS_IDS.has(activeTab))
   useEffect(() => {
     if (OPS_IDS.has(activeTab)) setInOps(true)
@@ -686,10 +691,17 @@ export default function DealHubShell() {
         {/* The board's cards open the deal they belong to, the same
             cross-tab jump tasks and notes already use. */}
         {CALENDAR_ENABLED && activeTab === 'calendar' && (
-          <CalendarTab onOpenDeal={openDeal} />
+          <CalendarTab
+            onOpenDeal={openDeal}
+            // With the Operations hub on, bookings for a job (its number in
+            // the title) say so, and open the job.
+            withJobs={opsOn}
+            onOpenJob={(j) => { setOpsOpenRequest({ id: j.id, kind: j.kind }); navigate({ tab: j.kind === 'remedial' ? 'opsRemedials' : 'opsProjects' }) }}
+          />
         )}
         {opsOn && OPS_IDS.has(activeTab) && (
-          <OperationsTab view={activeTab} onNavigate={(tab) => navigate({ tab })} onOpenContact={openContact} onOpenDeal={openDeal} />
+          <OperationsTab view={activeTab} onNavigate={(tab) => navigate({ tab })} onOpenContact={openContact} onOpenDeal={openDeal}
+            openRequest={opsOpenRequest} onOpenRequestUsed={clearOpsOpenRequest} />
         )}
         {activeTab === 'notes' && (
           <NotesTab

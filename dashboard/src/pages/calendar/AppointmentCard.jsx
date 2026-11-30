@@ -1,9 +1,10 @@
-import React, { useState } from 'react'
+import React, { useContext, useState } from 'react'
 import { Popover, Dropdown } from 'antd'
 import AppointmentDetail from './AppointmentDetail'
 import { clockTime, inZone } from '../../utils/calendarTime'
 import { offsetY } from './pointer'
 import { BLOCKED_HATCH, hasCalendarColour } from './calendarColours'
+import { CalendarJobsContext } from './CalendarJobsContext'
 
 // One booking on the board.
 //
@@ -90,9 +91,17 @@ export default function AppointmentCard({
   // a refusal from the server with nothing the rep could do about it.
   const draggable = !isBlocked && !busy && !isPiece
 
+  // The Operations Hub job this booking is for (its title carries the job
+  // number), when the calendar is shown with jobs. On the install schedule
+  // the title IS the visit ("J000123 · 1st fix"), so it leads, and a click
+  // opens the job; elsewhere the deal keeps the click and the job its line.
+  const jobsCtx = useContext(CalendarJobsContext)
+  const job = !isBlocked && jobsCtx ? jobsCtx.jobOf(whole) : null
+  const opensJob = Boolean(job && jobsCtx?.install)
+
   const label = isBlocked
     ? (a.title || 'Blocked')
-    : (a.contactName || a.title || 'Appointment')
+    : (jobsCtx?.install ? (a.title || a.contactName || 'Appointment') : (a.contactName || a.title || 'Appointment'))
 
   // Cancelling and reinstating, behind a menu rather than an always-visible
   // button.
@@ -148,6 +157,9 @@ export default function AppointmentCard({
   // status changes below them include the one destructive item, which is
   // safer at the bottom than under the pointer when the menu opens.
   const menuActions = []
+  if (job) {
+    menuActions.push({ key: 'job', label: `Open ${job.number}`, onClick: () => jobsCtx.onOpenJob?.(job) })
+  }
   if (!isBlocked && onOpenLinks) {
     menuActions.push({
       key: 'links',
@@ -191,12 +203,14 @@ export default function AppointmentCard({
           // inside it (the ⋯ menu) still bubbles here through React's tree,
           // though it is nowhere near the card on screen.
           if (!e.currentTarget.contains(e.target)) return
-          if (!isBlocked && a.dealId) onOpenDeal?.(a.dealId)
+          if (opensJob) jobsCtx.onOpenJob?.(job)
+          else if (!isBlocked && a.dealId) onOpenDeal?.(a.dealId)
         }}
-        role={!isBlocked && a.dealId ? 'button' : undefined}
-        tabIndex={!isBlocked && a.dealId ? 0 : undefined}
+        role={opensJob || (!isBlocked && a.dealId) ? 'button' : undefined}
+        tabIndex={opensJob || (!isBlocked && a.dealId) ? 0 : undefined}
         onKeyDown={(e) => {
-          if ((e.key === 'Enter' || e.key === ' ') && a.dealId && !isBlocked) {
+          if (e.key !== 'Enter' && e.key !== ' ') return
+          if (opensJob) { e.preventDefault(); jobsCtx.onOpenJob?.(job) } else if (a.dealId && !isBlocked) {
             e.preventDefault()
             onOpenDeal?.(a.dealId)
           }
@@ -354,6 +368,14 @@ export default function AppointmentCard({
                     : a._edge === 'end'
                     ? `from ${inZone(whole.startsAt, zone).format('ddd D MMM, HH:mm')}`
                     : `until ${inZone(whole.endsAt, zone).format('ddd D MMM, HH:mm')}`)
+                : job
+                ? (
+                  // The job, and whether it is ready: the one thing a
+                  // dispatcher looks for on an install booking.
+                  <span style={{ color: job.notReady ? '#8C1D13' : 'var(--text-body)', fontWeight: job.notReady ? 600 : 400 }}>
+                    {[jobsCtx?.install ? job.postcode : job.number, job.notReady ? `⚠ ${job.notReady}` : (jobsCtx?.install ? 'Ready' : job.postcode)].filter(Boolean).join(' · ')}
+                  </span>
+                )
                 : (showOwner
                 ? (a.assignedUserName || 'Unassigned')
                 : (a.dealName || (status === 'noshow' ? 'No-show' : 'No deal')))}

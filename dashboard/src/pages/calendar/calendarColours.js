@@ -107,6 +107,10 @@ export function calendarOf(index, a) {
 /** The colour one booking is drawn in — blocked time included. */
 export function colourOfAppointment(index, appointment) {
   if (!appointment) return NO_CALENDAR_COLOUR
+  // A board may colour by something else entirely — the install schedule
+  // colours by visit type — through an override on the index.
+  const over = index?.override?.(appointment)
+  if (over) return over
   return index?.colours?.get(calendarOf(index, appointment)) || NO_CALENDAR_COLOUR
 }
 

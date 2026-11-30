@@ -4,7 +4,7 @@ import { Card, Chips, Empty, Tone, fmtDay, fmtDM, fmtLong, fmtMoney, greeting, f
 
 // s2 · Operations overview — this week across every job.
 
-export default function OverviewPage({ meName, onOpenJob, onNavigate }) {
+export default function OverviewPage({ meName, onOpenJob, onNavigate, onBook }) {
   const [mine, setMine] = useState(false)
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
@@ -64,13 +64,14 @@ export default function OverviewPage({ meName, onOpenJob, onNavigate }) {
             : data.stillToBook.map((b, i) => (
               <div key={i} className="row" style={{ gridTemplateColumns: '1fr 80px' }}>
                 <span>{b.what}</span>
-                <span><button className="ib" onClick={() => open(b.job)}>Book</button></span>
+                <span><button className="ib" onClick={() => onBook ? onBook(b.job, b.kind === 'remedial' ? 'Fitter visit' : b.what.replace(`${b.job.number} · `, '')) : open(b.job)}>Book</button></span>
               </div>
             ))}
         </Card>
 
         <Card title="3 · Coming up · next 14 days" style={{ gridColumn: 'span 8' }}
-          sub="Calendar bookings whose title carries the job number">
+          sub="Calendar bookings whose title carries the job number"
+          actions={<button className="link" onClick={() => onNavigate('opsSchedule')}>Install schedule →</button>}>
           <div className="row rh" style={{ gridTemplateColumns: '130px 1fr 100px 100px 190px' }}><span>Job</span><span>Visit</span><span>Date</span><span>Team</span><span>Ready?</span></div>
           {!data ? <Empty>Loading…</Empty> : data.comingUp.length === 0 ? <Empty>No bookings in the next 14 days carry a job number.</Empty>
             : data.comingUp.map((a) => (

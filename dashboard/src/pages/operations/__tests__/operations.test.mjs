@@ -5,6 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { dueGroup, dueLabel, addDays } from '../opsDue.js'
+import { jobIndex, jobForTitle, visitTypeOf, bookingTitle, NOT_LINKED } from '../../calendar/calendarJobs.js'
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8')
 const shell = read('../../DealHubShell.jsx')
@@ -29,11 +30,12 @@ test('an operations screen without the feature goes Home, once signed in', () =>
   assert.match(shell, /if \(session && !opsOn && OPS_IDS\.has\(activeTab\)\) setActiveTab\('home'\)/)
 })
 
-test('two menus, with the Operations hub pill, and no install schedule yet', () => {
+test('two menus, with the Operations hub pill and the install schedule', () => {
   assert.match(shell, /const OPS_HUB = \{ id: 'opsOverview', label: 'Operations hub', icon: 'engineering' \}/)
   assert.match(shell, /\(t\.id === 'hub' \? \[t, OPS_HUB\] : \[t\]\)/)
   assert.match(shell, /const OPS_MENU = \[\s*\.\.\.TABS\.filter\(\(t\) => t\.id === 'home' \|\| t\.id === 'hub'\),\s*OPS_HUB,\s*\.\.\.OPS_TABS/)
-  assert.ok(!/install schedule'|opsSchedule/i.test(shell.match(/const OPS_TABS = \[[\s\S]*?\]/)[0]))
+  assert.match(shell.match(/const OPS_TABS = \[[\s\S]*?\]/)[0], /\{ id: 'opsSchedule',  label: 'Install schedule'/)
+  assert.match(home, /tab: 'opsSchedule', label: 'Install schedule'/)
   assert.match(home, /tab: 'opsOverview', label: 'Operations hub'/)
   assert.match(shell, /onOpenContact=\{openContact\} onOpenDeal=\{openDeal\}/)
 })
@@ -49,7 +51,7 @@ test('Control panel from the Operations hub: the ops menu stays, and only Appear
 })
 
 test('every view has a screen', () => {
-  for (const v of ['opsSetup', 'opsPipeline', 'opsProjects', 'opsRemedials', 'opsTasks']) assert.match(tab, new RegExp(`view === '${v}'`))
+  for (const v of ['opsSetup', 'opsPipeline', 'opsProjects', 'opsRemedials', 'opsTasks', 'opsSchedule']) assert.match(tab, new RegExp(`view === '${v}'`))
   assert.match(tab, /<OverviewPage /)
   assert.match(tab, /<JobPage key=\{open\.id\}/)
 })
@@ -99,4 +101,50 @@ test('the prototype styles are scoped, so nothing leaks into Deal Hub', () => {
   const selectors = [...body.matchAll(/(?:^|\})\s*([^{}]+)\{/g)].flatMap((m) => m[1].split(','))
   assert.ok(selectors.length > 80, String(selectors.length))
   for (const sel of selectors) assert.ok(sel.trim().startsWith('.ops2'), JSON.stringify(sel))
+})
+
+const calendar = read('../../tabs/CalendarTab.jsx')
+const card = read('../../calendar/AppointmentCard.jsx')
+const bookForm = read('../../calendar/BookAppointment.jsx')
+const schedule = read('../InstallSchedulePage.jsx')
+
+test('the install schedule IS the Deal Hub calendar, mounted with jobs', () => {
+  assert.match(schedule, /<CalendarTab\s+stateKey="install"\s+defaultView="people"\s+withJobs\s+install/)
+  // Its filters are remembered apart from the Calendar tab's.
+  assert.ok(!/useTabState\('calendar'/.test(calendar), 'every remembered filter uses stateKey')
+  assert.match(calendar, /<CalendarJobsContext\.Provider value=\{jobsCtx\}>/)
+  assert.match(calendar, /if \(install\) index\.override = /)
+  assert.match(calendar, /jobs=\{install \? jobs : null\}/)
+  // The Deal Hub calendar shows jobs too, where Operations is on.
+  assert.match(shell, /withJobs=\{opsOn\}/)
+  assert.match(card, /const job = !isBlocked && jobsCtx \? jobsCtx\.jobOf\(whole\) : null/)
+  assert.match(bookForm, /setTitle\(bookingTitle\(j, v\)\)/)
+})
+
+test('a booking belongs to the job whose number its title carries — the longest', () => {
+  const idx = jobIndex([{ id: 'p', kind: 'project', number: 'J000123' }, { id: 'r', kind: 'remedial', number: 'R-J000123-01' }])
+  assert.equal(jobForTitle('J000123 · 1st fix', idx).id, 'p')
+  assert.equal(jobForTitle('R-J000123-01 · Fitter visit', idx).id, 'r')
+  assert.equal(jobForTitle('Dentist', idx), null)
+  assert.equal(jobForTitle(null, idx), null)
+})
+
+test('visit types colour the install schedule', () => {
+  const p = { kind: 'project' }
+  assert.equal(visitTypeOf('J000123 · 1st fix', p).label, '1st fix')
+  assert.equal(visitTypeOf('J000123 · Second fix', p).label, '2nd fix')
+  assert.equal(visitTypeOf('J000123 · Painting · 5 days', p).label, 'Painting')
+  assert.equal(visitTypeOf('J000123 · Pre-installation site visit', p).label, 'Survey / site visit')
+  assert.equal(visitTypeOf('R-J000123-01 · anything', { kind: 'remedial' }).label, 'Remedial')
+  assert.equal(visitTypeOf('Lunch', null), NOT_LINKED)
+  assert.equal(bookingTitle({ number: 'J000123' }, '1st fix'), 'J000123 · 1st fix')
+  assert.equal(bookingTitle({ number: 'J000123' }, null), 'J000123')
+})
+
+test('Book anywhere opens the install schedule\'s form for that job', () => {
+  assert.match(tab, /setBookRequest\(\{ jobId: job\.id, visit, contactId: job\.client\?\.id \|\| undefined \}\)/)
+  assert.match(tab, /if \(view !== 'opsSchedule'\) onNavigate\?\.\('opsSchedule'\)/)
+  // A Deal Hub calendar booking opens its job in the Operations hub.
+  assert.match(shell, /setOpsOpenRequest\(\{ id: j\.id, kind: j\.kind \}\)/)
+  assert.match(tab, /openJob\(openRequest\)/)
 })

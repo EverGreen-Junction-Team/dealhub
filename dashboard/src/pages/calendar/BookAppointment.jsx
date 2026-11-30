@@ -6,6 +6,7 @@ import {
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import ContactPicker from '../shared/ContactPicker'
+import { bookingTitle, BOOKABLE_VISITS } from './calendarJobs'
 import { useModal } from '../../hooks/useModal'
 import { appointmentsAPI } from '../../api/appointments'
 import { isoForSlot, DEFAULT_SLOT_MINUTES, inZone, clockTime } from '../../utils/calendarTime'
@@ -293,7 +294,12 @@ export default function BookAppointment({
   onDraft,
   // calendarIndex() from the board, so each calendar in the picker shows
   // the colour its bookings are drawn in, and the draft previews in it.
-  calendarColours = null
+  calendarColours = null,
+  // Operations Hub jobs, on the install schedule: the form then asks for the
+  // job and the visit and writes the title the client's model asks for —
+  // "J000123 · 1st fix" — so the booking is matched to the job everywhere.
+  // initial may carry jobId, visit, contactId, address and title.
+  jobs = null
 }) {
   const modalRef = useModal()
 
@@ -302,7 +308,7 @@ export default function BookAppointment({
   const [loadingCalendars, setLoadingCalendars] = useState(true)
 
   const [calendarId, setCalendarId] = useState(null)
-  const [contactId, setContactId] = useState(null)
+  const [contactId, setContactId] = useState(initial?.contactId || null)
   const [day, setDay] = useState(() => defaultStart(initial, zone).day)
   const [time, setTime] = useState(() => (
     dayjs().startOf('day').add(defaultStart(initial, zone).minutes, 'minute')
@@ -317,8 +323,33 @@ export default function BookAppointment({
   // Save, not after. Never blocking: a failed check just shows nothing.
   const [avail, setAvail] = useState({ status: 'idle', slots: [] })
   const [assignedUserId, setAssignedUserId] = useState(initial?.userId || null)
-  const [title, setTitle] = useState('')
-  const [address, setAddress] = useState('')
+  const [jobId, setJobId] = useState(initial?.jobId || null)
+  const [visit, setVisit] = useState(initial?.visit || null)
+  const [title, setTitle] = useState(() => initial?.title || (() => {
+    const j = (jobs || []).find((x) => x.id === initial?.jobId)
+    return j ? bookingTitle(j, initial?.visit) : ''
+  })())
+  const [address, setAddress] = useState(initial?.address || '')
+  // Picking the job or the visit writes the title; the customer and the
+  // address come from the job when they are still empty.
+  const pickJob = (id, v = visit) => {
+    const j = (jobs || []).find((x) => x.id === id) || null
+    setJobId(id)
+    setTitle(bookingTitle(j, v))
+    if (j?.client?.id && !contactId) setContactId(j.client.id)
+    if (j?.address && !address) setAddress([j.address, j.postcode].filter(Boolean).join(', '))
+  }
+  // Asked for a job from outside ("Book" on a job), but the jobs list arrived
+  // after the form opened: fill in from it once it is here.
+  useEffect(() => {
+    if (!initial?.jobId || !jobs?.length) return
+    const j = jobs.find((x) => x.id === initial.jobId)
+    if (!j) return
+    if (!title) setTitle(bookingTitle(j, visit))
+    if (j.client?.id && !contactId) setContactId(j.client.id)
+    if (j.address && !address) setAddress([j.address, j.postcode].filter(Boolean).join(', '))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobs])
   // OFF by default, and the only place in this app that offers to turn it
   // on. Booking is the one moment where emailing the customer is arguably
   // right — they have just agreed to the visit — so the choice is offered
@@ -329,7 +360,7 @@ export default function BookAppointment({
   // most bookings use neither, and every row on this card costs a glance.
   // Google calls the same affordance "More options"; this one only expands,
   // because there is no fuller editor to send you to.
-  const [more, setMore] = useState(false)
+  const [more, setMore] = useState(() => Boolean(initial?.address))
 
   // What the dispatcher wants the visit's owner to know. Lands in GHL's
   // appointment description — the only free-text field Create Appointment
@@ -531,6 +562,26 @@ export default function BookAppointment({
 
         {/* THE ONLY THING THAT LOOKS LIKE AN INPUT, and it holds focus on
             open. Everything below is already filled in. */}
+        {jobs && (
+          <div style={{ display: 'flex', gap: 8, marginBottom: 4 }}>
+            <Select
+              showSearch
+              optionFilterProp="label"
+              placeholder="Which job?"
+              value={jobId}
+              onChange={(id) => pickJob(id)}
+              style={{ flex: 2, minWidth: 0 }}
+              options={jobs.map((j) => ({ value: j.id, label: [j.number, j.kind === 'remedial' ? j.name : j.address, j.postcode].filter(Boolean).join(' · ') }))}
+            />
+            <Select
+              placeholder="Visit"
+              value={visit}
+              onChange={(v) => { setVisit(v); pickJob(jobId, v) }}
+              style={{ flex: 1, minWidth: 0 }}
+              options={BOOKABLE_VISITS.map((v) => ({ value: v, label: v }))}
+            />
+          </div>
+        )}
         <Input
           autoFocus
           variant="borderless"

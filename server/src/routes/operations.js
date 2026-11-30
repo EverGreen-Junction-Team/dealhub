@@ -592,13 +592,19 @@ async function loadRow(locationId, id) {
   return row;
 }
 
-/** Save to GHL, then copy what GHL now holds. */
+/**
+ * Save to GHL, then copy what was saved.
+ *
+ * NOT GHL's reply: live (30 Nov 2026) the update reply carries the record as
+ * it was BEFORE the change, so copying it undid every edit in Deal Hub until
+ * the RecordUpdate webhook re-read the record — and a ticked step never moved
+ * its stage on, because the copy still said it was open. What GHL accepted
+ * is exactly what we sent, laid over the copy we had; the webhook still
+ * re-reads the true record afterwards.
+ */
 async function writeThrough(locationId, install, schemas, row, props) {
-  const updated = await updateRecord(install, row.object_key, row.record_id, props);
-  const properties = updated?.properties && Object.keys(updated.properties).length
-    ? updated.properties
-    : { ...row.props, ...props };
-  const rec = { id: row.record_id, properties, createdAt: updated?.createdAt || null, updatedAt: updated?.updatedAt || null };
+  await updateRecord(install, row.object_key, row.record_id, props);
+  const rec = { id: row.record_id, properties: { ...row.props, ...props }, createdAt: null, updatedAt: new Date().toISOString() };
   return withTenant(locationId, (client) => upsertRecord(client, locationId, row.kind, rec, schemas[row.kind]));
 }
 

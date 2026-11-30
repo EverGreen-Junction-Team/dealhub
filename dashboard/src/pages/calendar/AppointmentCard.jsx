@@ -373,7 +373,12 @@ export default function AppointmentCard({
                   // The job, and whether it is ready: the one thing a
                   // dispatcher looks for on an install booking.
                   <span style={{ color: job.notReady ? '#8C1D13' : 'var(--text-body)', fontWeight: job.notReady ? 600 : 400 }}>
-                    {[jobsCtx?.install ? job.postcode : job.number, job.notReady ? `⚠ ${job.notReady}` : (jobsCtx?.install ? 'Ready' : job.postcode)].filter(Boolean).join(' · ')}
+                    {(jobsCtx?.install
+                      ? [job.postcode, job.notReady ? `⚠ ${job.notReady}` : 'Ready']
+                      // Elsewhere the owner keeps its place on views that mix
+                      // everyone together; the job follows it.
+                      : [showOwner ? (a.assignedUserName || 'Unassigned') : null, job.number, job.notReady ? `⚠ ${job.notReady}` : null]
+                    ).filter(Boolean).join(' · ')}
                   </span>
                 )
                 : (showOwner

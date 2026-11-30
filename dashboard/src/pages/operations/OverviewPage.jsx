@@ -80,7 +80,7 @@ export default function OverviewPage({ meName, onOpenJob, onNavigate, onBook }) 
                 <span>{a.title.replace(a.job.number, '').replace(/^[\s·:–-]+/, '') || a.title}</span>
                 <span>{fmtDay(a.startsAt)}</span>
                 <span>{a.team || '–'}</span>
-                <span><span className={a.ready ? 'ok' : 'wa'} style={{ whiteSpace: 'normal' }}>{a.readyLabel}</span></span>
+                <span><span className={a.ready ? 'ok' : 'wa'} style={{ whiteSpace: 'normal' }}>{datesIn(a.readyLabel)}</span></span>
               </div>
             ))}
         </Card>

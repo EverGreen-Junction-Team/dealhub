@@ -27,10 +27,7 @@ export default function InstallSchedulePage({ onOpenJob, onBook, bookRequest, on
 
   return (
     <>
-      {/* Full width and the calendar's own 20px sides, so the heading lines
-          up with the toolbar and grid under it rather than sitting in the
-          other pages' centred frame. */}
-      <div className="wrap" style={{ maxWidth: 'none', padding: '20px 20px 0' }}>
+      <div className="wrap" style={{ paddingBottom: 0 }}>
         <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
           <div style={{ minWidth: 0 }}>
             <p className="crumb">Operations hub</p>
@@ -71,7 +68,7 @@ export default function InstallSchedulePage({ onOpenJob, onBook, bookRequest, on
         onBookRequestUsed={onBookRequestUsed}
       />
 
-      <div className="wrap" style={{ maxWidth: 'none', padding: '0 20px 32px' }}>
+      <div className="wrap" style={{ paddingTop: 0 }}>
         {error && <div className="err">{error}</div>}
         <div className="g12">
           <Card title="Not ready" sub="Booked in the next 14 days with something still outstanding" style={{ gridColumn: 'span 6' }}>

@@ -5,7 +5,7 @@ export const OPS2_CSS = `
 .ops2{font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#1B1F24}
 .ops2 a{color:#3D7B5E;cursor:pointer}
 .ops2 a:hover{color:#24543F}
-.ops2 .wrap{max-width:1392px;margin:0 auto;padding:20px 24px 32px 24px;display:flex;flex-direction:column;gap:16px;box-sizing:border-box}
+.ops2 .wrap{max-width:none;margin:0;padding:20px 20px 32px 20px;display:flex;flex-direction:column;gap:16px;box-sizing:border-box}
 .ops2 .crumb{margin:0;font-size:13px;color:#5B6370}
 .ops2 .h1{margin:2px 0 0 0;font-size:26px;font-weight:700;line-height:1.3}
 .ops2 .ct{margin:0;font-size:15px;font-weight:700}

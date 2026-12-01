@@ -1131,8 +1131,9 @@ const CHROME_SHELL = { ...CALENDAR_TYPE_SCALE, background: CHROME_GREY, '--cal-c
 
 // The switches (Day / Week / Month / People, Everything / Appointments /
 // Blocked time, and the People board's two): white, bordered, like Today
-// and the arrows beside them, with the chosen option in a green tint — the
-// same family as Book, a step quieter than it.
+// and the arrows beside them, with the chosen option black on white text —
+// the prototype's chosen chip (s23 "Fitters & painters"), and the hub's
+// own My jobs / All chips.
 const SWITCH_CSS = `
 [data-dealhub] .pp-cal-toolbar .ant-segmented {
   background: #FFFFFF;
@@ -1144,11 +1145,11 @@ const SWITCH_CSS = `
 [data-dealhub] .pp-cal-toolbar .ant-segmented-item { border-radius: 6px; }
 [data-dealhub] .pp-cal-toolbar .ant-segmented-item-selected,
 [data-dealhub] .pp-cal-toolbar .ant-segmented-thumb {
-  background: #E3EFE8;
+  background: #1B1F24;
   box-shadow: none;
 }
 [data-dealhub] .pp-cal-toolbar .ant-segmented-item-selected .ant-segmented-item-label {
-  color: #1E4634;
+  color: #FFFFFF;
   font-weight: 600;
 }
 [data-dealhub] .pp-cal-toolbar .ant-segmented-item:hover:not(.ant-segmented-item-selected) {

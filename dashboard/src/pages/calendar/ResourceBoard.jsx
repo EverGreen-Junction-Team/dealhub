@@ -412,13 +412,17 @@ export default function ResourceBoard({
                         fontSize: 'var(--text-sm)',
                         fontWeight: 'var(--weight-semibold)',
                         color: 'var(--text-heading)',
+                        // A line height of its own: inherited, it was tighter
+                        // than the letters, and overflow:hidden (there for the
+                        // ellipsis) shaved the tops off the name.
+                        lineHeight: 1.4,
                         whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
                       }}
                       title={col.name}
                     >
                       {col.name}
                     </div>
-                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-faint)' }}>
+                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-faint)', lineHeight: 1.35 }}>
                       {/* The count, always — it was replaced by the date on a
                           multi-day board, which put the same date under all
                           twelve of that day's columns and told you nothing
@@ -624,4 +628,4 @@ export default function ResourceBoard({
 }
 
 const COLUMN_W = 172
-const HEADER_H = 44
+const HEADER_H = 50 // name (14px × 1.4) + count (13px × 1.35) + padding — 44 clipped them

@@ -59,7 +59,8 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, onOpenJob, o
   const client = d.people.contacts[0]
   const openRems = (d.remedials || []).filter((r) => !r.closed).length
   const badges = [
-    job.stage && { tone: 'gr', text: job.stage.label },
+    // The stage, in the prototype's green (s6–s22); grey once closed.
+    job.stage && { tone: 'gr', text: job.stage.label, style: job.closed ? null : { background: '#E2EFE8', color: '#24543F' } },
     kind === 'project' && d.deliveries.total > 0 && (d.deliveries.waiting + d.deliveries.toOrder > 0
       ? { tone: 'wa', text: `${d.deliveries.waiting + d.deliveries.toOrder} deliver${d.deliveries.waiting + d.deliveries.toOrder === 1 ? 'y' : 'ies'} not confirmed` }
       : { tone: 'ok', text: 'Deliveries confirmed' }),
@@ -103,7 +104,7 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, onOpenJob, o
       </header>
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        {badges.map((b, i) => <Tone key={i} tone={b.tone}>{b.text}</Tone>)}
+        {badges.map((b, i) => (b.style ? <span key={i} className={b.tone} style={b.style}>{b.text}</span> : <Tone key={i} tone={b.tone}>{b.text}</Tone>))}
       </div>
 
       <div className="card">

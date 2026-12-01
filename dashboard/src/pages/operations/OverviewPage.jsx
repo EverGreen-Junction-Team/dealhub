@@ -110,7 +110,7 @@ export default function OverviewPage({ meName, onOpenJob, onNavigate, onBook }) 
             ))}
         </Card>
 
-        <Card title="6 · Invoices this month" chip="Order and final invoices dated this month" style={{ gridColumn: 'span 6' }}>
+        <Card title="6 · Invoices this month" chip="Finance and directors only" sub="Order and final invoices dated this month" style={{ gridColumn: 'span 6' }}>
           <div className="row rh" style={{ gridTemplateColumns: '150px 1fr 110px 130px' }}><span>Job</span><span>Invoice</span><span>Expected</span><span>Status</span></div>
           {!data ? <Empty>Loading…</Empty> : data.invoices.length === 0 ? <Empty>No invoices dated this month.</Empty>
             : data.invoices.map((v, i) => (

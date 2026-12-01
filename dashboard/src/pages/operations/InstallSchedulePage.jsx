@@ -31,23 +31,34 @@ export default function InstallSchedulePage({ onOpenJob, onBook, bookRequest, on
           up with the toolbar and grid under it rather than sitting in the
           other pages' centred frame. */}
       <div className="wrap" style={{ maxWidth: 'none', padding: '20px 20px 0' }}>
-        <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
-          <div>
+        <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
+          <div style={{ minWidth: 0 }}>
             <p className="crumb">Operations hub</p>
             <h1 className="h1">Install schedule</h1>
+            <p className="sub" style={{ marginTop: 4, maxWidth: 560 }}>
+              Bookings whose title carries a job number belong to that job — bookings made here are titled that way for you. Click one to open its job.
+            </p>
           </div>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', fontSize: 12.5 }}>
+          {/* The key to the colours, as one small white card rather than a
+              row of loose dots on the grey: it is reference, read once,
+              so it sits to the side and stays quiet. */}
+          <div
+            aria-label="Visit colours"
+            style={{
+              display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 14px',
+              background: '#FFFFFF', border: '1px solid #E3E5EA', borderRadius: 10,
+              padding: '8px 12px', fontSize: 12.5, color: '#3B4048', maxWidth: '100%'
+            }}
+          >
+            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#5B6370' }}>Visit</span>
             {[...VISIT_TYPES, NOT_LINKED].map((v) => (
-              <span key={v.key} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: '#3B4048' }}>
-                <span style={{ width: 12, height: 12, borderRadius: 3, background: v.colour, display: 'inline-block' }} />
+              <span key={v.key} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
+                <span style={{ width: 10, height: 10, borderRadius: 3, background: v.colour, display: 'inline-block' }} />
                 {v.label}
               </span>
             ))}
           </div>
         </header>
-        <p className="sub" style={{ marginTop: 6 }}>
-          A booking belongs to a job when its title carries the job number — bookings made here are titled that way for you. Click a booking to open its job.
-        </p>
       </div>
 
       <CalendarTab

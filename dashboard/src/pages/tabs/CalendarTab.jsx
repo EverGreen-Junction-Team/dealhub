@@ -711,6 +711,7 @@ export default function CalendarTab({
     <CalendarJobsContext.Provider value={jobsCtx}>
     <Shell style={install ? INSTALL_SHELL : CALENDAR_TYPE_SCALE}>
       <style>{REFRESH_CSS}</style>
+      {install && <style>{INSTALL_CSS}</style>}
       {/* STICKY. The month grid is six rows tall and the page scrolls behind
           it, which took the date, the view switcher and Book off the top of
           the screen — and the screenshot that reported this had the toolbar
@@ -723,6 +724,7 @@ export default function CalendarTab({
           shows through it. */}
       <div
         ref={toolbarRef}
+        className="pp-cal-toolbar"
         style={{
           display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)',
           alignItems: 'center',
@@ -1119,6 +1121,36 @@ function Toast({ children, tone = 'error' }) {
 // sheet, not the chrome.
 const OPS_GREY = '#F0F1F4'
 const INSTALL_SHELL = { ...CALENDAR_TYPE_SCALE, background: OPS_GREY, '--cal-chrome': OPS_GREY }
+
+// The switches on grey. antd draws a Segmented as a light-grey track with
+// a white thumb, and on the grey bar that track vanished: Day / Week /
+// Month / People read as loose words with one white box among them. Here
+// each switch is a white, bordered control, like Today and the arrows
+// beside it, and the chosen option is the hub's green tint — the same
+// family as Book, a step quieter than it. Scoped to the install
+// schedule's toolbar; Deal Hub's own calendar keeps antd's look.
+const INSTALL_CSS = `
+.ops2 .pp-cal-toolbar .ant-segmented {
+  background: #FFFFFF;
+  border: 1px solid #D5D9E0;
+  border-radius: 8px;
+  padding: 3px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, .05);
+}
+.ops2 .pp-cal-toolbar .ant-segmented-item { border-radius: 6px; }
+.ops2 .pp-cal-toolbar .ant-segmented-item-selected,
+.ops2 .pp-cal-toolbar .ant-segmented-thumb {
+  background: #E3EFE8;
+  box-shadow: none;
+}
+.ops2 .pp-cal-toolbar .ant-segmented-item-selected .ant-segmented-item-label {
+  color: #1E4634;
+  font-weight: 600;
+}
+.ops2 .pp-cal-toolbar .ant-segmented-item:hover:not(.ant-segmented-item-selected) {
+  background: #F3F5F7;
+}
+`
 
 const REFRESH_CSS = `
 /* ── A BOOKED SLOT IS COLOURED, AND IT IS ONE COLOUR ─────────────────

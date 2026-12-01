@@ -401,3 +401,20 @@ test('a stage move leaves behind only other stages\' open steps', () => {
   ], S.task, 'installation');
   assert.deepEqual(left.map((x) => x.record_id), ['a', 'd']);
 });
+
+test('job timeline: ops notes and time as Deal Hub timeline rows, grouped for the chips', () => {
+  const note = ops.opsNoteRow({ id: 'n1', title: 'Spoke to client', type: 'Client update', by: 'Kate', date: '2026-11-20', facts: { note_body: 'All fine' } });
+  assert.equal(note.channel, 'NOTE'); assert.equal(note.kind, 'note'); assert.equal(note.title, 'Spoke to client · Client update'); assert.equal(note.body, 'All fine');
+  const time = ops.opsTimeRow({ id: 't1', hours: 3, activity: 'Fitting', person: 'Antonio', date: '2026-11-21' });
+  assert.equal(time.event, true); assert.equal(time.body, '3.0 hrs · Fitting · Antonio');
+  assert.equal(ops.timelineGroup(note), 'team'); assert.equal(ops.timelineGroup(time), 'team');
+  assert.equal(ops.timelineGroup({ channel: 'CALL' }), 'calls');
+  assert.equal(ops.timelineGroup({ channel: 'EMAIL' }), 'client');
+});
+
+test('a stored message becomes the same row on a job as on a deal', async () => {
+  const { messageTimelineRow } = await import('../../routes/deals.js');
+  const row = messageTimelineRow({ id: 9, message_id: 'm9', message_direction: 'inbound', message_channel: 'TYPE_EMAIL', message_body: 'Hi', message_timestamp: '2026-11-20T10:00:00Z', subject: 'Install', msg_contact_id: 'c1', first_name: 'Laura', raw_message: {} }, { locationId: 'L1', contactId: 'c1' });
+  assert.equal(row.channel, 'EMAIL'); assert.equal(row.senderName, 'Laura'); assert.equal(row.subject, 'Install');
+  assert.equal(row.dealId, null); assert.equal(row.included, true); assert.equal(row.mappingStatus, null);
+});

@@ -485,7 +485,7 @@ function MessageRow({
     <span style={{ flex: 'none', alignSelf: 'flex-start', marginTop: 8 }}>
       <SelectBox
         selected={selected}
-        onToggle={() => onToggleSelect && onToggleSelect(m)}
+        onToggle={onToggleSelect ? () => onToggleSelect(m) : null}
         title={
           selected
             ? 'Selected — the agent reads this message'
@@ -648,7 +648,7 @@ function EntryRow({ m, highlighted, selected, onToggleSelect }) {
           <span style={{ flex: 'none', alignSelf: 'flex-start', marginTop: 8 }}>
             <SelectBox
               selected={selected}
-              onToggle={() => onToggleSelect && onToggleSelect(m)}
+              onToggle={onToggleSelect ? () => onToggleSelect(m) : null}
               title={selected ? 'Selected — the agent reads this comment' : 'Not selected — the agent skips this comment'}
             />
           </span>
@@ -673,7 +673,7 @@ function EntryRow({ m, highlighted, selected, onToggleSelect }) {
           a message but not the note beside it. */}
       <SelectBox
         selected={selected}
-        onToggle={() => onToggleSelect && onToggleSelect(m)}
+        onToggle={onToggleSelect ? () => onToggleSelect(m) : null}
         title={
           selected
             ? `Selected — the agent reads this ${isNote ? 'note' : 'task'}`
@@ -1127,7 +1127,9 @@ export default function Timeline({
           Hidden when there is nothing to tick: a "select every message"
           checkbox above an empty list is a control that cannot do anything,
           and it was the only thing rendered on an empty timeline. */}
-      {selectable.length > 0 && (
+      {/* And hidden where nothing can be selected at all — a job's timeline
+          on the Operations hub, which the agent does not read from. */}
+      {selectable.length > 0 && onToggleSelect && (
       <div
         style={{
           display: 'flex', alignItems: 'center', gap: 'var(--space-2)',

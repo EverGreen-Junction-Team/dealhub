@@ -15,6 +15,7 @@ import { withTenant } from '../db.js';
 import { requireSession } from './auth.js';
 import { logger } from '../utils/logger.js';
 import { hasFeature } from '../services/locationFeatures.js';
+import { messageTimelineRow } from './deals.js';
 import {
   KINDS, JOB_KINDS, CHILD_KINDS, JOB_FACTS, CHILD_FIELDS, OWNER_FIELDS,
   fieldMap, stagesOf, nextStage, findOption, toGhl, OpsValueError, templateSteps,
@@ -527,42 +528,77 @@ operationsRouter.get('/jobs/:id', async (req, res, next) => {
   } catch (err) { sendError(res, next, err, 'GET /api/ops/jobs/:id', { locationId: req.locationId, id: req.params.id }); }
 });
 
-function channelName(c) {
-  const s = String(c || '').toLowerCase();
-  if (s.includes('whatsapp')) return 'WhatsApp';
-  if (s.includes('sms')) return 'SMS';
-  if (s.includes('email')) return 'Email';
-  if (s.includes('call') || s.includes('phone')) return 'Call';
-  return s ? s[0].toUpperCase() + s.slice(1) : 'Message';
+// Activity (s12, s21): the job's timeline — its contacts' conversations
+// as Deal Hub's own Timeline draws them (messageTimelineRow, shared with the
+// deal timeline), its ops notes as notes, and its time entries as activity
+// lines. `group` is what the job page's chips filter on.
+//
+// Messages are the job's CONTACTS' messages, whichever deal GHL filed them
+// under: a job has no opportunity of its own, and a client's mail about the
+// install is exactly what the job's history should show.
+const TIMELINE_MESSAGES_SQL = `
+  SELECT m.id, m.message_id, m.message_direction, m.message_channel,
+         m.message_body, m.message_timestamp, m.raw_message, m.subject, m.thread_id,
+         m.sender_type, m.sender_user_id, m.sender_name,
+         su.name AS sender_user_name, su.email AS sender_user_email,
+         m.is_call, m.call_duration_seconds, m.recording_url,
+         m.from_backfill, m.conversation_provider_id,
+         m.contact_id AS msg_contact_id,
+         c.first_name, c.last_name, c.phone, c.email, c.company_name,
+         cp.name AS provider_name, cp.type AS provider_type, cp.is_native AS provider_is_native,
+         cp.raw_provider->>'icon' AS provider_icon,
+         ct.fetch_status AS transcript_status, ct.transcript_text
+    FROM messages m
+    LEFT JOIN contacts c ON c.location_id = m.location_id AND c.contact_id = m.contact_id
+    LEFT JOIN conversation_providers cp ON cp.location_id = m.location_id AND cp.provider_id = m.conversation_provider_id
+    LEFT JOIN users su ON su.location_id = m.location_id AND su.user_id = m.sender_user_id
+    LEFT JOIN call_transcriptions ct ON ct.location_id = m.location_id AND ct.message_id = m.message_id
+   WHERE m.location_id = $1 AND m.contact_id = ANY($2) AND m.deleted_at IS NULL
+   ORDER BY m.message_timestamp DESC NULLS LAST
+   LIMIT 200`;
+
+/** The group a timeline row's chip puts it in: client / calls / team. Pure. */
+export function timelineGroup(row) {
+  if (row.kind || row.event) return 'team';
+  if (row.channel === 'CALL' || row.channel === 'VOICEMAIL' || row.callDurationMin != null) return 'calls';
+  return 'client';
 }
 
-// Activity (s12, s21): the job's contacts' conversations, its notes and time.
+/** An ops note and a time entry as timeline rows. Pure. */
+export function opsNoteRow(n) {
+  return {
+    id: `opsnote-${n.id}`, kind: 'note', subjectType: 'note', subjectId: n.id, channel: 'NOTE',
+    channelAccent: 'gold', channelIcon: 'sticky_note_2', ts: n.date || n.createdAt,
+    senderName: n.by || 'Team', senderAccent: 'gold', contact: null,
+    title: [n.title, n.type].filter(Boolean).join(' · ') || 'Note', body: n.facts?.note_body || null,
+    color: null, pinned: false, attachments: [], readable: true, imported: false, manual: true,
+    isAi: false, included: true, event: false
+  };
+}
+export function opsTimeRow(t) {
+  const hrs = Number(t.hours || 0).toFixed(1);
+  return {
+    id: `opstime-${t.id}`, channel: 'ACTIVITY', channelIcon: 'schedule', ts: t.date || t.createdAt,
+    event: true, eventLabel: 'Time logged',
+    body: [`${hrs} hrs`, t.activity, t.person, t.title].filter(Boolean).join(' · '),
+    attachments: [], readable: true, included: true
+  };
+}
+
 operationsRouter.get('/jobs/:id/activity', async (req, res, next) => {
   try {
     const d = await jobDetail(req.locationId, req.session?.userId, req.params.id);
-    const contactIds = d.people.contacts.map((c) => c.id);
-    const nameOf = new Map(d.people.contacts.map((c) => [c.id, c.name]));
-    const messages = contactIds.length ? await withTenant(req.locationId, async (client) => {
-      const { rows } = await client.query(
-        `SELECT message_id, contact_id, message_timestamp, message_body, message_direction, message_channel, is_call, sender_name, call_duration_seconds, subject
-           FROM messages
-          WHERE location_id = $1 AND contact_id = ANY($2) AND deleted_at IS NULL
-          ORDER BY message_timestamp DESC NULLS LAST LIMIT 80`,
-        [req.locationId, contactIds]
-      );
-      return rows;
-    }) : [];
-    const items = [
-      ...messages.map((m) => ({
-        id: `m:${m.message_id}`, when: m.message_timestamp, type: m.is_call ? 'Call' : channelName(m.message_channel),
-        who: m.message_direction === 'inbound' ? (nameOf.get(m.contact_id) || 'Client') : (m.sender_name || 'Team'),
-        what: m.is_call ? `${m.message_direction === 'inbound' ? 'Inbound' : 'Outbound'} call${m.call_duration_seconds ? ` · ${Math.round(m.call_duration_seconds / 60)} min` : ''}` : String(m.subject || m.message_body || '').slice(0, 300),
-        group: m.is_call ? 'calls' : 'client', contactId: m.contact_id
-      })),
-      ...d.notes.map((n) => ({ id: `n:${n.id}`, when: n.date || n.createdAt, type: 'Note', who: n.by || 'Team', what: n.title, group: 'team' })),
-      ...d.time.map((t) => ({ id: `t:${t.id}`, when: t.date || t.createdAt, type: 'Time', who: t.person || 'Team', what: `${t.activity || 'Time'} · ${Number(t.hours || 0).toFixed(1)} hrs`, group: 'team' }))
-    ].sort((a, b) => String(b.when || '').localeCompare(String(a.when || '')));
-    res.json({ items, contacts: d.people.contacts });
+    const contacts = d.people.contacts;
+    const rows = contacts.length ? await withTenant(req.locationId, async (client) =>
+      (await client.query(TIMELINE_MESSAGES_SQL, [req.locationId, contacts.map((c) => c.id)])).rows) : [];
+    const messages = [
+      ...rows.map((m) => messageTimelineRow(m, { locationId: req.locationId, contactId: contacts[0]?.id || null })),
+      ...d.notes.map(opsNoteRow),
+      ...d.time.map(opsTimeRow)
+    ]
+      .map((r) => ({ ...r, group: timelineGroup(r) }))
+      .sort((a, b) => String(b.ts || '').localeCompare(String(a.ts || '')));
+    res.json({ messages, contacts });
   } catch (err) { sendError(res, next, err, 'GET /api/ops/jobs/:id/activity', { locationId: req.locationId, id: req.params.id }); }
 });
 

@@ -79,11 +79,169 @@ function flattenMulti(value) {
   return s || null;
 }
 
-function accentFor(contactId) {
+export function accentFor(contactId) {
   if (!contactId) return 'gray';
   let h = 5381;
   for (let i = 0; i < contactId.length; i++) h = ((h << 5) + h + contactId.charCodeAt(i)) | 0;
   return ACCENTS[Math.abs(h) % ACCENTS.length];
+}
+
+
+/**
+ * One stored message as a timeline row — the shape Deal Hub's Timeline
+ * component draws. Shared by the deal timeline (below) and the Operations
+ * hub's job timeline, so a job shows a message exactly as a deal does.
+ *
+ *   m    a messages row joined as the deal timeline's query joins it
+ *        (contacts, conversation_providers, users, call_transcriptions);
+ *        mapping_status / mapped_by / ai_excluded may be absent.
+ *   ctx  { locationId, contactId (outbound fallback), ambiguous, dealId, dealTag }
+ */
+export function messageTimelineRow(m, { locationId, contactId = null, ambiguous = false, dealId = null, dealTag = null } = {}) {
+  // channelOfRow, not normaliseChannel(m.message_channel): the stored
+  // column is whatever the writer knew when the row landed, and a GHL
+  // internal comment landed as a raw or empty type — so it drew as a
+  // grey "Event" line. The payload's own type is consulted first.
+  const channel = channelOfRow(m);
+  const isCall = m.is_call || channel === 'CALL' || channel === 'VOICEMAIL';
+  const hasTranscript = m.transcript_status === 'ok' && !!m.transcript_text;
+
+  // Direction is stored as 'inbound' / 'outbound' by messageWriter and
+  // messageEnrichment. Compare against those exactly — an 'in' / 'out'
+  // test silently never matches, which nulls out senderId and toIds and
+  // breaks the people filter.
+  const isInbound = m.message_direction === 'inbound';
+  const isOutbound = m.message_direction === 'outbound';
+
+  // For inbound we resolve the sender via contacts. For outbound the
+  // stored sender_name (rep) is authoritative; fall back to something
+  // sensible if it's missing.
+  // Who sent it. A contact created from an inbound SMS has no name, and
+  // the literal string "Contact" told a rep nothing — every inbound row on
+  // the deal read identically. Fall back through the identifiers we hold.
+  const senderName = isInbound
+    ? (
+        [m.first_name, m.last_name].filter(Boolean).join(' ')
+        || m.company_name
+        || m.email
+        || m.phone
+        || 'Unknown contact'
+      )
+    // The stored name first (it is what the webhook resolved), then the
+    // live join, then the user's email. Below that there is no rep
+    // identity left to fall back to for a genuinely unattributed send —
+    // GHL's own webhook/API payload simply omits userId on some outbound
+    // events (confirmed: not a gap in our ingestion, nothing else in the
+    // payload can recover it, no backfill possible). "Us" was a
+    // dishonest generic label there. labelForSenderType distinguishes
+    // WHY there's no rep name — a workflow/campaign/bulk/AI send has no
+    // human sender at all; a connected integration (m.provider_name,
+    // via conversation_providers) at least names the tool; only a true
+    // 'unknown' falls to the generic "Team member".
+    : (
+        m.sender_name || m.sender_user_name || m.sender_user_email ||
+        labelForSenderType(m.sender_type, m.provider_name)
+      );
+  const senderId = isInbound ? m.msg_contact_id : null;
+
+  return {
+    id: m.id,                          // primary key — used for jump anchors
+    messageId: m.message_id,           // GHL id, for reference
+    // Whether a human put this message on this deal. Drives the pill's
+    // wording — an automatic link reads differently from one a manager
+    // chose, and conflating them hides that a decision was made.
+    mappingStatus: m.mapping_status || null,
+    mappedManually: m.mapping_status === 'manually_resolved',
+    // WHO filed it there. Selected in the query but never returned, so
+    // the UI could say a message was moved by hand but not by whom —
+    // which is the part a manager actually wants when a message looks
+    // wrongly filed. 'system' for the engine's own decisions.
+    mappedBy: m.mapped_by || null,
+    // Resolved where we hold the user; falls back to nothing rather than
+    // the raw id, which would read as noise on the row.
+    mappedByName: m.mapped_by_name || null,
+    subjectId: m.message_id,
+    subjectType: 'message',
+    channel,
+    channelAccent: CHANNEL_ACCENT[channel] || 'gray',
+    channelIcon: CHANNEL_ICON[channel] || 'chat',
+    direction: m.message_direction || null,
+    // ── Email-only fields ────────────────────────────────────────────
+    //
+    // An email is not a chat message and the timeline was rendering it as
+    // one: no subject, no addresses, and the full body inline — so a
+    // 400-word update swamped the surrounding SMS and call rows.
+    //
+    // subject has its own column and is reliable — messageWriter reads
+    // event.subject, and migration 031 added the column precisely for
+    // this. The timeline simply never SELECTed it, which is why emails
+    // showed a body and no subject line.
+    subject: m.subject || null,
+    threadId: m.thread_id || null,
+    // The ADDRESSES are best-effort, and deliberately so.
+    //
+    // `messages` has no from/to columns: migration 031 promoted
+    // thread_id, subject and reply_to_message_id off the email payload
+    // and pointedly did NOT promote addresses. So these are dug out of
+    // raw_message, where the field names are not something this codebase
+    // records anywhere — hence trying several shapes rather than
+    // asserting one. If GHL names them differently again, this yields
+    // null and the UI omits the From/To block entirely; it must never
+    // become a reason an email fails to render.
+    emailFrom: channel === 'EMAIL' ? emailAddr(m.raw_message, 'from') : null,
+    emailTo: channel === 'EMAIL' ? emailAddr(m.raw_message, 'to') : null,
+    senderId,
+    senderName,
+    senderAccent: senderId ? accentFor(senderId) : 'gray',
+    // Recipients: not modelled yet in messages, so we default to
+    // primary contact for outbound. Frontend uses this to render "to X"
+    // and the group-message note.
+    // Recipient of an outbound message. `messages` has no recipient
+    // column, so we attribute it to the message's own contact_id —
+    // truer than the deal's primary contact on a multi-contact deal,
+    // where a rep may have emailed the architect rather than the buyer.
+    toIds: isOutbound ? [m.msg_contact_id || contactId].filter(Boolean) : [],
+    toNames: [],                       // filled by DealHub from /deals/:id people
+    ts: m.message_timestamp,
+    body: isCall && !hasTranscript ? null : (m.message_body || m.transcript_text),
+    // Private GHL storage links are signed through our media proxy so
+    // an <img> can load them — see services/attachmentProxy.js.
+    attachments: proxyAttachments(locationId, extractAttachments(m.raw_message)),
+    readable: isCall ? hasTranscript : true,
+    // Whether the AI reads this message. Persisted in
+    // ai_exclusions (migrations 051, 057) — absence of a row means
+    // included, so a newly-synced message defaults in.
+    included: !m.ai_excluded,
+    imported: !!m.from_backfill,
+    manual: false,                     // TODO: distinguish add-a-source inserts
+    ambiguous: Boolean(ambiguous),
+    excludedBy: null,
+    // Which deal this message is filed under. The timeline is scoped to
+    // one opportunity via message_opportunity_map, so every row belongs
+    // to the deal being viewed — but the row still shows it, because the
+    // pill doubles as the reassignment control ("move this message to
+    // another deal") and needs to state the current assignment.
+    dealId: dealId || null,
+    dealTag: dealTag || null,
+    callDurationMin: isCall && m.call_duration_seconds
+      ? Math.round(m.call_duration_seconds / 60) : null,
+    // Event rows render compact — no full card, just a thin line with
+    // the icon + label. Activity events (opp created, task completed,
+    // invoice paid, appointment booked, etc) get this treatment.
+    event: channel === 'TASK' || channel === 'SYSTEM' || channel === 'ACTIVITY',
+    // Human label derived from the raw GHL messageType. The normalised
+    // channel (ACTIVITY) drops the specificity — this preserves it so
+    // the UI can render "Opportunity · created" instead of "ACTIVITY".
+    eventLabel: (channel === 'TASK' || channel === 'SYSTEM' || channel === 'ACTIVITY')
+      ? eventLabelFromRaw(m.raw_message?.messageType || m.message_channel)
+      : null,
+    // Provider resolution — Twilio / Mailgun / WhatsApp / etc.
+    providerId: m.conversation_provider_id,
+    providerName: m.provider_name,
+    providerType: m.provider_type,
+    providerIsNative: m.provider_is_native,
+    providerIcon: m.provider_icon || null
+  };
 }
 
 // ── GET /api/deals ───────────────────────────────────────────────────
@@ -1700,152 +1858,13 @@ dealsRouter.get('/:id/timeline', async (req, res, next) => {
 
     if (!result) return res.status(404).json({ error: 'Deal not found' });
 
-    const rows = result.messages.map((m) => {
-      // channelOfRow, not normaliseChannel(m.message_channel): the stored
-      // column is whatever the writer knew when the row landed, and a GHL
-      // internal comment landed as a raw or empty type — so it drew as a
-      // grey "Event" line. The payload's own type is consulted first.
-      const channel = channelOfRow(m);
-      const isCall = m.is_call || channel === 'CALL' || channel === 'VOICEMAIL';
-      const hasTranscript = m.transcript_status === 'ok' && !!m.transcript_text;
-
-      // Direction is stored as 'inbound' / 'outbound' by messageWriter and
-      // messageEnrichment. Compare against those exactly — an 'in' / 'out'
-      // test silently never matches, which nulls out senderId and toIds and
-      // breaks the people filter.
-      const isInbound = m.message_direction === 'inbound';
-      const isOutbound = m.message_direction === 'outbound';
-
-      // For inbound we resolve the sender via contacts. For outbound the
-      // stored sender_name (rep) is authoritative; fall back to something
-      // sensible if it's missing.
-      // Who sent it. A contact created from an inbound SMS has no name, and
-      // the literal string "Contact" told a rep nothing — every inbound row on
-      // the deal read identically. Fall back through the identifiers we hold.
-      const senderName = isInbound
-        ? (
-            [m.first_name, m.last_name].filter(Boolean).join(' ')
-            || m.company_name
-            || m.email
-            || m.phone
-            || 'Unknown contact'
-          )
-        // The stored name first (it is what the webhook resolved), then the
-        // live join, then the user's email. Below that there is no rep
-        // identity left to fall back to for a genuinely unattributed send —
-        // GHL's own webhook/API payload simply omits userId on some outbound
-        // events (confirmed: not a gap in our ingestion, nothing else in the
-        // payload can recover it, no backfill possible). "Us" was a
-        // dishonest generic label there. labelForSenderType distinguishes
-        // WHY there's no rep name — a workflow/campaign/bulk/AI send has no
-        // human sender at all; a connected integration (m.provider_name,
-        // via conversation_providers) at least names the tool; only a true
-        // 'unknown' falls to the generic "Team member".
-        : (
-            m.sender_name || m.sender_user_name || m.sender_user_email ||
-            labelForSenderType(m.sender_type, m.provider_name)
-          );
-      const senderId = isInbound ? m.msg_contact_id : null;
-
-      return {
-        id: m.id,                          // primary key — used for jump anchors
-        messageId: m.message_id,           // GHL id, for reference
-        // Whether a human put this message on this deal. Drives the pill's
-        // wording — an automatic link reads differently from one a manager
-        // chose, and conflating them hides that a decision was made.
-        mappingStatus: m.mapping_status || null,
-        mappedManually: m.mapping_status === 'manually_resolved',
-        // WHO filed it there. Selected in the query but never returned, so
-        // the UI could say a message was moved by hand but not by whom —
-        // which is the part a manager actually wants when a message looks
-        // wrongly filed. 'system' for the engine's own decisions.
-        mappedBy: m.mapped_by || null,
-        // Resolved where we hold the user; falls back to nothing rather than
-        // the raw id, which would read as noise on the row.
-        mappedByName: m.mapped_by_name || null,
-        subjectId: m.message_id,
-        subjectType: 'message',
-        channel,
-        channelAccent: CHANNEL_ACCENT[channel] || 'gray',
-        channelIcon: CHANNEL_ICON[channel] || 'chat',
-        direction: m.message_direction || null,
-        // ── Email-only fields ────────────────────────────────────────────
-        //
-        // An email is not a chat message and the timeline was rendering it as
-        // one: no subject, no addresses, and the full body inline — so a
-        // 400-word update swamped the surrounding SMS and call rows.
-        //
-        // subject has its own column and is reliable — messageWriter reads
-        // event.subject, and migration 031 added the column precisely for
-        // this. The timeline simply never SELECTed it, which is why emails
-        // showed a body and no subject line.
-        subject: m.subject || null,
-        threadId: m.thread_id || null,
-        // The ADDRESSES are best-effort, and deliberately so.
-        //
-        // `messages` has no from/to columns: migration 031 promoted
-        // thread_id, subject and reply_to_message_id off the email payload
-        // and pointedly did NOT promote addresses. So these are dug out of
-        // raw_message, where the field names are not something this codebase
-        // records anywhere — hence trying several shapes rather than
-        // asserting one. If GHL names them differently again, this yields
-        // null and the UI omits the From/To block entirely; it must never
-        // become a reason an email fails to render.
-        emailFrom: channel === 'EMAIL' ? emailAddr(m.raw_message, 'from') : null,
-        emailTo: channel === 'EMAIL' ? emailAddr(m.raw_message, 'to') : null,
-        senderId,
-        senderName,
-        senderAccent: senderId ? accentFor(senderId) : 'gray',
-        // Recipients: not modelled yet in messages, so we default to
-        // primary contact for outbound. Frontend uses this to render "to X"
-        // and the group-message note.
-        // Recipient of an outbound message. `messages` has no recipient
-        // column, so we attribute it to the message's own contact_id —
-        // truer than the deal's primary contact on a multi-contact deal,
-        // where a rep may have emailed the architect rather than the buyer.
-        toIds: isOutbound ? [m.msg_contact_id || result.contactId].filter(Boolean) : [],
-        toNames: [],                       // filled by DealHub from /deals/:id people
-        ts: m.message_timestamp,
-        body: isCall && !hasTranscript ? null : (m.message_body || m.transcript_text),
-        // Private GHL storage links are signed through our media proxy so
-        // an <img> can load them — see services/attachmentProxy.js.
-        attachments: proxyAttachments(locationId, extractAttachments(m.raw_message)),
-        readable: isCall ? hasTranscript : true,
-        // Whether the AI reads this message. Persisted in
-        // ai_exclusions (migrations 051, 057) — absence of a row means
-        // included, so a newly-synced message defaults in.
-        included: !m.ai_excluded,
-        imported: !!m.from_backfill,
-        manual: false,                     // TODO: distinguish add-a-source inserts
-        ambiguous: result.contactHasMultipleOpps,
-        excludedBy: null,
-        // Which deal this message is filed under. The timeline is scoped to
-        // one opportunity via message_opportunity_map, so every row belongs
-        // to the deal being viewed — but the row still shows it, because the
-        // pill doubles as the reassignment control ("move this message to
-        // another deal") and needs to state the current assignment.
-        dealId: opportunityId,
-        dealTag: result.opportunityName,
-        callDurationMin: isCall && m.call_duration_seconds
-          ? Math.round(m.call_duration_seconds / 60) : null,
-        // Event rows render compact — no full card, just a thin line with
-        // the icon + label. Activity events (opp created, task completed,
-        // invoice paid, appointment booked, etc) get this treatment.
-        event: channel === 'TASK' || channel === 'SYSTEM' || channel === 'ACTIVITY',
-        // Human label derived from the raw GHL messageType. The normalised
-        // channel (ACTIVITY) drops the specificity — this preserves it so
-        // the UI can render "Opportunity · created" instead of "ACTIVITY".
-        eventLabel: (channel === 'TASK' || channel === 'SYSTEM' || channel === 'ACTIVITY')
-          ? eventLabelFromRaw(m.raw_message?.messageType || m.message_channel)
-          : null,
-        // Provider resolution — Twilio / Mailgun / WhatsApp / etc.
-        providerId: m.conversation_provider_id,
-        providerName: m.provider_name,
-        providerType: m.provider_type,
-        providerIsNative: m.provider_is_native,
-        providerIcon: m.provider_icon || null
-      };
-    });
+    const rows = result.messages.map((m) => messageTimelineRow(m, {
+      locationId,
+      contactId: result.contactId,
+      ambiguous: result.contactHasMultipleOpps,
+      dealId: opportunityId,
+      dealTag: result.opportunityName
+    }));
 
     // Tasks and notes as timeline rows.
     //

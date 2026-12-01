@@ -8,6 +8,7 @@ import {
 } from './opsKit'
 import { NewTaskDialog } from './TasksPage'
 import ContactPicker from '../shared/ContactPicker'
+import Timeline from '../dealhub/Timeline'
 import { dueGroup, dueLabel } from './opsDue'
 
 // The tabs of a project / remedial page (prototype s6–s13, s15–s22).
@@ -406,26 +407,49 @@ export function ActivityTab({ d, onOpenContact }) {
     opsAPI.activity(d.job.id).then((r) => { if (live) setData(r) }).catch((e) => { if (live) setError(errText(e)) })
     return () => { live = false }
   }, [d.job.id])
-  const items = (data?.items || []).filter((i) => filter === 'all' || i.group === filter)
+  // Deal Hub's own Timeline: the same rows (the server shapes them with the
+  // deal timeline's own function), the same email threads, attachments,
+  // call transcripts and full-screen view. Two things are off here because
+  // a job is not a deal: there is no deal pill to move a message with, and
+  // no "Co-Pilot reads this" ticks. `toNames` is filled from the job's
+  // people, as Deal Hub fills it from the deal's.
+  const all = useMemo(() => {
+    const nameById = Object.fromEntries((data?.contacts || []).map((c) => [c.id, c.name]))
+    return (data?.messages || []).map((m) => ({ ...m, toNames: (m.toIds || []).map((id) => nameById[id]).filter(Boolean) }))
+  }, [data])
+  const shown = all.filter((m) => filter === 'all' || m.group === filter)
   const client = d.people.contacts[0]
   return (
-    <Card title="Timeline" actions={client && <button className="ib" onClick={() => onOpenContact?.(client.id)}>Draft client update</button>}>
-      <p className="sub">Client emails, WhatsApp, calls and everything the team has done on this {d.job.kind}, newest first.</p>
-      <Chips value={filter} onChange={setFilter} options={[{ value: 'all', label: 'Everything' }, { value: 'client', label: 'Client messages' }, { value: 'calls', label: 'Calls' }, { value: 'team', label: 'Team activity' }]} />
+    <div style={{ display: 'grid', gap: 12, minWidth: 0 }}>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <Chips value={filter} onChange={setFilter} options={[
+          { value: 'all', label: 'Everything', n: all.length },
+          { value: 'client', label: 'Client messages', n: all.filter((m) => m.group === 'client').length },
+          { value: 'calls', label: 'Calls', n: all.filter((m) => m.group === 'calls').length },
+          { value: 'team', label: 'Team activity', n: all.filter((m) => m.group === 'team').length }
+        ]} />
+        <span style={{ flex: 1 }} />
+        {client && <button className="btn" onClick={() => onOpenContact?.(client.id)}>Draft client update</button>}
+      </div>
       {error && <div className="err">{error}</div>}
-      <div className="row rh" style={{ gridTemplateColumns: '110px 90px 140px 1fr' }}><span>When</span><span>Type</span><span>Who</span><span>What</span></div>
-      {!data ? <Empty>Loading…</Empty> : items.length === 0 ? <Empty>{d.people.contacts.length ? 'Nothing yet.' : 'No contact is linked, so there are no conversations to show.'}</Empty> : items.map((i) => (
-        <div key={i.id} className="row" style={{ gridTemplateColumns: '110px 90px 140px 1fr' }}>
-          <span>{fmtDay(i.when)}</span><Tone tone="gr">{i.type}</Tone><span>{i.who}</span><span style={{ overflowWrap: 'anywhere' }}>{i.what}</span>
-        </div>
-      ))}
-      {client && (
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', borderTop: '1px solid #ECEEF2', paddingTop: 12 }}>
-          <span className="muted" style={{ flex: 1 }}>Reply by email, WhatsApp or SMS from {client.name}'s conversation.</span>
-          <button className="btn p" onClick={() => onOpenContact?.(client.id)}>Open conversation</button>
-        </div>
-      )}
-    </Card>
+      {!data ? <Card><Empty>Loading…</Empty></Card>
+        : !d.people.contacts.length && all.length === 0
+          ? <Card><Empty>No contact is linked, so there are no conversations to show. Add the client under People on the Overview.</Empty></Card>
+          : (
+            <Timeline
+              messages={shown}
+              totalCount={all.length}
+              filtersActive={filter !== 'all'}
+              onClearFilters={() => setFilter('all')}
+              footer={client && (
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', borderTop: '1px solid var(--border-default)', padding: '12px 16px' }}>
+                  <span className="muted" style={{ flex: 1 }}>Reply by email, WhatsApp or SMS from {client.name}'s conversation.</span>
+                  <button className="btn p" onClick={() => onOpenContact?.(client.id)}>Open conversation</button>
+                </div>
+              )}
+            />
+          )}
+    </div>
   )
 }
 

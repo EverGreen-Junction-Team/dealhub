@@ -424,3 +424,31 @@ test('audit: the hub names its records apart from GHL tasks and notes, and recor
   assert.deepEqual(ops.changeSet({ postcode: 'W8', workshop: 'w1' }, { postcode: 'W8', workshop: 'w2', job_value: 100 }),
     { workshop: { from: 'w1', to: 'w2' }, job_value: { from: null, to: 100 } });
 });
+
+test('ops AI: offers only the tools it is handed, runs them, and answers', async () => {
+  process.env.ANTHROPIC_API_KEY ||= 'test';
+  const { askOps, jobNumbersIn, OPS_SYSTEM } = await import('../ai/opsAsk.js');
+  const seen = [];
+  const replies = [
+    { content: [{ type: 'tool_use', id: 't1', name: 'list_jobs', input: { kind: 'project' } }], usage: {} },
+    { content: [{ type: 'text', text: 'Two projects are live: **J000002** and J000003. R-J000002-01 is open.' }], stop_reason: 'end_turn', usage: {} }
+  ];
+  const client = { messages: { create: async (req) => { seen.push(req); return replies.shift() } } };
+  const ran = [];
+  const tools = [{ name: 'list_jobs', description: 'd', inputSchema: { type: 'object', properties: {} }, run: async (i) => { ran.push(i); return { count: 2 } } }];
+  const r = await askOps({ question: 'What is live?', history: [{ role: 'assistant', text: 'orphan' }, { role: 'user', text: 'hi' }, { role: 'assistant', text: 'hello' }], tools, today: '2026-12-01', client });
+  assert.deepEqual(seen[0].tools.map((t) => t.name), ['list_jobs']);
+  assert.equal(seen[0].messages[0].role, 'user', 'a thread never starts with the assistant');
+  assert.match(seen[0].system[0].text, /Operations hub only/);
+  assert.match(OPS_SYSTEM, /cannot change anything/);
+  assert.deepEqual(ran, [{ kind: 'project' }]);
+  const result = seen[1].messages.find((m) => Array.isArray(m.content) && m.content[0]?.type === 'tool_result');
+  assert.equal(JSON.parse(result.content[0].content).count, 2);
+  assert.match(r.answer, /J000002/);
+  assert.deepEqual(jobNumbersIn(r.answer), ['J000002', 'J000003', 'R-J000002-01']);
+});
+
+test('ops AI: a job as the AI reads it leaves out what is empty', () => {
+  const j = ops.aiJob({ number: 'J1', kind: 'project', stage: { label: 'Installation' }, attention: [{ problem: 'Client update due', deadline: '29 Nov' }], payments: [{ name: 'Dep', label: 'Paid', amount: 100 }], pm: null, visits: { firstFix: '2026-12-01' } });
+  assert.deepEqual(j, { number: 'J1', kind: 'project', stage: 'Installation', attention: ['Client update due · 29 Nov'], payments: ['Dep: Paid (100)'], firstFix: '2026-12-01' });
+});

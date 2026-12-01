@@ -15,6 +15,8 @@ export const opsAPI = {
   job: (id) => apiClient.get(`/api/ops/jobs/${enc(id)}`),
   activity: (id) => apiClient.get(`/api/ops/jobs/${enc(id)}/activity`),
   refreshJob: (id) => apiClient.post(`/api/ops/jobs/${enc(id)}/refresh`, {}),
+  // The hub's own AI: reads the hub's data only, changes nothing.
+  ask: (question, history = []) => apiClient.post('/api/ops/ask', { question, history }, { timeout: 120000 }),
 
   updateJob: (id, props) => apiClient.patch(`/api/ops/jobs/${enc(id)}`, { props }),
   moveStage: (id, stage) => apiClient.put(`/api/ops/jobs/${enc(id)}/stage`, { stage }),

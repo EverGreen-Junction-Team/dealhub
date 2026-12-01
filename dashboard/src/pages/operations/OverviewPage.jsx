@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { opsAPI } from '../../api/operations'
+import MarkdownAnswer from '../dealhub/MarkdownAnswer'
 import { Card, Chips, Empty, Tone, fmtDay, fmtDM, fmtLong, fmtMoney, greeting, firstName, datesIn, loggedText, errText } from './opsKit'
 
 // s2 · Operations overview — this week across every job.
@@ -8,7 +9,6 @@ export default function OverviewPage({ meName, onOpenJob, onNavigate, onBook }) 
   const [mine, setMine] = useState(false)
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
-  const [question, setQuestion] = useState('')
 
   useEffect(() => {
     let live = true
@@ -122,15 +122,8 @@ export default function OverviewPage({ meName, onOpenJob, onNavigate, onBook }) 
             ))}
         </Card>
 
-        <Card title="Ask about any job" style={{ gridColumn: '1 / -1' }}>
-          <form style={{ display: 'flex', gap: 8 }} onSubmit={(e) => {
-            e.preventDefault()
-            try { if (question.trim()) sessionStorage.setItem('pp.copilotDraft', question.trim()) } catch { /* private mode */ }
-            onNavigate('copilot')
-          }}>
-            <input className="inp" style={{ flex: 1 }} placeholder="e.g. Which projects have deliveries not confirmed this week?" value={question} onChange={(e) => setQuestion(e.target.value)} />
-            <button className="btn p" type="submit">Ask</button>
-          </form>
+        <Card title="Ask about any job" sub="Answers from the Operations hub's own data — projects, remedials, tasks, orders, time and bookings. It reads; it never changes anything." style={{ gridColumn: '1 / -1' }}>
+          <AskOps onOpenJob={onOpenJob} />
         </Card>
       </div>
     </>
@@ -144,5 +137,53 @@ function Kpi({ label, n, sub, onClick }) {
       <p className="kn">{n ?? '–'}</p>
       <p className="ks">{sub}</p>
     </button>
+  )
+}
+
+// The hub's own assistant (POST /api/ops/ask). A short thread: each answer
+// can be followed up, and the jobs it names open from chips under it.
+function AskOps({ onOpenJob }) {
+  const [question, setQuestion] = useState('')
+  const [thread, setThread] = useState([])
+  const [busy, setBusy] = useState(false)
+  const ask = async (e) => {
+    e.preventDefault()
+    const q = question.trim()
+    if (!q || busy) return
+    const history = thread.flatMap((t) => [{ role: 'user', text: t.q }, ...(t.a ? [{ role: 'assistant', text: t.a }] : [])])
+    setThread((t) => [...t, { q, a: null, jobs: [], error: null }])
+    setQuestion('')
+    setBusy(true)
+    try {
+      const r = await opsAPI.ask(q, history)
+      setThread((t) => t.map((x, i) => (i === t.length - 1 ? { ...x, a: r.answer, jobs: r.jobs || [] } : x)))
+    } catch (err) {
+      setThread((t) => t.map((x, i) => (i === t.length - 1 ? { ...x, error: errText(err) } : x)))
+    } finally { setBusy(false) }
+  }
+  return (
+    <div style={{ display: 'grid', gap: 12 }}>
+      {thread.map((t, i) => (
+        <div key={i} style={{ display: 'grid', gap: 6 }}>
+          <div style={{ justifySelf: 'end', maxWidth: '80%', background: '#24543F', color: '#fff', borderRadius: '12px 12px 2px 12px', padding: '8px 12px', fontSize: 14 }}>{t.q}</div>
+          <div style={{ background: '#F7F8FA', border: '1px solid #E3E5EA', borderRadius: '12px 12px 12px 2px', padding: '10px 14px', fontSize: 14, minWidth: 0 }}>
+            {t.error ? <span style={{ color: '#8C1D13' }}>{t.error}</span>
+              : t.a == null ? <span className="muted">Looking through the Operations hub…</span>
+              : <MarkdownAnswer text={t.a} />}
+            {t.jobs?.length > 0 && (
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+                {t.jobs.map((j) => <button key={j.id} className="ib" onClick={() => onOpenJob({ id: j.id, kind: j.kind })}>Open {j.number}</button>)}
+              </div>
+            )}
+          </div>
+        </div>
+      ))}
+      <form style={{ display: 'flex', gap: 8 }} onSubmit={ask}>
+        <input className="inp" style={{ flex: 1 }} placeholder={thread.length ? 'Ask a follow-up…' : 'e.g. Which projects have deliveries not confirmed this week?'}
+          value={question} onChange={(e) => setQuestion(e.target.value)} disabled={busy} aria-label="Ask about any job" />
+        <button className="btn p" type="submit" disabled={busy || !question.trim()}>{busy ? 'Asking…' : 'Ask'}</button>
+        {thread.length > 0 && !busy && <button className="btn" type="button" onClick={() => setThread([])}>Clear</button>}
+      </form>
+    </div>
   )
 }

@@ -17,6 +17,8 @@ import { logger } from '../utils/logger.js';
 import { hasFeature } from '../services/locationFeatures.js';
 import { messageTimelineRow } from './deals.js';
 import { auditTrail, noteAudit, describeAudit } from '../services/auditLog.js';
+import { askOps, jobNumbersIn } from '../services/ai/opsAsk.js';
+import { isConfigured as aiConfigured } from '../services/ai/claudeClient.js';
 
 // The audit log's names for the hub's records. Ops tasks and notes are not
 // GHL's own tasks and notes, so they are named apart from them.
@@ -1162,6 +1164,206 @@ operationsRouter.delete('/children/:childId', async (req, res, next) => {
     }
     res.json({ ok: true, advanced });
   } catch (err) { sendError(res, next, err, 'DELETE /api/ops/children/:childId', { locationId: req.locationId, id: req.params.childId }); }
+});
+
+// ── Ask (the hub's own AI) ───────────────────────────────────────────
+//
+// POST /api/ops/ask { question, history? } → { answer, jobs }
+//
+// The Operations hub's AI (services/ai/opsAsk.js) gets ONLY the read-only
+// tools below. Each reads Deal Hub's database — the hub's copy of the six
+// custom objects, bookings, and a job's own client messages — and none
+// calls GHL or can change anything. Deal tools are not in its catalogue at
+// all, so it cannot reach them however it is asked.
+
+const drop = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null && v !== '' && !(Array.isArray(v) && !v.length)));
+
+/** A job as the AI reads it: the facts a person would ask about. Pure. */
+export function aiJob(j) {
+  return drop({
+    number: j.number, kind: j.kind, name: j.kind === 'remedial' ? j.name : undefined,
+    address: j.address, postcode: j.postcode, stage: j.stage?.label, closed: j.closed || undefined,
+    client: j.client?.name, pm: j.pm, leadDesigner: j.leadDesigner, workshop: j.workshop, installTeam: j.installTeam,
+    projectType: j.projectType, value: j.jobValue, signOffTarget: j.signOffTarget,
+    status: j.status, attention: (j.attention || []).map((a) => [a.problem, a.deadline].filter(Boolean).join(' · ')),
+    payments: (j.payments || []).map((p) => `${p.name}: ${p.label || 'Not raised'}${p.amount != null ? ` (${p.amount})` : ''}`),
+    deliveries: j.deliveries, openTasks: j.openTasks, overdueTasks: j.overdueTasks, nextClientUpdateDue: j.nextUpdateDue,
+    firstFix: j.visits?.firstFix, nextVisit: j.visits?.next?.startsAt,
+    reason: j.reason, assignedTo: j.assignedTo, fitter: j.fitter, reportedDate: j.reportedDate, daysOpen: j.daysOpen,
+    costBorneBy: j.costBorneBy, materialsDue: j.materialsDue
+  });
+}
+
+export function opsAiTools(locationId, userId) {
+  let ctxP = null;
+  const ctx = () => (ctxP ||= loadCtx(locationId, { userId }));
+  const everyJob = async () => {
+    const c = await ctx();
+    const jobs = [...jobsOf(c, 'project'), ...jobsOf(c, 'remedial')].map(c.shape);
+    const visits = visitsFor(jobs, await appointmentsForNumbers(locationId, jobs.map((j) => j.number)));
+    for (const j of jobs) j.visits = visits[j.id] || { next: null, firstFix: null };
+    return { c, jobs };
+  };
+  const findJob = async (number) => {
+    const { c, jobs } = await everyJob();
+    const j = jobs.find((x) => String(x.number || '').toLowerCase() === String(number || '').trim().toLowerCase());
+    if (!j) throw new Error(`No project or remedial numbered ${number}`);
+    return { c, j, jobs };
+  };
+  const has = (v, q) => String(v || '').toLowerCase().includes(String(q || '').toLowerCase());
+  const jobOfChild = (c, jobs, row) => jobs.find((j) => String(j.number || '').toLowerCase() === String(row.parent_number || '').toLowerCase()
+    && (!row.parent_kind || row.parent_kind === j.kind)) || null;
+
+  return [
+    {
+      name: 'list_jobs',
+      description: 'Projects and/or remedials with their stage, client, team, status and what needs attention. Filter by kind, stage, a search over number/address/postcode/client/issue, or a person (PM, designer, fitter, install team, assigned to).',
+      inputSchema: { type: 'object', properties: {
+        kind: { type: 'string', enum: ['project', 'remedial', 'all'] },
+        stage: { type: 'string', description: 'Stage name, or part of it' },
+        search: { type: 'string' },
+        person: { type: 'string', description: 'Anyone named on the job' },
+        needs_attention: { type: 'boolean' },
+        include_closed: { type: 'boolean' }
+      } },
+      run: async (i) => {
+        const { jobs } = await everyJob();
+        const list = jobs.filter((j) => (!i.kind || i.kind === 'all' || j.kind === i.kind)
+          && (i.include_closed || !j.closed)
+          && (!i.stage || has(j.stage?.label, i.stage))
+          && (!i.search || [j.number, j.address, j.postcode, j.client?.name, j.name].some((v) => has(v, i.search)))
+          && (!i.person || [j.pm, j.leadDesigner, j.installTeam, j.fitter, j.assignedTo, j.workshop].some((v) => has(v, i.person)))
+          && (!i.needs_attention || (j.attention || []).length));
+        return { count: list.length, jobs: list.slice(0, 80).map(aiJob), more: Math.max(0, list.length - 80) };
+      }
+    },
+    {
+      name: 'get_job',
+      description: 'Everything on one project or remedial: facts, stages, steps, tasks, order lines, notes, time logged, payments, bookings, people and linked remedials or project.',
+      inputSchema: { type: 'object', properties: { number: { type: 'string', description: 'J000123 or R-J000123-01' } }, required: ['number'] },
+      run: async (i) => {
+        const { j } = await findJob(i.number);
+        const d = await jobDetail(locationId, userId, j.id);
+        return drop({
+          job: aiJob(j),
+          stages: d.stages.map((s) => `${s.label}${s.state === 'current' ? ' (current)' : s.state === 'done' ? ' ✓' : ''}`),
+          steps: d.steps?.map((t) => drop({ title: t.title, done: t.done, due: t.due, who: t.assignee })),
+          tasks: d.tasks.map((t) => drop({ title: t.title, done: t.done, due: t.due, who: t.assignee, stage: t.stageLabel, step: t.step || undefined })),
+          orders: d.orders?.map((o) => drop({ item: o.item, supplier: o.supplier, status: o.status, neededBy: o.facts?.needed_by_date, deliverTo: o.deliverTo, po: o.facts?.po_number, confirmation: o.facts?.confirmation_ref })),
+          notes: d.notes.map((n) => drop({ title: n.title, type: n.type, by: n.by, date: n.date, text: String(n.facts?.note_body || '').slice(0, 600) })),
+          time: d.time.map((t) => drop({ date: t.date, person: t.person, activity: t.activity, hours: t.hours, about: t.facts?.entry_description })),
+          bookings: d.appointments?.map((v) => drop({ title: v.title, startsAt: v.startsAt, endsAt: v.endsAt, who: v.who, status: v.status })),
+          people: d.people?.contacts?.map((c) => c.name),
+          remedials: d.remedials?.map((r) => `${r.number} · ${r.name || ''} · ${r.stage?.label || ''}`),
+          project: d.project?.number
+        });
+      }
+    },
+    {
+      name: 'list_tasks',
+      description: 'Ops tasks across every job (stage steps and plain tasks). Filter by status, person, job number or stage.',
+      inputSchema: { type: 'object', properties: {
+        status: { type: 'string', enum: ['open', 'overdue', 'done', 'all'] },
+        person: { type: 'string' }, job: { type: 'string', description: 'Job number' }, stage: { type: 'string' }
+      } },
+      run: async (i) => {
+        const { c, jobs } = await everyJob();
+        const status = i.status || 'open';
+        const list = c.rows.filter((r) => r.kind === 'task').map((t) => ({ t: shapeChild(c, t), job: jobOfChild(c, jobs, t) }))
+          .filter(({ t, job }) => (!job || !job.closed || status === 'done' || status === 'all')
+            && (status === 'all' || (status === 'done' ? t.done : !t.done))
+            && (status !== 'overdue' || (t.due && t.due < c.today))
+            && (!i.person || has(t.assignee, i.person))
+            && (!i.job || String(job?.number || '').toLowerCase() === String(i.job).toLowerCase())
+            && (!i.stage || has(t.stageLabel || job?.stage?.label, i.stage)));
+        return { count: list.length, tasks: list.slice(0, 120).map(({ t, job }) => drop({ title: t.title, job: job?.number, done: t.done, due: t.due, who: t.assignee, stage: t.stageLabel, step: t.step || undefined })) };
+      }
+    },
+    {
+      name: 'list_order_lines',
+      description: 'Order lines and deliveries across live jobs: what is still to order, waiting on a supplier, confirmed, delivered or still to book, and when each is needed.',
+      inputSchema: { type: 'object', properties: {
+        state: { type: 'string', enum: ['to_order', 'waiting', 'confirmed', 'delivered', 'to_book', 'client_supply', 'any'] },
+        needed_within_days: { type: 'integer' }, job: { type: 'string' }, supplier: { type: 'string' }
+      } },
+      run: async (i) => {
+        const { c, jobs } = await everyJob();
+        const until = i.needed_within_days != null ? isoDay(Date.now() + i.needed_within_days * 864e5) : null;
+        const list = c.rows.filter((r) => r.kind === 'order').map((o) => ({ o, s: shapeChild(c, o), job: jobOfChild(c, jobs, o) }))
+          .filter(({ s, job, o }) => job && !job.closed
+            && (!i.state || i.state === 'any' || s.state === i.state)
+            && (!until || (o.props?.needed_by_date && fromGhl({ dataType: 'DATE' }, o.props.needed_by_date) <= until))
+            && (!i.job || String(job.number).toLowerCase() === String(i.job).toLowerCase())
+            && (!i.supplier || has(s.supplier, i.supplier)));
+        return { count: list.length, orders: list.slice(0, 120).map(({ s, job, o }) => drop({ job: job.number, item: s.item, supplier: s.supplier, status: s.status, state: s.state, neededBy: fromGhl({ dataType: 'DATE' }, o.props?.needed_by_date), deliverTo: s.deliverTo })) };
+      }
+    },
+    {
+      name: 'list_bookings',
+      description: 'Install-schedule bookings that carry a job number (1st fix, 2nd fix, survey, delivery, remedial visits…) between two dates, with whether the job is ready.',
+      inputSchema: { type: 'object', properties: { from: { type: 'string', description: 'YYYY-MM-DD, default today' }, to: { type: 'string', description: 'YYYY-MM-DD, default 14 days on' } } },
+      run: async (i) => {
+        const { jobs } = await everyJob();
+        const from = /^\d{4}-\d{2}-\d{2}$/.test(i.from || '') ? i.from : isoDay(Date.now());
+        const to = /^\d{4}-\d{2}-\d{2}$/.test(i.to || '') ? i.to : isoDay(Date.now() + 14 * 864e5);
+        const rows = await withTenant(locationId, async (client) => (await client.query(
+          `SELECT title, starts_at, ends_at, assigned_user_name FROM appointments
+            WHERE location_id = $1 AND deleted_at IS NULL AND starts_at >= $2::date AND starts_at < $3::date + interval '1 day'
+              AND coalesce(appointment_status, '') NOT IN ('cancelled', 'invalid')
+            ORDER BY starts_at LIMIT 300`, [locationId, from, to])).rows);
+        const byNumber = new Map(jobs.filter((j) => j.number).map((j) => [j.number, j]));
+        const list = rows.map((a) => ({ a, job: jobForTitle(a.title, byNumber) })).filter((x) => x.job);
+        return { from, to, count: list.length, bookings: list.map(({ a, job }) => drop({ job: job.number, title: a.title, startsAt: a.starts_at, endsAt: a.ends_at, who: a.assigned_user_name, ready: !(job.attention || []).length, notReadyBecause: job.attention?.[0]?.problem })) };
+      }
+    },
+    {
+      name: 'time_logged',
+      description: 'Hours logged on jobs, totalled by person and by activity, for a job, a person and/or a date range.',
+      inputSchema: { type: 'object', properties: { job: { type: 'string' }, person: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' } } },
+      run: async (i) => {
+        const { c, jobs } = await everyJob();
+        const list = c.rows.filter((r) => r.kind === 'time').map((t) => ({ s: shapeChild(c, t), job: jobOfChild(c, jobs, t) }))
+          .filter(({ s, job }) => (!i.job || String(job?.number || '').toLowerCase() === String(i.job).toLowerCase())
+            && (!i.person || has(s.person, i.person)) && (!i.from || (s.date || '') >= i.from) && (!i.to || (s.date || '') <= i.to));
+        const sum = (key) => Object.entries(list.reduce((m, { s }) => { const k = s[key] || 'Not set'; m[k] = (m[k] || 0) + (Number(s.hours) || 0); return m; }, {})).map(([k, h]) => ({ [key]: k, hours: Math.round(h * 100) / 100 }));
+        return { entries: list.length, totalHours: Math.round(list.reduce((n, { s }) => n + (Number(s.hours) || 0), 0) * 100) / 100, byPerson: sum('person'), byActivity: sum('activity'),
+          latest: list.sort((a, b) => String(b.s.date || '').localeCompare(String(a.s.date || ''))).slice(0, 40).map(({ s, job }) => drop({ job: job?.number, date: s.date, person: s.person, activity: s.activity, hours: s.hours, about: s.facts?.entry_description })) };
+      }
+    },
+    {
+      name: 'get_job_messages',
+      description: "A job's client messages (email, SMS, WhatsApp, calls) with the contacts linked to that job, newest first — what the job's Activity tab shows.",
+      inputSchema: { type: 'object', properties: { number: { type: 'string' }, limit: { type: 'integer' } }, required: ['number'] },
+      run: async (i) => {
+        const { j } = await findJob(i.number);
+        const d = await jobDetail(locationId, userId, j.id);
+        const contacts = d.people.contacts;
+        if (!contacts.length) return { messages: [], note: 'No contact is linked to this job.' };
+        const rows = await withTenant(locationId, async (client) => (await client.query(TIMELINE_MESSAGES_SQL, [locationId, contacts.map((x) => x.id)])).rows);
+        return { messages: rows.slice(0, Math.min(Number(i.limit) || 25, 60)).map((m) => drop({
+          at: m.message_timestamp, direction: m.message_direction, channel: m.message_channel, from: m.message_direction === 'inbound' ? [m.first_name, m.last_name].filter(Boolean).join(' ') : (m.sender_name || m.sender_user_name),
+          subject: m.subject, text: String(m.message_body || m.transcript_text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 400), callMinutes: m.call_duration_seconds ? Math.round(m.call_duration_seconds / 60) : undefined
+        })) };
+      }
+    }
+  ];
+}
+
+operationsRouter.post('/ask', async (req, res, next) => {
+  const question = String(req.body?.question || '').trim();
+  describeAudit(res, { entityType: 'ops', action: 'ops.ask', detail: { question: question.slice(0, 300) } });
+  try {
+    if (!question) throw new OpsError('Ask a question', 400, 'question');
+    if (question.length > 2000) throw new OpsError('Keep the question under 2,000 characters', 400, 'question');
+    if (!aiConfigured()) throw new OpsError('The assistant is not set up on this server yet.', 503);
+    const history = Array.isArray(req.body?.history) ? req.body.history : [];
+    const ctx = await loadCtx(req.locationId, { userId: req.session?.userId });
+    const r = await askOps({ question, history, tools: opsAiTools(req.locationId, req.session?.userId), today: ctx.today, meName: ctx.me?.name || null });
+    const byNumber = new Map(ctx.rows.filter((x) => JOB_KINDS.includes(x.kind) && x.number).map((x) => [x.number.toUpperCase(), x]));
+    const jobs = jobNumbersIn(r.answer).map((n) => byNumber.get(n)).filter(Boolean).map((x) => ({ id: x.record_id, kind: x.kind, number: x.number }));
+    logger.info({ locationId: req.locationId, tools: r.toolCalls.map((t) => t.name), rounds: r.rounds, usage: r.usage }, 'ops: ask answered');
+    res.json({ answer: r.answer || 'I could not find an answer to that in the Operations hub.', jobs, lookedAt: r.toolCalls.map((t) => t.name) });
+  } catch (err) { sendError(res, next, err, 'POST /api/ops/ask', { locationId: req.locationId }); }
 });
 
 // ── Tasks page (s24): every task on every job ────────────────────────

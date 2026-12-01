@@ -140,7 +140,7 @@ export default function TasksPage({ meta, onOpenJob, say }) {
                         <div key={t.id} className="row" style={{ gridTemplateColumns: COLS }}>
                           <Tick on={t.done} disabled={busy === t.id} onClick={() => toggle(t)} label={t.done ? 'Mark not done' : 'Mark done'} />
                           <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
-                            <span>{t.title}{t.step && <span className="muted"> · step</span>}</span>
+                            <span className={t.done ? 'struck' : undefined}>{t.title}{t.step && <span className="muted"> · step</span>}</span>
                             <button className="del" onClick={() => remove(t)} disabled={busy === t.id} aria-label={`Delete ${t.title}`}>Delete</button>
                           </span>
                           <span>{t.job ? <button className="link" onClick={() => onOpenJob({ id: t.job.id, kind: t.job.kind })}>{[t.job.number, t.job.kind === 'remedial' ? t.job.name : t.job.address].filter(Boolean).join(' · ')}</button> : <span className="muted">No job found</span>}</span>

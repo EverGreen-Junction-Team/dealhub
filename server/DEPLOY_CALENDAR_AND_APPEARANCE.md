@@ -47,6 +47,7 @@ attempt, but 144 cannot be.
 | 144 | `ui_preferences` | Zoom and text size, per sub-account (`user_id NULL`) and per user. Empty until somebody saves one; the app's defaults apply meanwhile. |
 | 145 | `appointments.opportunity_pinned` | One column. True when someone linked a deal to a booking (or chose none) from the calendar; the webhook writer and the sweep then leave `opportunity_id` alone. Default false, so every existing row behaves exactly as before. |
 | 148 | `calendar_colours` | New table. The colour each calendar's bookings are drawn in, per sub-account, chosen from the swatch beside the calendar in the sidebar. No row = a default colour by position, so nothing needs setting after deploy. Stored in Deal Hub only; GHL's calendar settings are untouched. |
+| 150 | `audit_log` | New table. Every change made through Deal Hub (create, edit, delete under /api) with the signed-in user, what it targeted and what was sent (secrets removed, long text cut). Read with `GET /api/audit` or `node src/scripts/auditLog.js <locationId> [from] [to]`. Nothing to set up; rows start appearing after the deploy. |
 
 Both are `location_id`-scoped with the usual `tenant_iso` RLS policy.
 

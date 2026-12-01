@@ -25,6 +25,8 @@ import { insightsRouter } from './routes/insights.js';
 import { aiRouter } from './routes/ai.js';
 import { callsRouter } from './routes/calls.js';
 import { callWebhooksRouter } from './routes/callWebhooks.js';
+import { auditRouter } from './routes/audit.js';
+import { auditMiddleware } from './services/auditLog.js';
 import { startOrphanSweepCron } from './services/orphanSweep.js';
 import { startPipelineSnapshotCron } from './services/pipelineSnapshot.js';
 import { startConversationPointWorker } from './conversationPoint/worker.js';
@@ -115,6 +117,12 @@ async function main() {
     res.set('Vary', 'Authorization');
     next();
   });
+
+  // AUDIT LOG — every change request under /api, with the signed-in user,
+  // written after the response (services/auditLog.js, migration 150). Before
+  // the routers, so it sees every one; it reads the session they verify.
+  app.use('/api', auditMiddleware());
+  app.use('/api/audit', dashboardCors, express.json(), auditRouter);
 
   app.use('/auth', dashboardCors, express.json(), authRouter);
   app.use('/api/deals',    dashboardCors, express.json(), dealsRouter);

@@ -247,7 +247,7 @@ export function TasksTab({ d, job, kind, meta, after, say }) {
     </Card>
   )
 }
-const COLS_T = '28px 1.6fr 1fr 0.8fr 80px 110px'
+const COLS_T = '28px minmax(0,1.6fr) minmax(0,1fr) minmax(0,0.8fr) 80px 110px'
 
 // ── Orders & deliveries / Parts (s8 / s17) ───────────────────────────
 
@@ -293,7 +293,7 @@ export function OrdersTab({ d, job, kind, meta, after, say }) {
     </>
   )
 }
-const COLS_O = '1.5fr 1fr 100px 150px 90px 100px 110px 80px'
+const COLS_O = 'minmax(0,1.5fr) minmax(0,1fr) 100px 150px 90px 100px 110px 80px'
 
 // ── Milestones / Schedule (s9 / s18) ─────────────────────────────────
 
@@ -533,7 +533,7 @@ export function AddTimeTab({ d, job, kind, meta, after, say }) {
     </>
   )
 }
-const COLS_TIME = '110px 0.9fr 1.1fr 60px 1.6fr 60px'
+const COLS_TIME = '110px minmax(0,0.9fr) minmax(0,1.1fr) 60px minmax(0,1.6fr) 60px'
 
 // ── Add / edit / remove one child record ─────────────────────────────
 

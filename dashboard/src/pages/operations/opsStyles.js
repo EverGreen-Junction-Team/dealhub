@@ -1,6 +1,9 @@
 // The Operations Hub prototype's own styles ("Operations Hub prototype.html",
 // screens s1–s24), carried over rule for rule and scoped under .ops2 so
 // nothing leaks into the rest of Deal Hub. Colours are the prototype's.
+// .row>*{min-width:0}: every row is its own grid, so its cells may not grow
+// past their minmax(0,…) columns — that is what keeps a list's rows lined up
+// whatever one cell holds (a long address used to shift a whole row).
 export const OPS2_CSS = `
 .ops2{font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#1B1F24}
 .ops2 a{color:#3D7B5E;cursor:pointer}
@@ -18,6 +21,7 @@ export const OPS2_CSS = `
 .ops2 .card{display:flex;flex-direction:column;gap:12px;background:#FFFFFF;border-radius:14px;border:1px solid #E3E5EA;box-shadow:0 1px 3px rgba(16,24,40,.08);padding:16px 18px;min-width:0;box-sizing:border-box}
 .ops2 .card-h{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .ops2 .row{display:grid;gap:10px;align-items:center;padding:9px 0;border-top:1px solid #ECEEF2;font-size:13.5px}
+.ops2 .row>*{min-width:0}
 .ops2 .rh{font-size:11.5px;color:#5B6370;font-weight:600;border-top:none;padding-top:0}
 .ops2 .btn{font:inherit;font-size:13px;font-weight:600;padding:9px 14px;border-radius:8px;border:1px solid #D5D9E0;background:#FFFFFF;color:#1B1F24;cursor:pointer;min-height:40px;display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;white-space:nowrap}
 .ops2 .btn:disabled{opacity:.55;cursor:default}

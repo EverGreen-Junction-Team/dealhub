@@ -229,8 +229,8 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
   )
 }
 
-const COLS_P = 'minmax(220px,1.6fr) 1fr 1fr 0.9fr 80px 120px 150px 1.2fr'
-const COLS_R = '140px 1.4fr 1fr 0.9fr 80px 130px'
+const COLS_P = 'minmax(220px,1.6fr) minmax(0,1fr) minmax(0,1fr) minmax(0,0.9fr) 80px 120px 150px minmax(0,1.2fr)'
+const COLS_R = '140px minmax(0,1.4fr) minmax(0,1fr) minmax(0,0.9fr) 80px 130px'
 
 function deliveriesText(d) {
   if (!d || d.total === 0) return '–'

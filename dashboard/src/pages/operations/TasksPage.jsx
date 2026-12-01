@@ -117,7 +117,7 @@ export default function TasksPage({ meta, onOpenJob, say }) {
   )
 }
 
-const COLS = '28px 1.6fr 1.4fr 1fr 0.8fr 80px 110px'
+const COLS = '28px minmax(0,1.6fr) minmax(0,1.4fr) minmax(0,1fr) minmax(0,0.8fr) 80px 110px'
 
 /** New task — on a job given, or asking which one first. */
 export function NewTaskDialog({ open, meta, job, onClose, onSaved }) {

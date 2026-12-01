@@ -70,4 +70,4 @@ export default function SetUpPage({ say }) {
   )
 }
 
-const COLS = '1.3fr 100px 70px 70px 80px 2fr'
+const COLS = 'minmax(0,1.3fr) 100px 70px 70px 80px minmax(0,2fr)'

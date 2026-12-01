@@ -18,11 +18,31 @@ import InstallSchedulePage from '../operations/InstallSchedulePage'
 // tab id). A project or remedial page opens over whichever screen it was
 // opened from; the crumb goes back to it.
 
+const OPEN_KEY = 'pp.opsOpenJobs'
+function readOpen() {
+  try { const v = JSON.parse(sessionStorage.getItem(OPEN_KEY) || '{}'); return v && typeof v === 'object' ? v : {} } catch { return {} }
+}
+function writeOpen(map) {
+  try { sessionStorage.setItem(OPEN_KEY, JSON.stringify(map)) } catch { /* private mode: this tab only */ }
+}
+
 export default function OperationsTab({ view = 'opsOverview', onNavigate, onOpenContact, onOpenDeal, openRequest, onOpenRequestUsed }) {
   const { session } = useAuth()
   const [meta, setMeta] = useState(null)
   const [metaError, setMetaError] = useState(null)
-  const [open, setOpen] = useState(null)
+  // THE OPEN JOB, PER MENU ITEM. Open J000002 under Projects, go to Tasks,
+  // come back to Projects: you are on J000002 again, not the list — each
+  // menu item keeps its own place, as a browser tab would. Back (or the
+  // crumb) is what returns a menu item to its list. Kept in sessionStorage
+  // so it also survives a trip out to Deal Hub and back.
+  const [openByView, setOpenByView] = useState(readOpen)
+  const open = openByView[view] || null
+  const setOpen = useCallback((job) => setOpenByView((m) => {
+    const next = { ...m }
+    if (job) next[view] = job; else delete next[view]
+    writeOpen(next)
+    return next
+  }), [view])
   const [toast, setToast] = useState(null)
 
   const say = useCallback((text, tone = 'error') => {
@@ -34,13 +54,10 @@ export default function OperationsTab({ view = 'opsOverview', onNavigate, onOpen
     opsAPI.meta().then(setMeta).catch((e) => setMetaError(errText(e)))
   }, [])
 
-  // A different menu item closes the job page.
-  useEffect(() => { setOpen(null) }, [view])
-
-  const openJob = useCallback((j) => { setOpen({ id: j.id, kind: j.kind }); window.scrollTo?.(0, 0) }, [])
+  const openJob = useCallback((j) => { setOpen({ id: j.id, kind: j.kind }); window.scrollTo?.(0, 0) }, [setOpen])
 
   // A job asked for from outside the Operations hub — a booking on the Deal
-  // Hub calendar. After the view-change reset above, so it is not undone.
+  // Hub calendar. It opens under whichever menu item the hub landed on.
   useEffect(() => {
     if (!openRequest) return
     openJob(openRequest)
@@ -52,7 +69,8 @@ export default function OperationsTab({ view = 'opsOverview', onNavigate, onOpen
   const [bookRequest, setBookRequest] = useState(null)
   const book = useCallback((job, visit = null) => {
     setBookRequest({ jobId: job.id, visit, contactId: job.client?.id || undefined })
-    setOpen(null)
+    // The schedule opens on its calendar, where the booking form is.
+    setOpenByView((m) => { const next = { ...m }; delete next.opsSchedule; writeOpen(next); return next })
     if (view !== 'opsSchedule') onNavigate?.('opsSchedule')
   }, [view, onNavigate])
   const clearBook = useCallback(() => setBookRequest(null), [])

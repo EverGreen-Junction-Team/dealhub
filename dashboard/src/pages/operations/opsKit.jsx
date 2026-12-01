@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Modal } from 'antd'
+import { Modal, Select } from 'antd'
 import { OPS2_CSS } from './opsStyles'
 
 // Shared pieces for the Operations Hub screens (prototype s1–s24).
@@ -124,6 +124,42 @@ export function Chips({ options, value, onChange }) {
 
 export const Empty = ({ children }) => <p className="empty">{children}</p>
 
+// ── Dropdowns: Deal Hub's own, not the browser's ─────────────────────
+//
+// antd Select with Deal Hub's menu (pp-menu), as on the Deals and Tasks
+// tabs: a native <select> opens the operating system's menu, which cannot
+// be styled, grouped readably or typed into. Long lists can be searched.
+//
+//   options  [{ value, label }] or groups [{ label, options: [...] }]
+//   prefix   "PM" shows the choice as "PM: Annie" in the box, while the
+//            list itself reads plain names — filters keep their name
+//            visible without repeating it on every line.
+const flat = (options) => options.flatMap((o) => (o.options ? o.options : [o]))
+export function OpsSelect({ value, onChange, options, prefix, placeholder, autoFocus, width, ariaLabel, disabled }) {
+  const count = flat(options).length
+  return (
+    <Select
+      value={value ?? ''}
+      onChange={(v) => onChange(v ?? '')}
+      options={options}
+      aria-label={ariaLabel || prefix}
+      placeholder={placeholder}
+      autoFocus={autoFocus}
+      disabled={disabled}
+      showSearch={count > 7}
+      optionFilterProp="label"
+      notFoundContent="Nothing by that name"
+      popupClassName="pp-menu"
+      popupMatchSelectWidth={false}
+      labelRender={(o) => {
+        const label = o?.label ?? flat(options).find((x) => x.value === o?.value)?.label ?? ''
+        return prefix ? `${prefix}: ${label}` : label
+      }}
+      style={{ minWidth: width || 150, height: 40, maxWidth: '100%' }}
+    />
+  )
+}
+
 // ── Fields, driven by GHL's field types ──────────────────────────────
 
 export const fieldOf = (meta, kind, key) => (meta?.fields?.[kind] || []).find((f) => f.key === key) || null
@@ -135,10 +171,8 @@ export function FieldInput({ field, value, onChange, autoFocus }) {
   const opts = field.options || []
   if (opts.length && t !== 'CHECKBOX') {
     return (
-      <select className="sel" value={value ?? ''} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus}>
-        <option value="">—</option>
-        {opts.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
-      </select>
+      <OpsSelect value={value} onChange={onChange} autoFocus={autoFocus} width="100%" ariaLabel={field.name}
+        options={[{ value: '', label: '—' }, ...opts.map((o) => ({ value: o.key, label: o.label }))]} />
     )
   }
   if (t === 'DATE') return <input className="inp" type="date" value={value || ''} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus} />

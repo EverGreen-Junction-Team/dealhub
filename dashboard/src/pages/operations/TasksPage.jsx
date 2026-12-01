@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { opsAPI } from '../../api/operations'
-import { Card, Chips, Empty, Tone, Tick, Dialog, Label, FieldInput, fieldOf, fmtDM, todayIso, errText } from './opsKit'
+import { Card, Chips, Empty, Tone, Tick, Dialog, Label, FieldInput, fieldOf, fmtDM, todayIso, errText, OpsSelect } from './opsKit'
 import { addDays, dueGroup, dueLabel } from './opsDue'
 
 // s24 · Tasks — every task on every project and remedial.
@@ -67,19 +67,18 @@ export default function TasksPage({ meta, onOpenJob, say }) {
       {error && <div className="err">{error}</div>}
       <Chips value={scope} onChange={setScope} options={scopes.map((s) => ({ value: s.value, label: s.label, n: s.value === 'done' ? null : count(s.pred) }))} />
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <select className="sel" value={who} onChange={(e) => setWho(e.target.value)}>
-          <option value="">Who: anyone</option>
-          {[...new Set(all.map((t) => t.assignee).filter(Boolean))].sort().map((v) => <option key={v} value={v}>Who: {v}</option>)}
-        </select>
-        <select className="sel" value={on} onChange={(e) => setOn(e.target.value)}>
-          <option value="">On: projects and remedials</option>
-          <option value="project">On: projects</option>
-          <option value="remedial">On: remedials</option>
-        </select>
-        <select className="sel" value={stage} onChange={(e) => setStage(e.target.value)}>
-          <option value="">Stage: any</option>
-          {[...new Set(all.map((t) => t.stageLabel).filter(Boolean))].sort().map((v) => <option key={v} value={v}>Stage: {v}</option>)}
-        </select>
+        <OpsSelect prefix="Who" value={who} onChange={setWho}
+          options={[{ value: '', label: 'anyone' }, ...[...new Set(all.map((t) => t.assignee).filter(Boolean))].sort().map((v) => ({ value: v, label: v }))]} />
+        <OpsSelect prefix="On" value={on} onChange={(v) => { setOn(v); setStage('') }} width={210}
+          options={[{ value: '', label: 'projects and remedials' }, { value: 'project', label: 'projects' }, { value: 'remedial', label: 'remedials' }]} />
+        {/* Projects and remedials have different stages; one alphabetical
+            list mixed them ("Parts ordered" between "Ordering" and
+            "Planning"), so they are listed apart. */}
+        <OpsSelect prefix="Stage" value={stage} onChange={setStage} width={170}
+          options={[{ value: '', label: 'any' }, ...[['project', 'Projects'], ['remedial', 'Remedials']]
+            .filter(([k]) => !on || on === k)
+            .map(([k, label]) => ({ label, options: [...new Set(all.filter((t) => t.job?.kind === k).map((t) => t.stageLabel).filter(Boolean))].sort().map((v) => ({ value: v, label: v })) }))
+            .filter((g) => g.options.length)]} />
       </div>
       <Card>
         <div className="scroll">
@@ -141,10 +140,8 @@ export function NewTaskDialog({ open, meta, job, onClose, onSaved }) {
       onSave={async () => { try { await opsAPI.addChild(jobId, 'tasks', props); onSaved() } catch (e) { throw new Error(errText(e)) } }}>
       {!job && (
         <Label text="On">
-          <select className="sel" value={jobId} onChange={(e) => setJobId(e.target.value)}>
-            <option value="">Which project or remedial?</option>
-            {(jobs || []).map((j) => <option key={j.id} value={j.id}>{[j.number, j.kind === 'remedial' ? j.name : j.address].filter(Boolean).join(' · ')}</option>)}
-          </select>
+          <OpsSelect value={jobId} onChange={setJobId} width="100%" ariaLabel="On"
+            options={[{ value: '', label: 'Which project or remedial?' }, ...(jobs || []).map((j) => ({ value: j.id, label: [j.number, j.kind === 'remedial' ? j.name : j.address].filter(Boolean).join(' · ') }))]} />
         </Label>
       )}
       <Label text="Task"><input className="inp" value={props.task_title || ''} onChange={(e) => set('task_title')(e.target.value)} autoFocus /></Label>

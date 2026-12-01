@@ -4,7 +4,7 @@ import { opsAPI } from '../../api/operations'
 import { businessesAPI } from '../../api/businesses'
 import {
   Card, Tone, Tick, Empty, Chips, Dialog, Label, FieldInput, fieldOf, showValue,
-  fmtDM, fmtDay, fmtMoney, fmtHours, todayIso, orderTone, datesIn, errText
+  fmtDM, fmtDay, fmtMoney, fmtHours, todayIso, orderTone, datesIn, errText, OpsSelect
 } from './opsKit'
 import { NewTaskDialog } from './TasksPage'
 import ContactPicker from '../shared/ContactPicker'
@@ -218,10 +218,8 @@ export function TasksTab({ d, job, kind, meta, after, say }) {
           { value: 'done', label: 'Done', n: tasks.filter(scopes.done).length }
         ]} />
         <span style={{ flex: 1 }} />
-        <select className="sel" value={stage} onChange={(e) => setStage(e.target.value)}>
-          <option value="">All stages</option>
-          {d.stages.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-        </select>
+        <OpsSelect value={stage} onChange={setStage} ariaLabel="Stage" width={170}
+          options={[{ value: '', label: 'All stages' }, ...d.stages.map((s) => ({ value: s.key, label: s.label }))]} />
       </div>
       <div className="row rh" style={{ gridTemplateColumns: COLS_T }}><span /><span>Task</span><span>Stage</span><span>Who</span><span>Due</span><span>Status</span></div>
       {rows.length === 0 ? <Empty>No tasks here.</Empty> : groups.map(([label, test]) => {
@@ -551,10 +549,8 @@ function ChildDialog({ open, kind, meta, job, item, fields, title, onClose, onDo
       <div className="form2">
         {kind === 'order' && (
           <Label text="Supplier">
-            <select className="sel" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
-              <option value="">{suppliers ? 'No supplier' : 'Loading companies…'}</option>
-              {(suppliers || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
+            <OpsSelect value={supplierId} onChange={setSupplierId} width="100%" ariaLabel="Supplier"
+              options={[{ value: '', label: suppliers ? 'No supplier' : 'Loading companies…' }, ...(suppliers || []).map((b) => ({ value: b.id, label: b.name }))]} />
           </Label>
         )}
         {fields.map((k) => {

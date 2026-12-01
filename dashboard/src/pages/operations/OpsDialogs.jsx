@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { opsAPI } from '../../api/operations'
-import { Dialog, Label, FieldInput, fieldOf, fmtMoney, fmtDM, errText } from './opsKit'
+import { Dialog, Label, FieldInput, fieldOf, fmtMoney, fmtDM, errText, OpsSelect } from './opsKit'
 
 // New project (from a won deal, or blank) and Log remedial.
 
@@ -78,10 +78,8 @@ export function LogRemedialDialog({ open, meta, projectId: fixedProject, project
       <p className="sub">Numbered from its project (R-J000123-01) and linked to it. The address, team and workshop come from the project.</p>
       {!fixedProject && (
         <Label text="Project">
-          <select className="sel" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-            <option value="">Pick the project</option>
-            {(projects || []).map((p) => <option key={p.id} value={p.id}>{[p.number, p.address, p.postcode].filter(Boolean).join(' · ')}</option>)}
-          </select>
+          <OpsSelect value={projectId} onChange={setProjectId} width="100%" ariaLabel="Project"
+            options={[{ value: '', label: 'Pick the project' }, ...(projects || []).map((p) => ({ value: p.id, label: [p.number, p.address, p.postcode].filter(Boolean).join(' · ') }))]} />
         </Label>
       )}
       <Label text="Issue"><input className="inp" placeholder="e.g. Larder door warped" value={props.remedial_name || ''} onChange={(e) => set('remedial_name')(e.target.value)} autoFocus /></Label>

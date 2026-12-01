@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { opsAPI } from '../../api/operations'
-import { Card, Chips, Tone, Empty, Payments, fmtDM, loggedText, datesIn, errText } from './opsKit'
+import { Card, Chips, Tone, Empty, Payments, fmtDM, loggedText, datesIn, errText, OpsSelect } from './opsKit'
 import { NewProjectDialog, LogRemedialDialog } from './OpsDialogs'
 import BoardPage from './BoardPage'
 
@@ -41,7 +41,7 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
   }, [logging, projects])
 
   const all = useMemo(() => data?.jobs || [], [data])
-  const setF = (k) => (e) => setFilters((f) => ({ ...f, [k]: e.target.value }))
+  const setF = (k) => (v) => setFilters((f) => ({ ...f, [k]: v }))
   const rows = useMemo(() => all.filter((j) => (!mine || j.mine) && Object.entries(filters).every(([k, v]) => !v || (k === 'stage' ? j.stage?.key === v : j[k] === v))), [all, mine, filters])
   const live = rows.filter((j) => !j.closed)
 
@@ -93,27 +93,19 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
       <span style={{ flex: 1 }} />
       {isProject ? (
         <>
-          <select className="sel" value={filters.stage || ''} onChange={setF('stage')}>
-            <option value="">Stage: any</option>
-            {(data?.stages || []).map((s) => <option key={s.key} value={s.key}>Stage: {s.label}</option>)}
-          </select>
+          <OpsSelect prefix="Stage" value={filters.stage || ''} onChange={setF('stage')} width={180}
+            options={[{ value: '', label: 'any' }, ...(data?.stages || []).map((s) => ({ value: s.key, label: s.label }))]} />
           {[['pm', 'PM'], ['leadDesigner', 'Lead designer'], ['workshop', 'Workshop'], ['installTeam', 'Install team']].map(([k, label]) => (
-            <select key={k} className="sel" value={filters[k] || ''} onChange={setF(k)}>
-              <option value="">{label}: any</option>
-              {uniq(all.map((j) => j[k])).map((v) => <option key={v} value={v}>{label}: {v}</option>)}
-            </select>
+            <OpsSelect key={k} prefix={label} value={filters[k] || ''} onChange={setF(k)}
+              options={[{ value: '', label: 'any' }, ...uniq(all.map((j) => j[k])).map((v) => ({ value: v, label: v }))]} />
           ))}
         </>
       ) : (
         <>
-          <select className="sel" value={filters.reason || ''} onChange={setF('reason')}>
-            <option value="">Reason: any</option>
-            {uniq(all.map((j) => j.reason)).map((v) => <option key={v} value={v}>Reason: {v}</option>)}
-          </select>
-          <select className="sel" value={filters.fitter || ''} onChange={setF('fitter')}>
-            <option value="">Assigned fitter: any</option>
-            {uniq(all.map((j) => j.fitter)).map((v) => <option key={v} value={v}>Assigned fitter: {v}</option>)}
-          </select>
+          <OpsSelect prefix="Reason" value={filters.reason || ''} onChange={setF('reason')}
+            options={[{ value: '', label: 'any' }, ...uniq(all.map((j) => j.reason)).map((v) => ({ value: v, label: v }))]} />
+          <OpsSelect prefix="Assigned fitter" value={filters.fitter || ''} onChange={setF('fitter')} width={190}
+            options={[{ value: '', label: 'any' }, ...uniq(all.map((j) => j.fitter)).map((v) => ({ value: v, label: v }))]} />
         </>
       )}
     </div>

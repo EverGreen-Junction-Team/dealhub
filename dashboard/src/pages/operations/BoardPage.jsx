@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { opsAPI } from '../../api/operations'
-import { Chips, StageBar, Tone, Empty, fmtDM, loggedText, datesIn, errText } from './opsKit'
+import { Chips, StageBar, Tone, Empty, fmtDM, loggedText, datesIn, errText, OpsSelect } from './opsKit'
 
 // s3 / s4 · Pipeline — every project (or remedial) by stage.
 
@@ -44,14 +44,10 @@ export default function BoardPage({ onOpenJob }) {
           { value: 'remedial', label: 'Remedials', n: data.remedial ? data.remedial.jobs.filter((j) => !j.closed).length : null }
         ]} />
         <span style={{ flex: 1 }} />
-        <select className="sel" value={pm} onChange={(e) => setPm(e.target.value)}>
-          <option value="">PM: anyone</option>
-          {uniq((d?.jobs || []).map((j) => j.pm)).map((v) => <option key={v} value={v}>PM: {v}</option>)}
-        </select>
-        <select className="sel" value={workshop} onChange={(e) => setWorkshop(e.target.value)}>
-          <option value="">Workshop: any</option>
-          {uniq((d?.jobs || []).map((j) => j.workshop)).map((v) => <option key={v} value={v}>Workshop: {v}</option>)}
-        </select>
+        <OpsSelect prefix="PM" value={pm} onChange={setPm}
+          options={[{ value: '', label: 'anyone' }, ...uniq((d?.jobs || []).map((j) => j.pm)).map((v) => ({ value: v, label: v }))]} />
+        <OpsSelect prefix="Workshop" value={workshop} onChange={setWorkshop}
+          options={[{ value: '', label: 'any' }, ...uniq((d?.jobs || []).map((j) => j.workshop)).map((v) => ({ value: v, label: v }))]} />
       </div>
 
       {!d ? <Empty>Loading…</Empty> : (

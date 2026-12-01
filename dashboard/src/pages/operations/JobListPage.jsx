@@ -110,10 +110,10 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
       <input className="inp" type="search" placeholder="Search job no., address or client" value={search}
         onChange={(e) => setSearch(e.target.value)} style={{ minWidth: 280, flex: '0 1 320px' }} aria-label="Search projects" />
       <OpsSelect prefix="Stage" value={filters.stage || ''} onChange={setF('stage')} width={180}
-        options={[{ value: '', label: 'any' }, ...(data?.stages || []).map((s) => ({ value: s.key, label: s.label }))]} />
+        options={[{ value: '', label: 'All' }, ...(data?.stages || []).map((s) => ({ value: s.key, label: s.label }))]} />
       {[['pm', 'PM', 'project_manager', true], ['leadDesigner', 'Lead designer', 'lead_designer', true], ['workshop', 'Workshop', 'workshop', false], ['installTeam', 'Install team', 'install_team', false]].map(([k, label, field, people]) => (
         <OpsSelect key={k} prefix={label} value={filters[k] || ''} onChange={setF(k)}
-          options={[{ value: '', label: 'any' }, ...filterChoices({ meta, kind: 'project', field, values: all.map((j) => j[k]), people }).map((v) => ({ value: v, label: v }))]} />
+          options={[{ value: '', label: 'All' }, ...filterChoices({ meta, kind: 'project', field, values: all.map((j) => j[k]), people }).map((v) => ({ value: v, label: v }))]} />
       ))}
     </div>
   )
@@ -124,9 +124,9 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
       <input className="inp" type="search" placeholder="Search ref, job no. or address" value={search}
         onChange={(e) => setSearch(e.target.value)} style={{ minWidth: 260, flex: '0 1 320px' }} aria-label="Search remedials" />
       <OpsSelect prefix="Reason" value={filters.reason || ''} onChange={setF('reason')}
-        options={[{ value: '', label: 'any' }, ...filterChoices({ meta, kind: 'remedial', field: 'reason', values: all.map((j) => j.reason) }).map((v) => ({ value: v, label: v }))]} />
+        options={[{ value: '', label: 'All' }, ...filterChoices({ meta, kind: 'remedial', field: 'reason', values: all.map((j) => j.reason) }).map((v) => ({ value: v, label: v }))]} />
       <OpsSelect prefix="Assigned fitter" value={filters.fitter || ''} onChange={setF('fitter')} width={190}
-        options={[{ value: '', label: 'any' }, ...filterChoices({ meta, kind: 'remedial', field: 'assigned_fitter', values: all.map((j) => j.fitter), people: true }).map((v) => ({ value: v, label: v }))]} />
+        options={[{ value: '', label: 'All' }, ...filterChoices({ meta, kind: 'remedial', field: 'assigned_fitter', values: all.map((j) => j.fitter), people: true }).map((v) => ({ value: v, label: v }))]} />
       <OpsSelect prefix="Group by" value={groupBy} onChange={(v) => setGroupBy(v || 'postcode')} width={190}
         options={GROUPINGS.map((g) => ({ value: g.value, label: g.label }))} />
     </div>

@@ -68,14 +68,14 @@ export default function TasksPage({ meta, onOpenJob, say }) {
       <Chips value={scope} onChange={setScope} options={scopes.map((s) => ({ value: s.value, label: s.label, n: s.value === 'done' ? null : count(s.pred) }))} />
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <OpsSelect prefix="Who" value={who} onChange={setWho}
-          options={[{ value: '', label: 'anyone' }, ...filterChoices({ meta, kind: 'task', field: 'task_assignee', values: all.map((t) => t.assignee), people: true }).map((v) => ({ value: v, label: v }))]} />
+          options={[{ value: '', label: 'All' }, ...filterChoices({ meta, kind: 'task', field: 'task_assignee', values: all.map((t) => t.assignee), people: true }).map((v) => ({ value: v, label: v }))]} />
         <OpsSelect prefix="On" value={on} onChange={(v) => { setOn(v); setStage('') }} width={210}
-          options={[{ value: '', label: 'projects and remedials' }, { value: 'project', label: 'projects' }, { value: 'remedial', label: 'remedials' }]} />
+          options={[{ value: '', label: 'All' }, { value: 'project', label: 'projects' }, { value: 'remedial', label: 'remedials' }]} />
         {/* Projects and remedials have different stages; one alphabetical
             list mixed them ("Parts ordered" between "Ordering" and
             "Planning"), so they are listed apart. */}
         <OpsSelect prefix="Stage" value={stage} onChange={setStage} width={170}
-          options={[{ value: '', label: 'any' }, ...[['project', 'Projects'], ['remedial', 'Remedials']]
+          options={[{ value: '', label: 'All' }, ...[['project', 'Projects'], ['remedial', 'Remedials']]
             .filter(([k]) => !on || on === k)
             // Every stage, in the order the work goes, then any a task still
             // carries that the pipeline no longer has.

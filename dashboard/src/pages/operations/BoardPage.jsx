@@ -44,9 +44,9 @@ export default function BoardPage({ meta, onOpenJob }) {
         ]} />
         <span style={{ flex: 1 }} />
         <OpsSelect prefix="PM" value={pm} onChange={setPm}
-          options={[{ value: '', label: 'anyone' }, ...filterChoices({ meta, kind, field: 'project_manager', values: (d?.jobs || []).map((j) => j.pm), people: true }).map((v) => ({ value: v, label: v }))]} />
+          options={[{ value: '', label: 'All' }, ...filterChoices({ meta, kind, field: 'project_manager', values: (d?.jobs || []).map((j) => j.pm), people: true }).map((v) => ({ value: v, label: v }))]} />
         <OpsSelect prefix="Workshop" value={workshop} onChange={setWorkshop}
-          options={[{ value: '', label: 'any' }, ...filterChoices({ meta, kind, field: 'workshop', values: (d?.jobs || []).map((j) => j.workshop) }).map((v) => ({ value: v, label: v }))]} />
+          options={[{ value: '', label: 'All' }, ...filterChoices({ meta, kind, field: 'workshop', values: (d?.jobs || []).map((j) => j.workshop) }).map((v) => ({ value: v, label: v }))]} />
       </div>
 
       {!d ? <Empty>Loading…</Empty> : (

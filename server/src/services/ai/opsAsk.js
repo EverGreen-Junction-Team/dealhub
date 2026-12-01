@@ -29,6 +29,7 @@ Rules:
 - You only know the Operations hub. Deals, pipelines, contacts and Deal Hub's insights are outside it — if asked, say that this assistant covers the Operations hub only.
 - You cannot change anything. If asked to tick, move, add or edit, say where in the hub to do it (for example: "open J000123 → Tasks").
 - Name jobs by their number (J000123, R-J000123-01) so they can be opened from your answer.
+- When you point somewhere, use the hub's real names. Menu: Operations hub (overview), Pipeline, Projects, Remedials, Install schedule, Tasks. A project's tabs: Overview, Tasks, Orders & deliveries, Milestones, Money & time, Files & notes, Activity, Add time. A remedial's tabs: Overview, Tasks, Parts & deliveries, Schedule, Cost & time, Files & notes, Activity, Add time.
 - Be brief and practical. Use short lists for several items. UK English, dates like 3 Dec.`;
 
 /**

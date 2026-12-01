@@ -3,6 +3,7 @@ import { opsAPI } from '../../api/operations'
 import { Card, Chips, Tone, Empty, Payments, fmtDM, loggedText, datesIn, errText, OpsSelect } from './opsKit'
 import { NewProjectDialog, LogRemedialDialog } from './OpsDialogs'
 import BoardPage from './BoardPage'
+import { GROUPINGS, groupRemedials, countBy } from './remedialGroups'
 
 // s5 · Projects list, s14 · Remedials list.
 
@@ -24,6 +25,11 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
   const [mine, setMine] = useState(false)
   const [view, setView] = useState('list')
   const [filters, setFilters] = useState({})
+  // Remedials (prototype s14): search, and how the list is grouped, inside
+  // the list's own card; and the reasons card can count by workshop.
+  const [search, setSearch] = useState('')
+  const [groupBy, setGroupBy] = useState('postcode')
+  const [byWorkshop, setByWorkshop] = useState(false)
   const [creating, setCreating] = useState(false)
   const [logging, setLogging] = useState(false)
   const [projects, setProjects] = useState(null)
@@ -35,14 +41,19 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
     opsAPI.jobs(kind).then((d) => { if (live) setData(d) }).catch((e) => { if (live) setError(errText(e)) })
     return () => { live = false }
   }, [kind, tick])
-  useEffect(() => { setFilters({}); setMine(false); setView('list') }, [kind])
+  useEffect(() => { setFilters({}); setMine(false); setView('list'); setSearch(''); setGroupBy('postcode'); setByWorkshop(false) }, [kind])
   useEffect(() => {
     if (logging && !projects) opsAPI.jobs('project').then((d) => setProjects(d.jobs.filter((j) => !j.closed))).catch(() => setProjects([]))
   }, [logging, projects])
 
   const all = useMemo(() => data?.jobs || [], [data])
   const setF = (k) => (v) => setFilters((f) => ({ ...f, [k]: v }))
-  const rows = useMemo(() => all.filter((j) => (!mine || j.mine) && Object.entries(filters).every(([k, v]) => !v || (k === 'stage' ? j.stage?.key === v : j[k] === v))), [all, mine, filters])
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return all.filter((j) => (!mine || j.mine)
+      && Object.entries(filters).every(([k, v]) => !v || (k === 'stage' ? j.stage?.key === v : j[k] === v))
+      && (!q || [j.number, j.name, j.address, j.postcode].some((x) => String(x || '').toLowerCase().includes(q))))
+  }, [all, mine, filters, search])
   const live = rows.filter((j) => !j.closed)
 
   if (view === 'board' && kind === 'project') {
@@ -100,14 +111,21 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
               options={[{ value: '', label: 'any' }, ...uniq(all.map((j) => j[k])).map((v) => ({ value: v, label: v }))]} />
           ))}
         </>
-      ) : (
-        <>
-          <OpsSelect prefix="Reason" value={filters.reason || ''} onChange={setF('reason')}
-            options={[{ value: '', label: 'any' }, ...uniq(all.map((j) => j.reason)).map((v) => ({ value: v, label: v }))]} />
-          <OpsSelect prefix="Assigned fitter" value={filters.fitter || ''} onChange={setF('fitter')} width={190}
-            options={[{ value: '', label: 'any' }, ...uniq(all.map((j) => j.fitter)).map((v) => ({ value: v, label: v }))]} />
-        </>
-      )}
+      ) : null}
+    </div>
+  )
+
+  // The remedials list's own toolbar, inside its card as in the prototype.
+  const remedialTools = (
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+      <input className="inp" type="search" placeholder="Search ref, job no. or address" value={search}
+        onChange={(e) => setSearch(e.target.value)} style={{ minWidth: 260, flex: '0 1 320px' }} aria-label="Search remedials" />
+      <OpsSelect prefix="Reason" value={filters.reason || ''} onChange={setF('reason')}
+        options={[{ value: '', label: 'any' }, ...uniq(all.map((j) => j.reason)).map((v) => ({ value: v, label: v }))]} />
+      <OpsSelect prefix="Assigned fitter" value={filters.fitter || ''} onChange={setF('fitter')} width={190}
+        options={[{ value: '', label: 'any' }, ...uniq(all.map((j) => j.fitter)).map((v) => ({ value: v, label: v }))]} />
+      <OpsSelect prefix="Group by" value={groupBy} onChange={(v) => setGroupBy(v || 'postcode')} width={190}
+        options={GROUPINGS.map((g) => ({ value: g.value, label: g.label }))} />
     </div>
   )
 
@@ -145,13 +163,14 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
       ) : (
         <div className="g12">
           <Card style={{ gridColumn: 'span 8' }}>
+            {remedialTools}
             <div className="scroll">
               <div style={{ minWidth: 760 }}>
                 <div className="row rh" style={{ gridTemplateColumns: COLS_R }}><span>Ref</span><span>Issue</span><span>Reason</span><span>Assigned to</span><span>Visit</span><span>Status</span></div>
                 {live.length === 0 && <Empty>{all.length ? 'No open remedials match these filters.' : 'No remedials yet.'}</Empty>}
-                {groupByPostcode(live).map(([pc, list]) => (
-                  <React.Fragment key={pc}>
-                    <div className="grp">{pc} · {list.length} open</div>
+                {groupRemedials(live, groupBy).map(([name, list]) => (
+                  <React.Fragment key={name || 'all'}>
+                    {name != null && <div className="grp">{name} · {list.length} open</div>}
                     {list.map((j) => (
                       <div key={j.id} className="row" style={{ gridTemplateColumns: COLS_R }}>
                         <button className="link" onClick={() => onOpenJob({ id: j.id, kind: 'remedial' })}>{j.number}</button>
@@ -168,18 +187,21 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
                 ))}
               </div>
             </div>
-            <p className="sub">Showing {live.length} of {all.filter((j) => !j.closed).length} open · grouped by postcode so one fitter can clear several in a trip</p>
+            <p className="sub">Showing {live.length} of {all.filter((j) => !j.closed).length} open{GROUPINGS.find((g) => g.value === groupBy)?.note || ''}</p>
           </Card>
-          <Card title="Where issues come from" sub="Last 90 days · furniture and other remedials together" style={{ gridColumn: 'span 4' }}>
-            {(data.reasons || []).length === 0 ? <Empty>No remedials in the last 90 days.</Empty> : (data.reasons || []).map((r) => {
-              const max = Math.max(...data.reasons.map((x) => x.n))
-              return (
-                <div key={r.reason} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13.5 }}><span>{r.reason}</span><b>{r.n}</b></div>
+          <Card title="Where issues come from" sub={`Last 90 days · ${byWorkshop ? 'by workshop' : 'furniture and other remedials together'}`} style={{ gridColumn: 'span 4' }}
+            actions={<button className="ib" aria-pressed={byWorkshop} onClick={() => setByWorkshop((b) => !b)}>{byWorkshop ? 'By reason' : 'By workshop'}</button>}>
+            {(() => {
+              const counts = byWorkshop ? countBy(all, (j) => j.workshop || 'No workshop set') : (data.reasons || []).map((r) => ({ name: r.reason, n: r.n }))
+              if (!counts.length) return <Empty>No remedials in the last 90 days.</Empty>
+              const max = Math.max(...counts.map((x) => x.n))
+              return counts.map((r) => (
+                <div key={r.name} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13.5 }}><span>{r.name}</span><b>{r.n}</b></div>
                   <div className="bar"><i style={{ width: `${(r.n / max) * 100}%` }} /></div>
                 </div>
-              )
-            })}
+              ))
+            })()}
           </Card>
         </div>
       )}
@@ -211,12 +233,3 @@ function deliveriesText(d) {
   return `${d.confirmed} of ${d.total} confirmed`
 }
 
-function groupByPostcode(list) {
-  const m = new Map()
-  for (const j of list) {
-    const pc = (j.postcode || 'No postcode').trim().toUpperCase().split(/\s+/)[0]
-    if (!m.has(pc)) m.set(pc, [])
-    m.get(pc).push(j)
-  }
-  return [...m.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
-}

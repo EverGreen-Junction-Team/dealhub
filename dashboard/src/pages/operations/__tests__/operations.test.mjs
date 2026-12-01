@@ -148,3 +148,16 @@ test('Book anywhere opens the install schedule\'s form for that job', () => {
   assert.match(shell, /setOpsOpenRequest\(\{ id: j\.id, kind: j\.kind \}\)/)
   assert.match(tab, /openJob\(openRequest\)/)
 })
+
+test('remedials list: grouped by postcode, status, fitter, reason or not at all', async () => {
+  const { groupRemedials, countBy } = await import('../remedialGroups.js')
+  const r = (n, pc, stage, fitter, reason, reportedDate = '2026-11-20', workshop) => ({ number: n, postcode: pc, stage: { label: stage }, fitter, reason, reportedDate, workshop })
+  const list = [r('R1', 'NW3 6UP', 'Reported', 'Antonio', 'Fitting error', '2026-11-20', 'Workshop 1'), r('R2', 'NW3 1AA', 'Visit booked', null, 'Factory error', '2026-11-25', 'Workshop 2'), r('R3', 'SW3 5RA', 'Reported', 'Antonio', 'Fitting error', '2026-01-01', 'Workshop 1')]
+  assert.deepEqual(groupRemedials(list, 'postcode').map(([k, l]) => [k, l.length]), [['NW3', 2], ['SW3', 1]])
+  assert.deepEqual(groupRemedials(list, 'status').map(([k, l]) => [k, l.length]), [['Reported', 2], ['Visit booked', 1]])
+  assert.deepEqual(groupRemedials(list, 'fitter').map(([k]) => k), ['Antonio', 'No fitter assigned'])
+  assert.deepEqual(groupRemedials(list, 'none'), [[null, list]])
+  assert.deepEqual(groupRemedials([], 'none'), [])
+  // Last 90 days only: R3 (January) is left out of the workshop counts.
+  assert.deepEqual(countBy(list, (j) => j.workshop, Date.parse('2026-12-01')), [{ name: 'Workshop 1', n: 1 }, { name: 'Workshop 2', n: 1 }])
+})

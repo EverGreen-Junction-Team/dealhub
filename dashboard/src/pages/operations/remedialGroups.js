@@ -1,0 +1,40 @@
+// The remedials list's grouping and the 'Where issues come from' counts.
+// Pure, so the tests import it.
+
+// How the remedials list can be grouped. Postcode first: one fitter can
+// clear several in a trip.
+export const GROUPINGS = [
+  { value: 'postcode', label: 'Postcode', note: ' · grouped by postcode so one fitter can clear several in a trip' },
+  { value: 'status', label: 'Status', note: ' · grouped by stage' },
+  { value: 'fitter', label: 'Assigned fitter', note: ' · grouped by assigned fitter' },
+  { value: 'reason', label: 'Reason', note: ' · grouped by reason' },
+  { value: 'none', label: 'None', note: '' }
+]
+
+/** [name, remedials][] for a grouping; name null when ungrouped. Pure. */
+export function groupRemedials(list, by) {
+  if (by === 'none') return list.length ? [[null, list]] : []
+  if (by === 'postcode') return groupByPostcode(list)
+  const keyOf = { status: (j) => j.stage?.label || 'No stage', fitter: (j) => j.fitter || 'No fitter assigned', reason: (j) => j.reason || 'No reason given' }[by] || (() => '')
+  const m = new Map()
+  for (const j of list) { const k = keyOf(j); if (!m.has(k)) m.set(k, []); m.get(k).push(j) }
+  return [...m.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
+}
+
+/** Remedials reported in the last 90 days, counted by `keyOf`. Pure. */
+export function countBy(list, keyOf, now = Date.now()) {
+  const since = new Date(now - 90 * 864e5).toISOString().slice(0, 10)
+  const m = {}
+  for (const j of list) if ((j.reportedDate || '') >= since) { const k = keyOf(j); m[k] = (m[k] || 0) + 1 }
+  return Object.entries(m).map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n)
+}
+
+export function groupByPostcode(list) {
+  const m = new Map()
+  for (const j of list) {
+    const pc = (j.postcode || 'No postcode').trim().toUpperCase().split(/\s+/)[0]
+    if (!m.has(pc)) m.set(pc, [])
+    m.get(pc).push(j)
+  }
+  return [...m.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
+}

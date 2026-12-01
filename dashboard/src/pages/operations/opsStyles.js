@@ -82,7 +82,9 @@ export const OPS2_CSS = `
 .ops2 .tick:disabled{opacity:.5;cursor:default}
 .ops2 .empty{font-size:13.5px;color:#5B6370;padding:10px 0}
 .ops2 .err{font-size:13px;color:#8C1D13;background:#FDECEA;border-radius:8px;padding:8px 10px}
-.ops2 .grp{font-size:12px;font-weight:700;color:#3B4048;padding:12px 0 2px 0;letter-spacing:.02em}
+.ops2 .grp{font-size:12.5px;font-weight:700;color:#3B4048;background:#F4F5F7;border-radius:6px;padding:7px 10px;margin-top:6px}
+.ops2 .del{font:inherit;font-size:12px;font-weight:600;padding:3px 9px;border-radius:6px;border:1px solid #D5D9E0;background:#FFFFFF;color:#8C1D13;cursor:pointer;white-space:nowrap}
+.ops2 .del:disabled{opacity:.55;cursor:default}
 .ops2 .link{background:none;border:none;padding:0;font:inherit;color:#24543F;font-weight:600;cursor:pointer;text-align:left}
 .ops2 .link:hover{text-decoration:underline}
 .ops2 .muted{color:#5B6370}

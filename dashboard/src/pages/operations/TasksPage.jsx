@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import { Modal } from 'antd'
 import { opsAPI } from '../../api/operations'
 import { Card, Chips, Empty, Tone, Tick, Dialog, Label, FieldInput, fieldOf, fmtDM, todayIso, errText, OpsSelect, filterChoices } from './opsKit'
 import { addDays, dueGroup, dueLabel } from './opsDue'
@@ -7,6 +8,15 @@ import { addDays, dueGroup, dueLabel } from './opsDue'
 
 const GROUPS = ['Overdue', 'Today', 'This week', 'Later', 'Done']
 
+// How the list is grouped (prototype s24: "Group by: Due date").
+const GROUPINGS = [
+  { value: 'due', label: 'Due date' },
+  { value: 'job', label: 'Project or remedial' },
+  { value: 'stage', label: 'Stage' },
+  { value: 'who', label: 'Who' },
+  { value: 'none', label: 'None' }
+]
+
 export default function TasksPage({ meta, onOpenJob, say }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
@@ -14,6 +24,8 @@ export default function TasksPage({ meta, onOpenJob, say }) {
   const [who, setWho] = useState('')
   const [on, setOn] = useState('')
   const [stage, setStage] = useState('')
+  const [search, setSearch] = useState('')
+  const [groupBy, setGroupBy] = useState('due')
   const [busy, setBusy] = useState(null)
   const [adding, setAdding] = useState(false)
   const [tick, setTick] = useState(0)
@@ -33,7 +45,9 @@ export default function TasksPage({ meta, onOpenJob, say }) {
 
   const today = data?.today || todayIso()
   const all = data?.tasks || []
-  const base = all.filter((t) => (!who || t.assignee === who) && (!on || t.job?.kind === on) && (!stage || t.stageLabel === stage))
+  const q = search.trim().toLowerCase()
+  const base = all.filter((t) => (!who || t.assignee === who) && (!on || t.job?.kind === on) && (!stage || t.stageLabel === stage)
+    && (!q || [t.title, t.job?.number, t.job?.address, t.job?.name].some((x) => String(x || '').toLowerCase().includes(q))))
   const count = (pred) => base.filter(pred).length
   const scopes = [
     { value: 'mine', label: 'My tasks', pred: (t) => t.mine && !t.done },
@@ -45,6 +59,31 @@ export default function TasksPage({ meta, onOpenJob, say }) {
   ]
   const pred = scopes.find((s) => s.value === scope).pred
   const rows = useMemo(() => base.filter(pred).sort((a, b) => String(a.due || '9999').localeCompare(String(b.due || '9999'))), [base, pred])
+
+  // Groups for the chosen grouping, in a sensible order. Pure on rows.
+  const groups = useMemo(() => {
+    if (groupBy === 'none') return rows.length ? [[null, rows]] : []
+    if (groupBy === 'due') return GROUPS.map((g) => [g, rows.filter((t) => dueGroup(t, today) === g)]).filter(([, l]) => l.length)
+    const keyOf = { job: (t) => (t.job ? [t.job.number, t.job.kind === 'remedial' ? t.job.name : t.job.address].filter(Boolean).join(' · ') : 'No job found'), stage: (t) => t.stageLabel || 'No stage', who: (t) => t.assignee || 'Nobody yet' }[groupBy]
+    const m = new Map()
+    for (const t of rows) { const k = keyOf(t); if (!m.has(k)) m.set(k, []); m.get(k).push(t) }
+    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+  }, [rows, groupBy, today])
+
+  // Delete, as the prototype has on every row. It is gone from the CRM too,
+  // so it asks first.
+  const remove = (t) => Modal.confirm({
+    title: `Delete "${t.title}"?`,
+    content: `It is removed from ${t.job?.number || 'its job'} and from your CRM. This cannot be undone.`,
+    okText: 'Delete', okButtonProps: { danger: true }, cancelText: 'Keep it',
+    onOk: async () => {
+      try {
+        const r = await opsAPI.deleteChild(t.id)
+        say(r?.advanced ? `Deleted · ${t.job?.number} moved to ${r.advanced.stage.label}` : 'Task deleted', 'done')
+        setTick((x) => x + 1)
+      } catch (e) { say(errText(e)) }
+    }
+  })
 
   const toggle = async (t) => {
     setBusy(t.id)
@@ -66,7 +105,10 @@ export default function TasksPage({ meta, onOpenJob, say }) {
       </header>
       {error && <div className="err">{error}</div>}
       <Chips value={scope} onChange={setScope} options={scopes.map((s) => ({ value: s.value, label: s.label, n: s.value === 'done' ? null : count(s.pred) }))} />
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      <Card>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <input className="inp" type="search" placeholder="Search tasks, job no. or address" value={search}
+          onChange={(e) => setSearch(e.target.value)} style={{ minWidth: 260, flex: '0 1 320px' }} aria-label="Search tasks" />
         <OpsSelect prefix="Who" value={who} onChange={setWho}
           options={[{ value: '', label: 'All' }, ...filterChoices({ meta, kind: 'task', field: 'task_assignee', values: all.map((t) => t.assignee), people: true }).map((v) => ({ value: v, label: v }))]} />
         <OpsSelect prefix="On" value={on} onChange={(v) => { setOn(v); setStage('') }} width={210}
@@ -81,24 +123,26 @@ export default function TasksPage({ meta, onOpenJob, say }) {
             // carries that the pipeline no longer has.
             .map(([k, label]) => ({ label, options: [...new Set([...(meta?.stages?.[k] || []).map((s) => s.label), ...all.filter((t) => t.job?.kind === k).map((t) => t.stageLabel)].filter(Boolean))].map((v) => ({ value: v, label: v })) }))
             .filter((g) => g.options.length)]} />
+        <OpsSelect prefix="Group by" value={groupBy} onChange={(v) => setGroupBy(v || 'due')} width={190}
+          options={GROUPINGS.map((g) => ({ value: g.value, label: g.label }))} />
       </div>
-      <Card>
         <div className="scroll">
           <div style={{ minWidth: 900 }}>
             <div className="row rh" style={{ gridTemplateColumns: COLS }}><span /><span>Task</span><span>On</span><span>Stage</span><span>Who</span><span>Due</span><span>Status</span></div>
             {!data ? <Empty>Loading…</Empty> : rows.length === 0 ? <Empty>No tasks here.</Empty>
-              : GROUPS.map((g) => {
-                const list = rows.filter((t) => dueGroup(t, today) === g)
-                if (!list.length) return null
+              : groups.map(([g, list]) => {
                 return (
-                  <React.Fragment key={g}>
-                    <div className="grp">{g} · {list.length}</div>
+                  <React.Fragment key={g || 'all'}>
+                    {g != null && <div className="grp">{g} · {list.length}</div>}
                     {list.map((t) => {
                       const s = dueLabel(t, today)
                       return (
                         <div key={t.id} className="row" style={{ gridTemplateColumns: COLS }}>
                           <Tick on={t.done} disabled={busy === t.id} onClick={() => toggle(t)} label={t.done ? 'Mark not done' : 'Mark done'} />
-                          <span>{t.title}{t.step && <span className="muted"> · step</span>}</span>
+                          <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                            <span>{t.title}{t.step && <span className="muted"> · step</span>}</span>
+                            <button className="del" onClick={() => remove(t)} disabled={busy === t.id} aria-label={`Delete ${t.title}`}>Delete</button>
+                          </span>
                           <span>{t.job ? <button className="link" onClick={() => onOpenJob({ id: t.job.id, kind: t.job.kind })}>{[t.job.number, t.job.kind === 'remedial' ? t.job.name : t.job.address].filter(Boolean).join(' · ')}</button> : <span className="muted">No job found</span>}</span>
                           <span>{t.stageLabel || '–'}</span>
                           <span>{t.assignee || '–'}</span>
@@ -112,7 +156,7 @@ export default function TasksPage({ meta, onOpenJob, say }) {
               })}
           </div>
         </div>
-        <p className="sub">Every task belongs to one project or one remedial; click the “On” link to open it. New tasks ask which one first.</p>
+        <p className="sub">Showing {rows.length} of {all.length}. Every task belongs to one project or one remedial; click the “On” link to open it. New tasks ask which one first.</p>
       </Card>
       <NewTaskDialog open={adding} meta={meta} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); setTick((x) => x + 1); say('Task added', 'done') }} />
     </>

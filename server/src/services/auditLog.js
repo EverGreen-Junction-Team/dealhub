@@ -17,8 +17,45 @@
 //   • The user comes from the verified session (requireSession sets
 //     req.session on the same request object, so it is there by `finish`).
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { withTenant } from '../db.js';
 import { logger } from '../utils/logger.js';
+
+// ── What a route did, in its own words ───────────────────────────────
+//
+// The middleware can only see the URL, so a route that knows better says
+// what it changed (the Operations hub does — "/api/ops/children/:childId" is
+// an ops task, a note, an order line or a time entry, and only the route
+// knows which, and what the record was before):
+//
+//   describeAudit(res, { entityType, entityId, action, detail })
+//
+// and a change a request made BY ITSELF — steps closed because a stage
+// moved, the next stage's steps made, a stage moved on because its last
+// step was ticked — is noted where it happens, with no res in reach:
+//
+//   noteAudit({ entityType, entityId, action, detail })
+//
+// Each note becomes a row of its own (same user, same request), so a
+// record's history by id is complete. `detail` is kept beside what was
+// sent, in body: { sent, outcome }.
+const trail = new AsyncLocalStorage();
+
+/** Router middleware: collect noteAudit() calls for this request. */
+export function auditTrail() {
+  return (req, res, next) => {
+    const store = { extra: [] };
+    res.locals.auditExtra = store.extra;
+    trail.run(store, next);
+  };
+}
+export function noteAudit(entry) {
+  const store = trail.getStore();
+  if (store && entry?.action) store.extra.push(entry);
+}
+export function describeAudit(res, info) {
+  if (res?.locals) res.locals.audit = { ...(res.locals.audit || {}), ...info };
+}
 
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -149,25 +186,53 @@ export function auditMiddleware({ write = insertRow } = {}) {
       // No location: refused before sign-in (401). Nothing to attribute.
       if (!locationId) return;
       const d = describe(req);
+      const own = res.locals?.audit || null;
+      const sent = bodyForLog(req.body);
       const row = {
         locationId,
         userId: req.session?.userId || null,
         method: req.method,
         route: d.route,
         path: d.path,
-        entityType: d.entityType,
-        entityId: d.entityId || res.locals?.auditResultId || null,
-        action: d.action,
+        entityType: own?.entityType || d.entityType,
+        entityId: own?.entityId || d.entityId || res.locals?.auditResultId || null,
+        action: own?.action || d.action,
         status: res.statusCode,
         durationMs: Date.now() - started,
-        body: bodyForLog(req.body)
+        body: own?.detail ? { sent, outcome: bodyForLog(own.detail) } : sent
       };
-      Promise.resolve()
-        .then(() => write(row))
-        .catch((err) => logger.warn({ err, path: row.path }, 'audit log write failed (request unaffected)'));
+      // Changes the request made by itself, one row each (see noteAudit).
+      // Only for a request that succeeded: a refused one changed nothing.
+      const extra = res.statusCode < 400 ? (res.locals?.auditExtra || []) : [];
+      const rows = [row, ...extra.map((e) => ({
+        ...row,
+        entityType: e.entityType || row.entityType,
+        entityId: e.entityId || null,
+        action: e.action,
+        durationMs: null,
+        body: e.detail ? { outcome: bodyForLog(e.detail), by: row.action } : { by: row.action }
+      }))];
+      for (const r of rows) {
+        Promise.resolve()
+          .then(() => write(r))
+          .catch((err) => logger.warn({ err, path: r.path }, 'audit log write failed (request unaffected)'));
+      }
     });
     next();
   };
+}
+
+/**
+ * One row written directly, for a change made outside a web request (a
+ * feature switched on from the command line or the internal API). Never
+ * throws: an audit failure must not undo the change it describes.
+ */
+export async function writeAuditRow({ locationId, userId = null, method = 'SCRIPT', path, entityType, entityId = null, action, status = 200, body = null }) {
+  try {
+    await insertRow({ locationId, userId, method, route: null, path, entityType, entityId, action, status, durationMs: null, body: bodyForLog(body) });
+  } catch (err) {
+    logger.warn({ err, action, locationId }, 'audit log write failed (change unaffected)');
+  }
 }
 
 async function insertRow(r) {

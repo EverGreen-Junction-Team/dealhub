@@ -121,3 +121,40 @@ test('action names', () => {
   assert.equal(actionFor('POST', 'deal', '/api/deals/:id/followers'), 'deal.followers');
   assert.equal(describeReq({ method: 'POST', originalUrl: '/api/tasks', baseUrl: '/api' }).entityType, 'task');
 });
+
+test('a route can say what it changed, and the changes it made by itself get rows of their own', async () => {
+  const { auditTrail, noteAudit, describeAudit } = await import('../auditLog.js');
+  const rows = [];
+  const a = express();
+  a.use('/api', auditMiddleware({ write: (r) => rows.push(r) }));
+  const ops = express.Router();
+  ops.use((req, res, next) => { req.session = { locationId: 'LOC1', userId: 'u-kate' }; req.locationId = 'LOC1'; next(); });
+  ops.use(auditTrail());
+  ops.put('/jobs/:id/stage', async (req, res) => {
+    await new Promise((r) => setTimeout(r, 5)); // across an await, as the real route
+    noteAudit({ entityType: 'ops_task', entityId: 'T1', action: 'ops_task.auto_close', detail: { job: 'J000003' } });
+    describeAudit(res, { entityType: 'project', entityId: req.params.id, action: 'project.stage', detail: { from: 'production', to: 'ordering_booking' } });
+    res.json({ ok: true });
+  });
+  ops.patch('/children/:childId', (req, res) => {
+    noteAudit({ entityType: 'ops_task', entityId: 'T2', action: 'ops_task.auto_close' });
+    describeAudit(res, { entityType: 'ops_task', entityId: req.params.childId, action: 'ops_task.done' });
+    res.status(502).json({ error: 'CRM refused' });
+  });
+  a.use('/api/ops', express.json(), ops);
+  const server = http.createServer(a);
+  await new Promise((r) => server.listen(0, r));
+  try {
+    assert.equal(await call(server, 'PUT', '/api/ops/jobs/P1/stage', { stage: 'Ordering & booking' }), 200);
+    assert.equal(await call(server, 'PATCH', '/api/ops/children/T9', { done: true }), 502);
+    await settle();
+  } finally { server.close(); }
+  const stage = rows.find((r) => r.action === 'project.stage')
+  assert.equal(stage.entityId, 'P1'); assert.equal(stage.userId, 'u-kate')
+  assert.deepEqual(stage.body, { sent: { stage: 'Ordering & booking' }, outcome: { from: 'production', to: 'ordering_booking' } })
+  const auto = rows.find((r) => r.action === 'ops_task.auto_close' && r.entityId === 'T1')
+  assert.equal(auto.userId, 'u-kate'); assert.equal(auto.body.by, 'project.stage'); assert.equal(auto.path, '/api/ops/jobs/P1/stage')
+  // A refused request is recorded as refused, and what it would have done by itself is not.
+  assert.equal(rows.find((r) => r.action === 'ops_task.done').status, 502)
+  assert.equal(rows.some((r) => r.entityId === 'T2'), false)
+});

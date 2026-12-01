@@ -10,6 +10,7 @@
 // user ids.
 
 import { withTenant } from '../db.js';
+import { writeAuditRow } from './auditLog.js';
 
 export const FEATURES = ['operations'];
 
@@ -44,7 +45,8 @@ export async function setFeature(locationId, feature, { enabled, userIds, by }) 
   if (!FEATURES.includes(feature)) throw new Error(`Unknown feature: ${feature}`);
   if (typeof enabled !== 'boolean') throw new Error('enabled must be true or false');
   const users = Array.isArray(userIds) ? userIds.map((u) => String(u).trim()).filter(Boolean) : null;
-  return withTenant(locationId, async (client) => {
+  const before = await getFeatureRow(locationId, feature).catch(() => null);
+  const row = await withTenant(locationId, async (client) => {
     const { rows: [row] } = await client.query(
       `INSERT INTO location_features (location_id, feature, enabled, user_ids, updated_by, updated_at)
        VALUES ($1, $2, $3, COALESCE($4::text[], '{}'), $5, now())
@@ -58,6 +60,15 @@ export async function setFeature(locationId, feature, { enabled, userIds, by }) 
     );
     return row;
   });
+  // Who switched what on or off for whom — in the audit log with every other
+  // change (it is made from the command line or the internal API, so no
+  // request middleware sees it).
+  await writeAuditRow({
+    locationId, userId: by || null, method: 'SET', path: `feature/${feature}`,
+    entityType: 'feature', entityId: feature, action: `feature.${enabled ? 'enable' : 'disable'}`,
+    body: { from: before ? { enabled: before.enabled, userIds: before.user_ids } : null, to: { enabled: row.enabled, userIds: row.user_ids } }
+  });
+  return row;
 }
 
 export async function getFeatureRow(locationId, feature) {

@@ -418,3 +418,9 @@ test('a stored message becomes the same row on a job as on a deal', async () => 
   assert.equal(row.channel, 'EMAIL'); assert.equal(row.senderName, 'Laura'); assert.equal(row.subject, 'Install');
   assert.equal(row.dealId, null); assert.equal(row.included, true); assert.equal(row.mappingStatus, null);
 });
+
+test('audit: the hub names its records apart from GHL tasks and notes, and records only what changed', () => {
+  assert.equal(ops.auditType('task'), 'ops_task'); assert.equal(ops.auditType('order'), 'order_line'); assert.equal(ops.auditType('project'), 'project');
+  assert.deepEqual(ops.changeSet({ postcode: 'W8', workshop: 'w1' }, { postcode: 'W8', workshop: 'w2', job_value: 100 }),
+    { workshop: { from: 'w1', to: 'w2' }, job_value: { from: null, to: 100 } });
+});

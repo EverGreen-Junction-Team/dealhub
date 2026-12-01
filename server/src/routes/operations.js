@@ -16,6 +16,25 @@ import { requireSession } from './auth.js';
 import { logger } from '../utils/logger.js';
 import { hasFeature } from '../services/locationFeatures.js';
 import { messageTimelineRow } from './deals.js';
+import { auditTrail, noteAudit, describeAudit } from '../services/auditLog.js';
+
+// The audit log's names for the hub's records. Ops tasks and notes are not
+// GHL's own tasks and notes, so they are named apart from them.
+const AUDIT_TYPE = { project: 'project', remedial: 'remedial', task: 'ops_task', note: 'ops_note', order: 'order_line', time: 'time_entry' };
+export const auditType = (kind) => AUDIT_TYPE[kind] || kind;
+
+/** The fields a write actually changed, as { field: { from, to } }. Pure. */
+export function changeSet(before, sent) {
+  const out = {};
+  for (const [k, v] of Object.entries(sent || {})) {
+    const was = before?.[k] ?? null;
+    if (JSON.stringify(was) !== JSON.stringify(v ?? null)) out[k] = { from: was, to: v ?? null };
+  }
+  return out;
+}
+
+/** The title-ish name of a record, for a row a person can read. */
+const nameOf = (row) => row?.number || row?.props?.task_title || row?.props?.note_title || row?.props?.item || row?.props?.entry_title || null;
 import {
   KINDS, JOB_KINDS, CHILD_KINDS, JOB_FACTS, CHILD_FIELDS, OWNER_FIELDS,
   fieldMap, stagesOf, nextStage, findOption, toGhl, OpsValueError, templateSteps,
@@ -36,6 +55,10 @@ import {
 
 export const operationsRouter = express.Router();
 operationsRouter.use(requireSession);
+// Every change below is in the audit log (services/auditLog.js): each route
+// names the record it changed and how, and the changes a request makes by
+// itself — stage steps closed or made, a stage moved on — get rows too.
+operationsRouter.use(auditTrail());
 
 // The one route that answers while the feature is off — the dashboard
 // already learns this at sign-in; this is for a re-check.
@@ -278,6 +301,7 @@ operationsRouter.get('/setup', async (req, res, next) => {
 operationsRouter.post('/sync', async (req, res, next) => {
   try {
     const r = await fullSync(req.locationId);
+    describeAudit(res, { entityType: 'ops', action: 'ops.sync', detail: r });
     res.json({ ok: true, ...r, sync: await syncState(req.locationId) });
   } catch (err) { sendError(res, next, err, 'POST /api/ops/sync', { locationId: req.locationId }); }
 });
@@ -658,10 +682,12 @@ async function writeThrough(locationId, install, schemas, row, props) {
 operationsRouter.patch('/jobs/:id', async (req, res, next) => {
   try {
     const row = await loadRow(req.locationId, req.params.id);
+    describeAudit(res, { entityType: auditType(row.kind), entityId: row.record_id, action: `${auditType(row.kind)}.update` });
     if (!JOB_KINDS.includes(row.kind)) throw new OpsError('Not a project or remedial', 400);
     const schemas = await getSchemas(req.locationId);
     const props = buildProps(schemas[row.kind], [...JOB_FACTS[row.kind], KINDS[row.kind].number], req.body?.props);
     const install = await installFor(req.locationId);
+    describeAudit(res, { entityType: auditType(row.kind), entityId: row.record_id, action: `${auditType(row.kind)}.update`, detail: { number: row.number, changed: changeSet(row.props, props) } });
     await writeThrough(req.locationId, install, schemas, row, props);
     res.json({ ok: true });
   } catch (err) { sendError(res, next, err, 'PATCH /api/ops/jobs/:id', { locationId: req.locationId, id: req.params.id }); }
@@ -745,7 +771,9 @@ async function makeStepTasks(locationId, install, schemas, jobRow, stageKey) {
     const todo = todoStatusKey(taskSchema);
     if (todo) props.status = todo;
     if (stageOpt) props.stage = stageOpt.key;
-    made.push(await createChildRecord(locationId, install, schemas, jobRow, 'task', props));
+    const step = await createChildRecord(locationId, install, schemas, jobRow, 'task', props);
+    made.push(step);
+    noteAudit({ entityType: 'ops_task', entityId: step?.record_id, action: 'ops_task.auto_create', detail: { job: jobRow.number, title, stage: stageKey, why: 'stage step for the stage the job entered' } });
   }
   return made;
 }
@@ -762,7 +790,7 @@ async function tasksOfJob(locationId, jobRow) {
   });
 }
 
-async function moveStage(locationId, install, schemas, row, stageKey) {
+async function moveStage(locationId, install, schemas, row, stageKey, { auto = false } = {}) {
   const kind = row.kind;
   const stages = stagesOf(schemas[kind], kind);
   const target = findOption(stages, stageKey);
@@ -771,6 +799,7 @@ async function moveStage(locationId, install, schemas, row, stageKey) {
   const warnings = [];
   const closed = await closeOtherStageSteps(locationId, install, schemas, updated, target.key, warnings);
   const made = await makeStepTasksSafely(locationId, install, schemas, updated, target.key, warnings);
+  if (auto) noteAudit({ entityType: auditType(kind), entityId: row.record_id, action: `${auditType(kind)}.auto_advance`, detail: { number: row.number, from: row.stage || null, to: target.key, why: 'every step in the stage was done' } });
   logger.notice({ locationId, id: row.record_id, kind, stage: target.key, steps: made.length, closed }, 'ops: stage moved');
   return { stage: target, stepsMade: made.length, stepsClosed: closed, warnings };
 }
@@ -797,6 +826,7 @@ async function closeOtherStageSteps(locationId, install, schemas, jobRow, stageK
       if (fieldMap(schemas.task).has('completed_date')) props.completed_date = today();
       await writeThrough(locationId, install, schemas, t, props);
       closed += 1;
+      noteAudit({ entityType: 'ops_task', entityId: t.record_id, action: 'ops_task.auto_close', detail: { job: jobRow.number, title: t.props?.task_title || null, stage: t.stage, why: `job moved to ${stageKey}` } });
     } catch (err) {
       logger.warn({ err, task: t.record_id }, 'ops: an earlier stage step was not closed');
     }
@@ -808,10 +838,13 @@ async function closeOtherStageSteps(locationId, install, schemas, jobRow, stageK
 operationsRouter.put('/jobs/:id/stage', async (req, res, next) => {
   try {
     const row = await loadRow(req.locationId, req.params.id);
+    describeAudit(res, { entityType: auditType(row.kind), entityId: row.record_id, action: `${auditType(row.kind)}.stage`, detail: { number: row.number, from: row.stage || null, asked: req.body?.stage ?? null } });
     if (!JOB_KINDS.includes(row.kind)) throw new OpsError('Not a project or remedial', 400);
     const schemas = await getSchemas(req.locationId);
     const install = await installFor(req.locationId);
-    res.json({ ok: true, ...(await moveStage(req.locationId, install, schemas, row, req.body?.stage)) });
+    const r = await moveStage(req.locationId, install, schemas, row, req.body?.stage);
+    describeAudit(res, { entityType: auditType(row.kind), entityId: row.record_id, action: `${auditType(row.kind)}.stage`, detail: { number: row.number, from: row.stage || null, to: r.stage.key, stepsClosed: r.stepsClosed, stepsMade: r.stepsMade, warnings: r.warnings } });
+    res.json({ ok: true, ...r });
   } catch (err) { sendError(res, next, err, 'PUT /api/ops/jobs/:id/stage', { locationId: req.locationId, id: req.params.id }); }
 });
 
@@ -825,7 +858,7 @@ async function advanceIfComplete(locationId, install, schemas, jobRow, stepStage
   if (!stageComplete(tasks, schemas.task, stepStage, { hadSteps: true })) return null;
   const next = nextStage(stagesOf(schemas[jobRow.kind], jobRow.kind), stepStage);
   if (!next) return null;
-  return moveStage(locationId, install, schemas, jobRow, next.key);
+  return moveStage(locationId, install, schemas, jobRow, next.key, { auto: true });
 }
 
 // ── New project (from a won deal, or blank) ──────────────────────────
@@ -864,6 +897,7 @@ operationsRouter.get('/won-deals', async (req, res, next) => {
 
 operationsRouter.post('/projects', async (req, res, next) => {
   const locationId = req.locationId;
+  describeAudit(res, { entityType: 'project', action: 'project.create' });
   try {
     const schemas = await getSchemas(locationId);
     const schema = schemas.project;
@@ -915,6 +949,7 @@ operationsRouter.post('/projects', async (req, res, next) => {
       }
     }
     if (props.project_pipeline_stage) await makeStepTasksSafely(locationId, install, schemas, row, props.project_pipeline_stage, warnings);
+    describeAudit(res, { entityType: 'project', entityId: rec.id, action: 'project.create', detail: { number, fromDeal: opp?.opportunity_id || null, sent: props, warnings } });
     logger.notice({ locationId, project: rec.id, number, fromDeal: opp?.opportunity_id || null }, 'ops: project created');
     res.status(201).json({ id: rec.id, number, warnings });
   } catch (err) { sendError(res, next, err, 'POST /api/ops/projects', { locationId }); }
@@ -924,6 +959,7 @@ operationsRouter.post('/projects', async (req, res, next) => {
 
 operationsRouter.post('/remedials', async (req, res, next) => {
   const locationId = req.locationId;
+  describeAudit(res, { entityType: 'remedial', action: 'remedial.create' });
   try {
     const body = req.body || {};
     const schemas = await getSchemas(locationId);
@@ -975,6 +1011,7 @@ operationsRouter.post('/remedials', async (req, res, next) => {
       try { await link(locationId, install, contactAssoc, row, cid); } catch (err) { logger.warn({ err }, 'ops: remedial contact link failed'); }
     }
     if (props.remedial_pipeline_stage) await makeStepTasksSafely(locationId, install, schemas, row, props.remedial_pipeline_stage, warnings);
+    describeAudit(res, { entityType: 'remedial', entityId: rec.id, action: 'remedial.create', detail: { number, project: project.number, sent: props, contactsLinked: projectContacts.length, warnings } });
     logger.notice({ locationId, remedial: rec.id, number, project: project.record_id }, 'ops: remedial logged');
     res.status(201).json({ id: rec.id, number, warnings });
   } catch (err) { sendError(res, next, err, 'POST /api/ops/remedials', { locationId }); }
@@ -985,6 +1022,7 @@ operationsRouter.post('/remedials', async (req, res, next) => {
 operationsRouter.post('/jobs/:id/contacts', async (req, res, next) => {
   try {
     const row = await loadRow(req.locationId, req.params.id);
+    describeAudit(res, { entityType: auditType(row.kind), entityId: row.record_id, action: `${auditType(row.kind)}.add_contact` });
     if (!JOB_KINDS.includes(row.kind)) throw new OpsError('Not a project or remedial', 400);
     const contactId = String(req.body?.contactId || '');
     if (!contactId) throw new OpsError('Pick a contact', 400, 'contactId');
@@ -993,6 +1031,7 @@ operationsRouter.post('/jobs/:id/contacts', async (req, res, next) => {
     if (!assoc) throw new OpsError('There is no contact link defined for this object in GHL', 409);
     const install = await installFor(req.locationId);
     await link(req.locationId, install, assoc, row, contactId);
+    describeAudit(res, { entityType: auditType(row.kind), entityId: row.record_id, action: `${auditType(row.kind)}.add_contact`, detail: { number: row.number, contactId } });
     res.status(201).json({ ok: true });
   } catch (err) { sendError(res, next, err, 'POST /api/ops/jobs/:id/contacts', { locationId: req.locationId }); }
 });
@@ -1007,6 +1046,7 @@ function labelFromOptions(schema, key, value) {
 
 operationsRouter.post('/jobs/:id/:childPath(tasks|notes|orders|time)', async (req, res, next) => {
   const kind = PATH_KIND[req.params.childPath];
+  describeAudit(res, { entityType: auditType(kind), action: `${auditType(kind)}.create`, detail: { jobId: req.params.id } });
   try {
     const job = await loadRow(req.locationId, req.params.id);
     if (!JOB_KINDS.includes(job.kind)) throw new OpsError('Not a project or remedial', 400);
@@ -1034,6 +1074,7 @@ operationsRouter.post('/jobs/:id/:childPath(tasks|notes|orders|time)', async (re
     if (kind === 'order' && req.body?.supplierId) {
       try { await setSupplier(req.locationId, install, schemas, row, String(req.body.supplierId)); } catch (err) { logger.warn({ err }, 'ops: supplier link failed'); }
     }
+    describeAudit(res, { entityType: auditType(kind), entityId: row.record_id, action: `${auditType(kind)}.create`, detail: { job: job.number, sent: props, supplierId: req.body?.supplierId || null } });
     res.status(201).json({ id: row.record_id });
   } catch (err) { sendError(res, next, err, `POST /api/ops/jobs/:id/${req.params.childPath}`, { locationId: req.locationId }); }
 });
@@ -1073,6 +1114,7 @@ async function parentOf(locationId, child) {
 operationsRouter.patch('/children/:childId', async (req, res, next) => {
   try {
     const row = await loadRow(req.locationId, req.params.childId);
+    describeAudit(res, { entityType: auditType(row.kind), entityId: row.record_id, action: `${auditType(row.kind)}.update` });
     if (!CHILD_KINDS.includes(row.kind)) throw new OpsError('Not a task, note, order line or time entry', 400);
     const schemas = await getSchemas(req.locationId);
     const patch = { ...(req.body?.props || {}) };
@@ -1090,6 +1132,9 @@ operationsRouter.patch('/children/:childId', async (req, res, next) => {
     const install = await installFor(req.locationId);
     // Only the supplier changing is a save too (it is a link, not a field).
     const props = Object.keys(patch).length || !supplierId ? buildProps(schemas[row.kind], CHILD_FIELDS[row.kind], patch) : null;
+    const t = auditType(row.kind);
+    const ticked = row.kind === 'task' && typeof req.body?.done === 'boolean';
+    describeAudit(res, { entityType: t, entityId: row.record_id, action: ticked ? `${t}.${req.body.done ? 'done' : 'reopen'}` : `${t}.update`, detail: { job: row.parent_number || null, title: nameOf(row), changed: changeSet(row.props, props || {}), supplierId } });
     const updated = props ? await writeThrough(req.locationId, install, schemas, row, props) : row;
     if (supplierId) await setSupplier(req.locationId, install, schemas, row, supplierId);
     let advanced = null;
@@ -1103,11 +1148,14 @@ operationsRouter.patch('/children/:childId', async (req, res, next) => {
 operationsRouter.delete('/children/:childId', async (req, res, next) => {
   try {
     const row = await loadRow(req.locationId, req.params.childId);
+    describeAudit(res, { entityType: auditType(row.kind), entityId: row.record_id, action: `${auditType(row.kind)}.delete`, detail: { job: row.parent_number || null, title: nameOf(row) } });
     if (!CHILD_KINDS.includes(row.kind)) throw new OpsError('Not a task, note, order line or time entry', 400);
     const schemas = await getSchemas(req.locationId);
     const install = await installFor(req.locationId);
     await deleteRecord(install, row.object_key, row.record_id);
     await withTenant(req.locationId, (client) => markDeleted(client, req.locationId, row.record_id));
+    // What it was, since it is gone: the row is the only record left.
+    describeAudit(res, { entityType: auditType(row.kind), entityId: row.record_id, action: `${auditType(row.kind)}.delete`, detail: { job: row.parent_number || null, title: nameOf(row), was: row.props } });
     let advanced = null;
     if (row.kind === 'task' && isStepFor(row, row.stage)) {
       advanced = await advanceIfComplete(req.locationId, install, schemas, await parentOf(req.locationId, row), row.stage);
@@ -1144,6 +1192,7 @@ operationsRouter.post('/jobs/:id/refresh', async (req, res, next) => {
   try {
     const row = await loadRow(req.locationId, req.params.id);
     await syncRelationsFor(req.locationId, row.record_id);
+    describeAudit(res, { entityType: auditType(row.kind), entityId: row.record_id, action: `${auditType(row.kind)}.refresh`, detail: { number: row.number } });
     res.json({ ok: true });
   } catch (err) { sendError(res, next, err, 'POST /api/ops/jobs/:id/refresh', { locationId: req.locationId }); }
 });

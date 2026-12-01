@@ -92,6 +92,24 @@ const MAX_ARRAY = 25;
 const MAX_DEPTH = 4;
 const MAX_BODY_CHARS = 4000;
 
+// ── Which hub a row belongs to ───────────────────────────────────────
+//
+// 'operations' for the Operations hub (its routes under /api/ops, its
+// records, and switching it on or off), 'deal_hub' for everything else.
+// Worked out when the log is READ, from the path and the record type, so
+// rows written before this existed are tagged too and nothing is stored
+// twice. HUB_SQL and hubOf must agree; the tests hold them together.
+export const OPS_ENTITY_TYPES = ['project', 'remedial', 'ops_task', 'ops_note', 'order_line', 'time_entry', 'ops'];
+export const HUB_SQL = `CASE WHEN a.path LIKE '/api/ops/%'
+    OR a.entity_type IN (${OPS_ENTITY_TYPES.map((t) => `'${t}'`).join(', ')})
+    OR (a.entity_type = 'feature' AND a.entity_id = 'operations')
+  THEN 'operations' ELSE 'deal_hub' END`;
+export function hubOf({ path, entityType, entityId } = {}) {
+  if (String(path || '').startsWith('/api/ops/') || OPS_ENTITY_TYPES.includes(entityType)) return 'operations';
+  if (entityType === 'feature' && entityId === 'operations') return 'operations';
+  return 'deal_hub';
+}
+
 /** A copy of a request body that is safe and small enough to keep. */
 export function sanitiseBody(value, depth = 0) {
   if (value == null) return value;

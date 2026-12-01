@@ -158,3 +158,15 @@ test('a route can say what it changed, and the changes it made by itself get row
   assert.equal(rows.find((r) => r.action === 'ops_task.done').status, 502)
   assert.equal(rows.some((r) => r.entityId === 'T2'), false)
 });
+
+test('every row says which hub it came from: operations or deal_hub', async () => {
+  const { hubOf } = await import('../auditLog.js');
+  assert.equal(hubOf({ path: '/api/ops/jobs/P1/stage', entityType: 'project' }), 'operations');
+  assert.equal(hubOf({ path: '/api/ops/sync', entityType: 'ops' }), 'operations');
+  // Follow-on rows share their request's path; the record type alone also says it.
+  assert.equal(hubOf({ path: null, entityType: 'ops_task' }), 'operations');
+  assert.equal(hubOf({ path: 'feature/operations', entityType: 'feature', entityId: 'operations' }), 'operations');
+  assert.equal(hubOf({ path: '/api/deals/D1', entityType: 'deal' }), 'deal_hub');
+  assert.equal(hubOf({ path: '/api/tasks', entityType: 'task' }), 'deal_hub');
+  assert.equal(hubOf({ path: '/api/notes/N1', entityType: 'note' }), 'deal_hub');
+});

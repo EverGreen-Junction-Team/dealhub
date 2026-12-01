@@ -1,6 +1,8 @@
 // routes/audit.js — read the audit log (migration 150).
 //
-// GET /api/audit?entityId=&userId=&action=&from=&to=&limit=&before=
+// GET /api/audit?hub=&entityId=&userId=&action=&from=&to=&limit=&before=
+//
+// hub: 'operations' or 'deal_hub' — every entry says which it is (`hub`).
 //
 // Newest first, with the user's name joined in. `before` is the id of the
 // last row of the previous page. Scoped to the session's location by RLS.
@@ -8,6 +10,7 @@
 import express from 'express';
 import { withTenant } from '../db.js';
 import { requireSession } from './auth.js';
+import { HUB_SQL } from '../services/auditLog.js';
 
 export const auditRouter = express.Router();
 auditRouter.use(requireSession);
@@ -22,6 +25,7 @@ auditRouter.get('/', async (req, res, next) => {
   const params = [locationId];
   const add = (sql, v) => { params.push(v); where.push(sql.replace('?', `$${params.length}`)); };
 
+  if (q.hub === 'operations' || q.hub === 'deal_hub') add(`(${HUB_SQL}) = ?`, q.hub);
   if (q.entityId) add('a.entity_id = ?', String(q.entityId));
   if (q.userId) add('a.user_id = ?', String(q.userId));
   if (q.action) add('a.action = ?', String(q.action));
@@ -31,7 +35,7 @@ auditRouter.get('/', async (req, res, next) => {
 
   try {
     const rows = await withTenant(locationId, async (client) => (await client.query(
-      `SELECT a.id, a.at, a.user_id, u.name AS user_name, a.method, a.route, a.path,
+      `SELECT a.id, a.at, a.user_id, u.name AS user_name, a.method, a.route, a.path, ${HUB_SQL} AS hub,
               a.entity_type, a.entity_id, a.action, a.status, a.duration_ms, a.body
          FROM audit_log a
          LEFT JOIN users u ON u.location_id = a.location_id AND u.user_id = a.user_id
@@ -46,6 +50,7 @@ auditRouter.get('/', async (req, res, next) => {
       entries: page.map((r) => ({
         id: String(r.id),
         at: r.at,
+        hub: r.hub,
         userId: r.user_id,
         userName: r.user_name || null,
         method: r.method,

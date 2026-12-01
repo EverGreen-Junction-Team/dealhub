@@ -108,8 +108,19 @@ export function OverviewTab({ d, job, kind, meta, after, say, setTab, edit, show
         <Card title="Key dates" actions={<><button className="ib" onClick={() => setTab('schedule')}>{kind === 'project' ? 'Milestones' : 'Schedule'}</button><button className="ib" onClick={() => edit({ title: 'Key dates', fields: sets.dates })}>Edit</button></>}>
           <div>
             {d.appointments.slice(0, 4).map((a) => <Kv key={a.id} k={a.title} v={fmtDay(a.startsAt)} />)}
-            {sets.dates.filter((k) => f(k) && d.facts[k]).map((k) => <Kv key={k} k={f(k).name} v={fmtDM(d.facts[k])} />)}
-            {d.appointments.length === 0 && !sets.dates.some((k) => d.facts[k]) && <Empty>No dates yet.</Empty>}
+            {/* Deliveries with their state, as the prototype's Key dates
+                (s6/s15): "Part due from workshop · 4 Dec · Not confirmed". */}
+            {d.orders.filter((o) => o.state !== 'client' && (o.facts.delivery_date || o.facts.needed_by_date)).slice(0, 3).map((o) => (
+              <Kv key={o.id} k={o.item} v={<>{fmtDM(o.facts.delivery_date || o.facts.needed_by_date)} <Tone tone={orderTone(o.state)}>{o.status || '–'}</Tone></>} />
+            ))}
+            {sets.dates.filter((k) => f(k) && d.facts[k]).map((k) => (
+              // The next client update, when it is due, is a red "Today" /
+              // "Overdue" (s15) rather than a date that has to be worked out.
+              <Kv key={k} k={f(k).name} v={k === 'next_client_update_due' && d.facts[k] <= todayIso()
+                ? <Tone tone="bad">{d.facts[k] === todayIso() ? 'Today' : 'Overdue'}</Tone>
+                : fmtDM(d.facts[k])} />
+            ))}
+            {d.appointments.length === 0 && !d.orders.length && !sets.dates.some((k) => d.facts[k]) && <Empty>No dates yet.</Empty>}
           </div>
         </Card>
 
@@ -353,7 +364,7 @@ export function MoneyTab({ d, kind, edit, setTab, show }) {
           ))}
         </Card>
       ) : (
-        <Card title="Cost" style={{ gridColumn: 'span 6' }} actions={<button className="ib" onClick={() => edit({ title: 'Cost', fields: sets.money })}>Edit</button>}>
+        <Card title="Cost" chip="Finance and directors only" style={{ gridColumn: 'span 6' }} actions={<button className="ib" onClick={() => edit({ title: 'Cost', fields: sets.money })}>Edit</button>}>
           <div>
             <Kv k="Cost borne by" v={show('cost_borne_by')} />
             <Kv k="Additional payment required?" v={show('additional_payment_required')} />

@@ -330,7 +330,16 @@ export function ScheduleTab({ d, job, kind, meta, onBook }) {
       const date = o.facts.delivery_date || o.facts.needed_by_date
       if (date) list.push({ what: `${o.item} delivery`, who: o.supplier || '–', date, status: o.status || '–', tone: orderTone(o.state) })
     }
-    for (const k of FIELD_SETS[kind].dates) if (d.facts[k] && f(k)) list.push({ what: f(k).name, who: '–', date: d.facts[k], status: d.facts[k] < todayIso() ? 'Past' : 'Planned', tone: 'gr' })
+    for (const k of FIELD_SETS[kind].dates) {
+      if (!d.facts[k] || !f(k)) continue
+      // A client update that is due is not "Past" — it is owed: red, as in
+      // Key dates and the header (s6/s15).
+      if (k === 'next_client_update_due' && d.facts[k] <= todayIso()) {
+        list.push({ what: f(k).name, who: '–', date: d.facts[k], status: d.facts[k] === todayIso() ? 'Today' : 'Overdue', tone: 'bad' })
+        continue
+      }
+      list.push({ what: f(k).name, who: '–', date: d.facts[k], status: d.facts[k] < todayIso() ? 'Past' : 'Planned', tone: 'gr' })
+    }
     return list.sort((a, b) => String(a.date).localeCompare(String(b.date)))
   }, [d, kind, meta]) // eslint-disable-line react-hooks/exhaustive-deps
   return (

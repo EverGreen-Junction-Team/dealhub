@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { opsAPI } from '../../api/operations'
-import { remedialBadge } from './remedialGroups'
+import { remedialBadge, remedialBoardBadge } from './remedialGroups'
 import { Chips, StageBar, Tone, Empty, fmtDM, datesIn, errText, OpsSelect, filterChoices } from './opsKit'
 
 // s3 / s4 · Pipeline — every project (or remedial) by stage.
@@ -84,7 +84,9 @@ function JobCard({ j, onOpen }) {
   // A remedial with nothing wrong shows where it is (prototype s4: "Booked"
   // green, "Ready to book" amber), not a blanket "On track".
   const rb = j.kind === 'remedial' && (j.attention.length === 0 || /reported/i.test(j.stage?.key || ''))
-    ? remedialBadge({ stageKey: j.stage?.key, stageLabel: j.stage?.label, daysOpen: j.daysOpen, late: j.statusTone === 'bad' })
+    ? (j.attention.length === 0
+      ? remedialBoardBadge({ stageKey: j.stage?.key, stageLabel: j.stage?.label, daysOpen: j.daysOpen })
+      : remedialBadge({ stageKey: j.stage?.key, stageLabel: j.stage?.label, daysOpen: j.daysOpen, late: j.statusTone === 'bad' }))
     : null
   const status = rb ? rb.text : datesIn(j.status)
   return (

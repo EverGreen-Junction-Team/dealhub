@@ -175,3 +175,15 @@ test('a filter offers everything it could match: CRM options, record values, and
   assert.deepEqual(filterChoices({ meta, kind: 'task', field: 'task_assignee', values: ['Placeholder user (replace with sign-in emails)'] }), ['Kate', 'Placeholder user (replace with sign-in emails)'])
   assert.deepEqual(filterChoices({ meta: null, kind: 'x', field: 'y', values: ['B', 'a'] }), ['a', 'B'])
 })
+
+test('remedial chips on the Pipeline say what to do, in the prototype\'s colours (s4)', async () => {
+  const { remedialBoardBadge } = await import('../remedialGroups.js')
+  const b = (k, l, d = null) => remedialBoardBadge({ stageKey: k, stageLabel: l, daysOpen: d })
+  assert.deepEqual(b('reported', 'Reported', 9), { tone: 'bad', text: 'Logged 9 days' })
+  assert.deepEqual(b('reported', 'Reported', 0), { tone: 'gr', text: 'Logged today' })
+  assert.deepEqual(b('parts_to_order', 'Parts to order'), { tone: 'wa', text: 'Order today' })
+  assert.deepEqual(b('parts_ordered', 'Parts ordered'), { tone: 'ok', text: 'On track' })
+  assert.deepEqual(b('ready_to_book', 'Ready to book'), { tone: 'wa', text: 'Book visit' })
+  assert.deepEqual(b('visit_booked', 'Visit booked'), { tone: 'ok', text: 'Booked' })
+  assert.deepEqual(b('fixed_and_closed', 'Fixed and closed'), { tone: 'ok', text: 'Fixed' })
+})

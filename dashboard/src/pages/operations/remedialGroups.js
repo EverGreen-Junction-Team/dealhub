@@ -56,3 +56,22 @@ export function remedialBadge({ stageKey = '', stageLabel = '', daysOpen = null,
   if (/booked|fixed|closed/i.test(s)) return { tone: 'ok', text: stageLabel }
   return { tone: 'gr', text: stageLabel || '–' }
 }
+
+/**
+ * A remedial's chip on the Pipeline board (prototype s4), which says what to
+ * DO rather than repeat the column it sits in: "Order today" (parts to
+ * order, amber), "On track" (parts ordered, green), "Book visit" (ready to
+ * book, amber), "Booked" (green), "Fixed" (green); while reported, "Logged
+ * N days" as everywhere else. Only for a remedial with nothing needing
+ * attention — one with a problem shows the problem.
+ */
+export function remedialBoardBadge({ stageKey = '', stageLabel = '', daysOpen = null }) {
+  const s = `${stageKey} ${stageLabel}`
+  if (/reported/i.test(s)) return remedialBadge({ stageKey, stageLabel, daysOpen })
+  if (/to.?order/i.test(s)) return { tone: 'wa', text: 'Order today' }
+  if (/ordered/i.test(s)) return { tone: 'ok', text: 'On track' }
+  if (/ready/i.test(s)) return { tone: 'wa', text: 'Book visit' }
+  if (/booked/i.test(s)) return { tone: 'ok', text: 'Booked' }
+  if (/fixed|closed/i.test(s)) return { tone: 'ok', text: 'Fixed' }
+  return { tone: 'ok', text: 'On track' }
+}

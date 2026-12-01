@@ -196,13 +196,10 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
             {(() => {
               const counts = byWorkshop ? countBy(all, (j) => j.workshop || 'No workshop set') : (data.reasons || []).map((r) => ({ name: r.reason, n: r.n }))
               if (!counts.length) return <Empty>No remedials in the last 90 days.</Empty>
-              const max = Math.max(...counts.map((x) => x.n))
-              return counts.map((r) => (
-                <div key={r.name} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13.5 }}><span>{r.name}</span><b>{r.n}</b></div>
-                  <div className="bar"><i style={{ width: `${(r.n / max) * 100}%` }} /></div>
-                </div>
-              ))
+              // The prototype's plain rows (s14): each reason and its count.
+              return <div>{counts.map((r) => (
+                <div key={r.name} className="kv"><span>{r.name}</span><span>{r.n}</span></div>
+              ))}</div>
             })()}
           </Card>
         </div>

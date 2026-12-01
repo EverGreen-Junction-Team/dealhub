@@ -41,22 +41,28 @@ export async function installFor(locationId) {
 /** Read all six objects' fields and every association from GHL; cache them. */
 export async function refreshSchema(locationId, install = null) {
   const inst = install || await installFor(locationId);
-  const assocs = await fetchAssociations(inst);
+  // The six objects and the association list together, not one after
+  // another: in sequence it was ~13 GHL round trips, ~20 s on a live
+  // sub-account, and a page waited on all of them.
+  const kinds = Object.entries(KINDS);
+  const [assocs, ...fetched] = await Promise.all([
+    fetchAssociations(inst),
+    ...kinds.map(([, spec]) => fetchObjectSchema(inst, spec.objectKey).then(
+      (s) => ({ s }),
+      (err) => {
+        if (err?.response?.status === 404 || err?.response?.status === 400) return { missing: true };
+        throw err;
+      }
+    ))
+  ]);
   const out = {};
   const missing = [];
-  for (const [kind, spec] of Object.entries(KINDS)) {
-    try {
-      const s = await fetchObjectSchema(inst, spec.objectKey);
-      s.associations = assocs.filter((a) => a.firstObjectKey === spec.objectKey || a.secondObjectKey === spec.objectKey);
-      out[kind] = { objectKey: spec.objectKey, ...s };
-    } catch (err) {
-      if (err?.response?.status === 404 || err?.response?.status === 400) {
-        missing.push(spec.objectKey);
-        continue;
-      }
-      throw err;
-    }
-  }
+  kinds.forEach(([kind, spec], i) => {
+    const r = fetched[i];
+    if (r.missing) { missing.push(spec.objectKey); return; }
+    r.s.associations = assocs.filter((a) => a.firstObjectKey === spec.objectKey || a.secondObjectKey === spec.objectKey);
+    out[kind] = { objectKey: spec.objectKey, ...r.s };
+  });
   await withTenant(locationId, async (client) => {
     for (const s of Object.values(out)) await saveSchema(client, locationId, s.objectKey, s);
   });
@@ -64,13 +70,33 @@ export async function refreshSchema(locationId, install = null) {
   return { schemas: out, missing };
 }
 
-/** The cached schemas, refreshed if absent or older than six hours. */
+// One refresh per location at a time: pages opened together while the
+// copy is stale share it rather than each starting its own.
+const refreshing = new Map();
+function refreshOnce(locationId) {
+  if (!refreshing.has(locationId)) {
+    refreshing.set(locationId, refreshSchema(locationId).finally(() => refreshing.delete(locationId)));
+  }
+  return refreshing.get(locationId);
+}
+
+/**
+ * The cached schemas. Older than six hours, the cached copy is still
+ * returned AT ONCE and a fresh one is fetched behind it (a field added in
+ * GHL shows on the next page, not this one) — a page used to wait ~20 s for
+ * that refresh. Only with no copy at all (first visit), or `force` (Set up's
+ * refresh), does the caller wait for GHL.
+ */
 export async function getSchemas(locationId, { force = false } = {}) {
   const cached = await withTenant(locationId, (client) => loadSchemaCache(client, locationId));
   const stale = !cached.project || Object.values(cached).some((s) => Date.now() - new Date(s.refreshedAt).getTime() > SCHEMA_MAX_AGE_MS);
   if (!force && !stale) return cached;
+  if (!force && cached.project) {
+    refreshOnce(locationId).catch((err) => logger.warn({ err, locationId }, 'ops: background schema refresh failed — the cached copy stays'));
+    return cached;
+  }
   try {
-    return (await refreshSchema(locationId)).schemas;
+    return (await refreshOnce(locationId)).schemas;
   } catch (err) {
     if (cached.project) {
       logger.warn({ err, locationId }, 'ops: schema refresh failed — using the cached copy');

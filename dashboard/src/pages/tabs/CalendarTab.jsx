@@ -62,6 +62,9 @@ const CALENDAR_TYPE_SCALE = {
 
   // ── THE CALENDAR IS WHITE, AND THE REST OF DEAL HUB IS NOT ─────────
   //
+  // (Since 1 Dec 2026 the toolbar and rail are grey again, with the
+  // calendar itself still white — see CHROME_SHELL near the end of the file.)
+  //
   // Everywhere else the page is a cool grey (#eef1f5) and white cards sit
   // on it, which is right for a page that IS a stack of cards. A calendar
   // is not: it is one sheet, and the grey only ever showed as a frame
@@ -709,9 +712,9 @@ export default function CalendarTab({
 
   return (
     <CalendarJobsContext.Provider value={jobsCtx}>
-    <Shell style={install ? INSTALL_SHELL : CALENDAR_TYPE_SCALE}>
+    <Shell style={CHROME_SHELL}>
       <style>{REFRESH_CSS}</style>
-      {install && <style>{INSTALL_CSS}</style>}
+      <style>{SWITCH_CSS}</style>
       {/* STICKY. The month grid is six rows tall and the page scrolls behind
           it, which took the date, the view switcher and Book off the top of
           the screen — and the screenshot that reported this had the toolbar
@@ -743,7 +746,7 @@ export default function CalendarTab({
           // It also makes the bar a bar. Sticky chrome that shares the
           // page's own colour does not look pinned, it looks like content
           // that failed to scroll.
-          // The install schedule's chrome is grey (see INSTALL_SHELL).
+          // Grey chrome, white calendar (see CHROME_SHELL).
           background: 'var(--cal-chrome, var(--surface-card))',
           borderBottom: '1px solid var(--border-default)'
         }}
@@ -1108,46 +1111,47 @@ function Toast({ children, tone = 'error' }) {
 // prefers-reduced-motion gets a static tinted bar instead — still visible as
 // "something is happening", with nothing moving. A looping animation is
 // exactly what that setting exists to switch off.
-// ── THE INSTALL SCHEDULE: GREY CHROME, WHITE CALENDAR ────────────────
+// ── GREY CHROME, WHITE CALENDAR ──────────────────────────────────────
 //
-// In the Operations hub every page is the prototype's grey with white
-// sheets on it, and the install schedule follows that: its heading, this
-// toolbar and the rail sit on the grey, and only the calendar itself — the
-// grid or the People board — is white. Deal Hub's own Calendar tab is
-// untouched and stays white throughout (see above).
+// Both calendars — Deal Hub's Calendar tab and the Operations hub's
+// install schedule — have the toolbar and the rail on the page grey, and
+// only the calendar itself (the grid, the month, or the People board) on
+// white, so the sheet you read stands out from the controls around it.
+//
+// This replaces the all-white calendar described at the top of the file.
+// Its reason was real — antd's light-grey switch track vanished on a grey
+// bar — and SWITCH_CSS below answers it directly instead: each switch is
+// its own white, bordered control.
 //
 // --cal-chrome rather than --surface-page, because the grids read
 // --surface-page for their own hour gutters, which belong to the white
 // sheet, not the chrome.
-const OPS_GREY = '#F0F1F4'
-const INSTALL_SHELL = { ...CALENDAR_TYPE_SCALE, background: OPS_GREY, '--cal-chrome': OPS_GREY }
+const CHROME_GREY = '#F0F1F4'
+const CHROME_SHELL = { ...CALENDAR_TYPE_SCALE, background: CHROME_GREY, '--cal-chrome': CHROME_GREY }
 
-// The switches on grey. antd draws a Segmented as a light-grey track with
-// a white thumb, and on the grey bar that track vanished: Day / Week /
-// Month / People read as loose words with one white box among them. Here
-// each switch is a white, bordered control, like Today and the arrows
-// beside it, and the chosen option is the hub's green tint — the same
-// family as Book, a step quieter than it. Scoped to the install
-// schedule's toolbar; Deal Hub's own calendar keeps antd's look.
-const INSTALL_CSS = `
-.ops2 .pp-cal-toolbar .ant-segmented {
+// The switches (Day / Week / Month / People, Everything / Appointments /
+// Blocked time, and the People board's two): white, bordered, like Today
+// and the arrows beside them, with the chosen option in a green tint — the
+// same family as Book, a step quieter than it.
+const SWITCH_CSS = `
+[data-dealhub] .pp-cal-toolbar .ant-segmented {
   background: #FFFFFF;
   border: 1px solid #D5D9E0;
   border-radius: 8px;
   padding: 3px;
   box-shadow: 0 1px 2px rgba(16, 24, 40, .05);
 }
-.ops2 .pp-cal-toolbar .ant-segmented-item { border-radius: 6px; }
-.ops2 .pp-cal-toolbar .ant-segmented-item-selected,
-.ops2 .pp-cal-toolbar .ant-segmented-thumb {
+[data-dealhub] .pp-cal-toolbar .ant-segmented-item { border-radius: 6px; }
+[data-dealhub] .pp-cal-toolbar .ant-segmented-item-selected,
+[data-dealhub] .pp-cal-toolbar .ant-segmented-thumb {
   background: #E3EFE8;
   box-shadow: none;
 }
-.ops2 .pp-cal-toolbar .ant-segmented-item-selected .ant-segmented-item-label {
+[data-dealhub] .pp-cal-toolbar .ant-segmented-item-selected .ant-segmented-item-label {
   color: #1E4634;
   font-weight: 600;
 }
-.ops2 .pp-cal-toolbar .ant-segmented-item:hover:not(.ant-segmented-item-selected) {
+[data-dealhub] .pp-cal-toolbar .ant-segmented-item:hover:not(.ant-segmented-item-selected) {
   background: #F3F5F7;
 }
 `

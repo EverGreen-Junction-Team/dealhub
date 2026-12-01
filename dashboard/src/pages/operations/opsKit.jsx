@@ -86,10 +86,11 @@ export function StageBar({ stages, current, onPick, counts }) {
     <div className="pipe">
       <ol className="stages">
         {stages.map((s, i) => {
-          // The Pipeline's count bar (counts given) is the prototype's s3/s4:
-          // every live stage green, Closed left grey. A job's own bar marks
-          // the stages behind it green and the one it is in dark.
-          const live = counts && !/closed/i.test(`${s.key} ${s.label}`)
+          // The Pipeline's count bar (counts given): green where there are
+          // jobs, grey where there are none — so the busy stages stand out.
+          // A job's own bar marks the stages behind it green and the one it
+          // is in dark.
+          const live = counts && (counts[s.key] || 0) > 0
           const cls = [i < idx || live ? 'd' : '', i === idx ? 'c' : '', onPick ? 'click' : ''].join(' ')
           return (
             <li key={s.key} className={cls} onClick={onPick ? () => onPick(s) : undefined} title={onPick ? `Move to ${s.label}` : s.label}>

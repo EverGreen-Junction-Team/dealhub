@@ -125,6 +125,8 @@ export function Chips({ options, value, onChange }) {
 
 export const Empty = ({ children }) => <p className="empty">{children}</p>
 
+export { filterChoices } from './opsFilters'
+
 // ── Dropdowns: Deal Hub's own, not the browser's ─────────────────────
 //
 // antd Select with Deal Hub's menu (pp-menu), as on the Deals and Tasks

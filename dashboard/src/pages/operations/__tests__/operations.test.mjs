@@ -161,3 +161,17 @@ test('remedials list: grouped by postcode, status, fitter, reason or not at all'
   // Last 90 days only: R3 (January) is left out of the workshop counts.
   assert.deepEqual(countBy(list, (j) => j.workshop, Date.parse('2026-12-01')), [{ name: 'Workshop 1', n: 1 }, { name: 'Workshop 2', n: 1 }])
 })
+
+test('a filter offers everything it could match: CRM options, record values, and the sub-account\'s people', async () => {
+  const { filterChoices } = await import('../opsFilters.js')
+  const meta = {
+    fields: { task: [{ key: 'task_assignee', options: [{ key: 'p', label: 'Placeholder user (replace with sign-in emails)' }, { key: 'k', label: 'Kate' }] }] },
+    users: [{ id: 'U1', name: 'J srini' }, { id: 'U2', name: 'kate' }]
+  }
+  assert.deepEqual(filterChoices({ meta, kind: 'task', field: 'task_assignee', values: ['Antonio', null, ''], people: true }), ['Antonio', 'J srini', 'Kate'])
+  // Not a people filter: no users; the placeholder is never offered from the CRM list.
+  assert.deepEqual(filterChoices({ meta, kind: 'task', field: 'task_assignee', values: [] }), ['Kate'])
+  // A record still set to the placeholder keeps it, through its value.
+  assert.deepEqual(filterChoices({ meta, kind: 'task', field: 'task_assignee', values: ['Placeholder user (replace with sign-in emails)'] }), ['Kate', 'Placeholder user (replace with sign-in emails)'])
+  assert.deepEqual(filterChoices({ meta: null, kind: 'x', field: 'y', values: ['B', 'a'] }), ['a', 'B'])
+})

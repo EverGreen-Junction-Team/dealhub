@@ -253,7 +253,14 @@ operationsRouter.get('/meta', async (req, res, next) => {
       const { rows: [u] } = await client.query('SELECT user_id, name, email FROM users WHERE location_id = $1 AND user_id = $2', [req.locationId, req.session?.userId || '']);
       return u ? { id: u.user_id, name: u.name, email: u.email } : { id: req.session?.userId || null, name: null, email: null };
     });
+    // The sub-account's people, for the hub's people filters (PM, designer,
+    // fitter, who a task is for): a filter lists everyone, not only the
+    // names that happen to be on a record already.
+    const users = await withTenant(req.locationId, async (client) => (await client.query(
+      `SELECT user_id, name FROM users WHERE location_id = $1 AND deleted_at IS NULL AND coalesce(active, true)
+          AND coalesce(name, '') <> '' ORDER BY name`, [req.locationId])).rows.map((u) => ({ id: u.user_id, name: u.name })));
     res.json({
+      users,
       stages: { project: stagesOf(schemas.project, 'project'), remedial: stagesOf(schemas.remedial, 'remedial') },
       fields,
       labels: Object.fromEntries(Object.entries(schemas).map(([k, s]) => [k, s.labels || {}])),

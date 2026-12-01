@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { opsAPI } from '../../api/operations'
-import { Card, Chips, Empty, Tone, Tick, Dialog, Label, FieldInput, fieldOf, fmtDM, todayIso, errText, OpsSelect } from './opsKit'
+import { Card, Chips, Empty, Tone, Tick, Dialog, Label, FieldInput, fieldOf, fmtDM, todayIso, errText, OpsSelect, filterChoices } from './opsKit'
 import { addDays, dueGroup, dueLabel } from './opsDue'
 
 // s24 · Tasks — every task on every project and remedial.
@@ -68,7 +68,7 @@ export default function TasksPage({ meta, onOpenJob, say }) {
       <Chips value={scope} onChange={setScope} options={scopes.map((s) => ({ value: s.value, label: s.label, n: s.value === 'done' ? null : count(s.pred) }))} />
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <OpsSelect prefix="Who" value={who} onChange={setWho}
-          options={[{ value: '', label: 'anyone' }, ...[...new Set(all.map((t) => t.assignee).filter(Boolean))].sort().map((v) => ({ value: v, label: v }))]} />
+          options={[{ value: '', label: 'anyone' }, ...filterChoices({ meta, kind: 'task', field: 'task_assignee', values: all.map((t) => t.assignee), people: true }).map((v) => ({ value: v, label: v }))]} />
         <OpsSelect prefix="On" value={on} onChange={(v) => { setOn(v); setStage('') }} width={210}
           options={[{ value: '', label: 'projects and remedials' }, { value: 'project', label: 'projects' }, { value: 'remedial', label: 'remedials' }]} />
         {/* Projects and remedials have different stages; one alphabetical
@@ -77,7 +77,9 @@ export default function TasksPage({ meta, onOpenJob, say }) {
         <OpsSelect prefix="Stage" value={stage} onChange={setStage} width={170}
           options={[{ value: '', label: 'any' }, ...[['project', 'Projects'], ['remedial', 'Remedials']]
             .filter(([k]) => !on || on === k)
-            .map(([k, label]) => ({ label, options: [...new Set(all.filter((t) => t.job?.kind === k).map((t) => t.stageLabel).filter(Boolean))].sort().map((v) => ({ value: v, label: v })) }))
+            // Every stage, in the order the work goes, then any a task still
+            // carries that the pipeline no longer has.
+            .map(([k, label]) => ({ label, options: [...new Set([...(meta?.stages?.[k] || []).map((s) => s.label), ...all.filter((t) => t.job?.kind === k).map((t) => t.stageLabel)].filter(Boolean))].map((v) => ({ value: v, label: v })) }))
             .filter((g) => g.options.length)]} />
       </div>
       <Card>

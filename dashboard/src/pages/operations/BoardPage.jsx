@@ -1,12 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { opsAPI } from '../../api/operations'
-import { Chips, StageBar, Tone, Empty, fmtDM, loggedText, datesIn, errText, OpsSelect } from './opsKit'
+import { Chips, StageBar, Tone, Empty, fmtDM, loggedText, datesIn, errText, OpsSelect, filterChoices } from './opsKit'
 
 // s3 / s4 · Pipeline — every project (or remedial) by stage.
 
-const uniq = (list) => [...new Set(list.filter(Boolean))].sort()
 
-export default function BoardPage({ onOpenJob }) {
+export default function BoardPage({ meta, onOpenJob }) {
   const [kind, setKind] = useState('project')
   const [mine, setMine] = useState(false)
   const [pm, setPm] = useState('')
@@ -45,9 +44,9 @@ export default function BoardPage({ onOpenJob }) {
         ]} />
         <span style={{ flex: 1 }} />
         <OpsSelect prefix="PM" value={pm} onChange={setPm}
-          options={[{ value: '', label: 'anyone' }, ...uniq((d?.jobs || []).map((j) => j.pm)).map((v) => ({ value: v, label: v }))]} />
+          options={[{ value: '', label: 'anyone' }, ...filterChoices({ meta, kind, field: 'project_manager', values: (d?.jobs || []).map((j) => j.pm), people: true }).map((v) => ({ value: v, label: v }))]} />
         <OpsSelect prefix="Workshop" value={workshop} onChange={setWorkshop}
-          options={[{ value: '', label: 'any' }, ...uniq((d?.jobs || []).map((j) => j.workshop)).map((v) => ({ value: v, label: v }))]} />
+          options={[{ value: '', label: 'any' }, ...filterChoices({ meta, kind, field: 'workshop', values: (d?.jobs || []).map((j) => j.workshop) }).map((v) => ({ value: v, label: v }))]} />
       </div>
 
       {!d ? <Empty>Loading…</Empty> : (

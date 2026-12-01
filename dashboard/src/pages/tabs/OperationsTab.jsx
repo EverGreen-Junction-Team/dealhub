@@ -81,9 +81,7 @@ export default function OperationsTab({ view = 'opsOverview', onNavigate, onOpen
   }
 
   return (
-    // The install schedule is white, like the calendar it carries, so the
-    // heading above it is not a grey band over a white grid.
-    <div className="ops2" style={{ background: !open && view === 'opsSchedule' ? '#FFFFFF' : '#F0F1F4', minHeight: '100%' }}>
+    <div className="ops2" style={{ background: '#F0F1F4', minHeight: '100%' }}>
       <OpsStyles />
       {/* The install schedule is the calendar, full width, with its own
           padding; everything else sits in the prototype's page frame. */}

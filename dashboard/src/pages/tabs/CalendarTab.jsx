@@ -709,7 +709,7 @@ export default function CalendarTab({
 
   return (
     <CalendarJobsContext.Provider value={jobsCtx}>
-    <Shell style={CALENDAR_TYPE_SCALE}>
+    <Shell style={install ? INSTALL_SHELL : CALENDAR_TYPE_SCALE}>
       <style>{REFRESH_CSS}</style>
       {/* STICKY. The month grid is six rows tall and the page scrolls behind
           it, which took the date, the view switcher and Book off the top of
@@ -741,7 +741,8 @@ export default function CalendarTab({
           // It also makes the bar a bar. Sticky chrome that shares the
           // page's own colour does not look pinned, it looks like content
           // that failed to scroll.
-          background: 'var(--surface-card)',
+          // The install schedule's chrome is grey (see INSTALL_SHELL).
+          background: 'var(--cal-chrome, var(--surface-card))',
           borderBottom: '1px solid var(--border-default)'
         }}
       >
@@ -1105,6 +1106,20 @@ function Toast({ children, tone = 'error' }) {
 // prefers-reduced-motion gets a static tinted bar instead — still visible as
 // "something is happening", with nothing moving. A looping animation is
 // exactly what that setting exists to switch off.
+// ── THE INSTALL SCHEDULE: GREY CHROME, WHITE CALENDAR ────────────────
+//
+// In the Operations hub every page is the prototype's grey with white
+// sheets on it, and the install schedule follows that: its heading, this
+// toolbar and the rail sit on the grey, and only the calendar itself — the
+// grid or the People board — is white. Deal Hub's own Calendar tab is
+// untouched and stays white throughout (see above).
+//
+// --cal-chrome rather than --surface-page, because the grids read
+// --surface-page for their own hour gutters, which belong to the white
+// sheet, not the chrome.
+const OPS_GREY = '#F0F1F4'
+const INSTALL_SHELL = { ...CALENDAR_TYPE_SCALE, background: OPS_GREY, '--cal-chrome': OPS_GREY }
+
 const REFRESH_CSS = `
 /* ── A BOOKED SLOT IS COLOURED, AND IT IS ONE COLOUR ─────────────────
  *

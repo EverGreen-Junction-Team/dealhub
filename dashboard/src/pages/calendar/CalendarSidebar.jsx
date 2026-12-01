@@ -138,7 +138,8 @@ export default function CalendarSidebar({
         // both. Google's rail is part of the sheet and separated from the
         // grid by a single rule — so that is what this is now.
         borderRight: '1px solid var(--border-default)',
-        background: 'var(--surface-card)',
+        // Grey on the install schedule, white on Deal Hub's calendar.
+        background: 'var(--cal-chrome, var(--surface-card))',
         padding: 'var(--space-3) var(--space-4) var(--space-5) 0',
 
         // ── THE RAIL OWNS ITS OWN RHYTHM ───────────────────────────

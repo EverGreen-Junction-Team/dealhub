@@ -405,8 +405,8 @@ test('a stage move leaves behind only other stages\' open steps', () => {
 test('job timeline: ops notes and time as Deal Hub timeline rows, grouped for the chips', () => {
   const note = ops.opsNoteRow({ id: 'n1', title: 'Spoke to client', type: 'Client update', by: 'Kate', date: '2026-11-20', facts: { note_body: 'All fine' } });
   assert.equal(note.channel, 'NOTE'); assert.equal(note.kind, 'note'); assert.equal(note.title, 'Spoke to client · Client update'); assert.equal(note.body, 'All fine');
-  const time = ops.opsTimeRow({ id: 't1', hours: 3, activity: 'Fitting', person: 'Antonio', date: '2026-11-21' });
-  assert.equal(time.event, true); assert.equal(time.body, '3.0 hrs · Fitting · Antonio');
+  const time = ops.opsTimeRow({ id: 't1', title: 'Fitting · 3 hrs', hours: 3, activity: 'Fitting', person: 'Antonio', date: '2026-11-21', facts: { entry_description: 'Hung doors' } });
+  assert.equal(time.event, true); assert.equal(time.body, '3.0 hrs · Fitting · Antonio · Hung doors');
   assert.equal(ops.timelineGroup(note), 'team'); assert.equal(ops.timelineGroup(time), 'team');
   assert.equal(ops.timelineGroup({ channel: 'CALL' }), 'calls');
   assert.equal(ops.timelineGroup({ channel: 'EMAIL' }), 'client');

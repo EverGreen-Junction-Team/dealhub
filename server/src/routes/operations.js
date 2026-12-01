@@ -580,7 +580,9 @@ export function opsTimeRow(t) {
   return {
     id: `opstime-${t.id}`, channel: 'ACTIVITY', channelIcon: 'schedule', ts: t.date || t.createdAt,
     event: true, eventLabel: 'Time logged',
-    body: [`${hrs} hrs`, t.activity, t.person, t.title].filter(Boolean).join(' · '),
+    // The entry's DESCRIPTION, not its title: titles are often written as
+    // "Ordering · 2.5 hrs", which repeated the hours and activity on the line.
+    body: [`${hrs} hrs`, t.activity, t.person, t.facts?.entry_description].filter(Boolean).join(' · '),
     attachments: [], readable: true, included: true
   };
 }

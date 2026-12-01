@@ -266,7 +266,10 @@ export default function ResourceBoard({
         background: 'var(--surface-card)'
       }}
     >
-      <div style={{ display: 'flex', minWidth: 'fit-content' }}>
+      {/* At least the box's width, so two or three people share the whole
+          board instead of sitting in a strip at its left with the rest
+          blank; wider than the box when there are many, and it scrolls. */}
+      <div style={{ display: 'flex', minWidth: 'fit-content', width: '100%' }}>
         {/* The hour gutter. Sticky, so the times stay readable when a board
             with eight reps is scrolled sideways. */}
         <div
@@ -330,6 +333,7 @@ export default function ResourceBoard({
             style={{
               display: 'flex',
               flexDirection: days > 1 ? 'column' : 'row',
+              flex: '1 0 auto',
               // A heavier rule between days than between people, so a
               // three-day board reads as three days of columns rather than
               // one undifferentiated wall.
@@ -363,7 +367,7 @@ export default function ResourceBoard({
                 )}
               </div>
             )}
-            <div style={{ display: 'flex' }}>
+            <div style={{ display: 'flex', flex: '1 0 auto' }}>
             {columns.map((col) => {
               const key = cellKey(day, col.id === UNASSIGNED ? null : col.id)
               const items = cells.get(key) || []
@@ -378,7 +382,9 @@ export default function ResourceBoard({
                 <div
                   key={col.id}
                   style={{
-                    width: COLUMN_W, flex: `0 0 ${COLUMN_W}px`,
+                    // COLUMN_W is the least a column gets; spare width is
+                    // shared out, so a few people fill the board.
+                    minWidth: COLUMN_W, flex: `1 0 ${COLUMN_W}px`,
                     borderRight: '1px solid var(--border-default)'
                   }}
                 >

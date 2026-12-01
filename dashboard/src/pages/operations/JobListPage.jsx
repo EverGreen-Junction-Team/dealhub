@@ -52,7 +52,7 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
     const q = search.trim().toLowerCase()
     return all.filter((j) => (!mine || j.mine)
       && Object.entries(filters).every(([k, v]) => !v || (k === 'stage' ? j.stage?.key === v : j[k] === v))
-      && (!q || [j.number, j.name, j.address, j.postcode].some((x) => String(x || '').toLowerCase().includes(q))))
+      && (!q || [j.number, j.name, j.address, j.postcode, j.client?.name].some((x) => String(x || '').toLowerCase().includes(q))))
   }, [all, mine, filters, search])
   const live = rows.filter((j) => !j.closed)
 
@@ -102,16 +102,20 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
         { value: 'all', label: 'All', n: all.filter((j) => !j.closed).length }
       ]} />
       <span style={{ flex: 1 }} />
-      {isProject ? (
-        <>
-          <OpsSelect prefix="Stage" value={filters.stage || ''} onChange={setF('stage')} width={180}
-            options={[{ value: '', label: 'any' }, ...(data?.stages || []).map((s) => ({ value: s.key, label: s.label }))]} />
-          {[['pm', 'PM'], ['leadDesigner', 'Lead designer'], ['workshop', 'Workshop'], ['installTeam', 'Install team']].map(([k, label]) => (
-            <OpsSelect key={k} prefix={label} value={filters[k] || ''} onChange={setF(k)}
-              options={[{ value: '', label: 'any' }, ...uniq(all.map((j) => j[k])).map((v) => ({ value: v, label: v }))]} />
-          ))}
-        </>
-      ) : null}
+    </div>
+  )
+
+  // The projects list's own toolbar, inside its card as in the prototype (s5).
+  const projectTools = (
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+      <input className="inp" type="search" placeholder="Search job no., address or client" value={search}
+        onChange={(e) => setSearch(e.target.value)} style={{ minWidth: 280, flex: '0 1 320px' }} aria-label="Search projects" />
+      <OpsSelect prefix="Stage" value={filters.stage || ''} onChange={setF('stage')} width={180}
+        options={[{ value: '', label: 'any' }, ...(data?.stages || []).map((s) => ({ value: s.key, label: s.label }))]} />
+      {[['pm', 'PM'], ['leadDesigner', 'Lead designer'], ['workshop', 'Workshop'], ['installTeam', 'Install team']].map(([k, label]) => (
+        <OpsSelect key={k} prefix={label} value={filters[k] || ''} onChange={setF(k)}
+          options={[{ value: '', label: 'any' }, ...uniq(all.map((j) => j[k])).map((v) => ({ value: v, label: v }))]} />
+      ))}
     </div>
   )
 
@@ -136,6 +140,7 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
       {filtersBar}
       {!data ? <Empty>Loading…</Empty> : isProject ? (
         <Card>
+          {projectTools}
           <div className="scroll">
             <div style={{ minWidth: 1100 }}>
               <div className="row rh" style={{ gridTemplateColumns: COLS_P }}>
@@ -148,7 +153,7 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
                 <div key={j.id} className="row" style={{ gridTemplateColumns: COLS_P }}>
                   <span><button className="link" onClick={() => onOpenJob({ id: j.id, kind: 'project' })}>{j.number}</button><span className="muted"> · {[j.address, j.postcode].filter(Boolean).join(' · ') || '–'}</span></span>
                   <span>{j.client?.name || '–'}</span>
-                  <span>{j.stage?.label || '–'}</span>
+                  <span>{j.stage ? <StageChip stage={j.stage} closed={j.closed} /> : '–'}</span>
                   <span>{j.workshop || '–'}</span>
                   <span>{j.visits?.firstFix ? fmtDM(j.visits.firstFix) : '–'}</span>
                   <span>{deliveriesText(j.deliveries)}</span>
@@ -233,3 +238,11 @@ function deliveriesText(d) {
   return `${d.confirmed} of ${d.total} confirmed`
 }
 
+
+// A project's stage in the list: the prototype's green chip (s5), the same
+// for every live stage; a closed one is plain grey.
+function StageChip({ stage, closed }) {
+  return closed
+    ? <span className="gr">{stage.label}</span>
+    : <span className="gr" style={{ background: '#E2EFE8', color: '#24543F' }}>{stage.label}</span>
+}

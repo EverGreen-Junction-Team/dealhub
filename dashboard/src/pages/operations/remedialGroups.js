@@ -38,3 +38,21 @@ export function groupByPostcode(list) {
   }
   return [...m.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
 }
+
+/**
+ * A remedial's status chip, the same on the Overview, the Remedials list,
+ * the Pipeline and a project's Remedials card (prototype s2/s4/s14):
+ * "Logged N days" while reported — red from a week on, grey before;
+ * "Ready to book" amber; a booked visit or a fix green; red for anything
+ * late; otherwise the stage in grey.
+ */
+export function remedialBadge({ stageKey = '', stageLabel = '', daysOpen = null, late = false }) {
+  const s = `${stageKey} ${stageLabel}`
+  if (/reported/i.test(s) && daysOpen != null) {
+    return { tone: daysOpen >= 7 ? 'bad' : 'gr', text: daysOpen === 0 ? 'Logged today' : `Logged ${daysOpen} day${daysOpen === 1 ? '' : 's'}` }
+  }
+  if (late) return { tone: 'bad', text: stageLabel || '–' }
+  if (/ready/i.test(s)) return { tone: 'wa', text: stageLabel }
+  if (/booked|fixed|closed/i.test(s)) return { tone: 'ok', text: stageLabel }
+  return { tone: 'gr', text: stageLabel || '–' }
+}

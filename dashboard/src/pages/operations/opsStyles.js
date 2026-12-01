@@ -6,7 +6,7 @@
 // whatever one cell holds (a long address used to shift a whole row).
 export const OPS2_CSS = `
 .ops2{font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#1B1F24}
-.ops2 a{color:#3D7B5E;cursor:pointer}
+.ops2 a{color:#2F6B50;cursor:pointer}
 .ops2 a:hover{color:#24543F}
 .ops2 .wrap{max-width:none;margin:0;padding:20px 20px 32px 20px;display:flex;flex-direction:column;gap:16px;box-sizing:border-box}
 .ops2 .crumb{margin:0;font-size:13px;color:#5B6370}
@@ -18,7 +18,7 @@ export const OPS2_CSS = `
 .ops2 .wa{background:#FDF1D6;color:#7A5300}
 .ops2 .bad{background:#FDECEA;color:#8C1D13}
 .ops2 .gr{background:#ECEEF2;color:#3B4048}
-.ops2 .card{display:flex;flex-direction:column;gap:12px;background:#FFFFFF;border-radius:14px;border:1px solid #E3E5EA;box-shadow:0 1px 3px rgba(16,24,40,.08);padding:16px 18px;min-width:0;box-sizing:border-box}
+.ops2 .card{display:flex;flex-direction:column;gap:12px;background:#FFFFFF;border-radius:14px;border:1px solid #E3E5EA;box-shadow:0 1px 2px rgba(16,24,40,.05);padding:16px 18px;min-width:0;box-sizing:border-box}
 .ops2 .card-h{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .ops2 .row{display:grid;gap:10px;align-items:center;padding:9px 0;border-top:1px solid #ECEEF2;font-size:13.5px}
 .ops2 .row>*{min-width:0}
@@ -73,10 +73,10 @@ export const OPS2_CSS = `
 .ops2 .k{background:#F7F8FA;border:1px solid #ECEEF2;border-radius:10px;padding:12px}
 .ops2 .k b{display:block;font-size:22px;font-weight:700;margin-top:2px}
 .ops2 .pay{display:inline-flex;gap:4px}
-.ops2 .pay span{font-size:11px;font-weight:600;padding:2px 6px;border-radius:5px}
+.ops2 .pay span{font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:6px}
 .ops2 .pay .paid{background:#E3F3E8;color:#146B33}
 .ops2 .pay .raised{background:#FDF1D6;color:#7A5300}
-.ops2 .pay .none{background:#ECEEF2;color:#5B6370}
+.ops2 .pay .none{background:#ECEEF2;color:#3B4048}
 .ops2 .tick{width:20px;height:20px;border-radius:5px;border:1.5px solid #9AA1AC;background:#FFFFFF;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;flex:none}
 .ops2 .tick.on{background:#3D7B5E;border-color:#3D7B5E;color:#FFFFFF}
 .ops2 .tick:disabled{opacity:.5;cursor:default}
@@ -85,9 +85,11 @@ export const OPS2_CSS = `
 .ops2 .grp{font-size:12.5px;font-weight:700;color:#3B4048;background:#F4F5F7;border-radius:6px;padding:7px 10px;margin-top:6px}
 .ops2 .del{font:inherit;font-size:12px;font-weight:600;padding:3px 9px;border-radius:6px;border:1px solid #D5D9E0;background:#FFFFFF;color:#8C1D13;cursor:pointer;white-space:nowrap}
 .ops2 .del:disabled{opacity:.55;cursor:default}
-.ops2 .link{background:none;border:none;padding:0;font:inherit;color:#24543F;font-weight:600;cursor:pointer;text-align:left}
+.ops2 .link{background:none;border:none;padding:0;font:inherit;color:#2F6B50;font-weight:600;cursor:pointer;text-align:left}
 .ops2 .link:hover{text-decoration:underline}
 .ops2 .muted{color:#5B6370}
+.ops2 .struck{text-decoration:line-through;color:#8A919C}
+.ops2 .card.alert{border-color:#E7A8A1}
 .ops2 .form2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .ops2 .bar{height:8px;border-radius:999px;background:#ECEEF2;overflow:hidden}
 .ops2 .bar i{display:block;height:100%;background:#3D7B5E}

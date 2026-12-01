@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { opsAPI } from '../../api/operations'
-import { Card, Chips, Tone, Empty, Payments, fmtDM, loggedText, datesIn, errText, OpsSelect, filterChoices } from './opsKit'
+import { Card, Chips, Tone, Empty, Payments, fmtDM, datesIn, errText, OpsSelect, filterChoices } from './opsKit'
 import { NewProjectDialog, LogRemedialDialog } from './OpsDialogs'
 import BoardPage from './BoardPage'
-import { GROUPINGS, groupRemedials, countBy } from './remedialGroups'
+import { GROUPINGS, groupRemedials, countBy, remedialBadge } from './remedialGroups'
 
 // s5 · Projects list, s14 · Remedials list.
 
@@ -150,7 +150,7 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
                 : 'No live projects match these filters.'}</Empty>}
               {[...live].sort((a, b) => String(a.visits?.firstFix || '9999').localeCompare(String(b.visits?.firstFix || '9999'))).map((j) => (
                 <div key={j.id} className="row" style={{ gridTemplateColumns: COLS_P }}>
-                  <span><button className="link" onClick={() => onOpenJob({ id: j.id, kind: 'project' })}>{j.number}</button><span className="muted"> · {[j.address, j.postcode].filter(Boolean).join(' · ') || '–'}</span></span>
+                  <span><button className="link" style={{ fontWeight: 400 }} onClick={() => onOpenJob({ id: j.id, kind: 'project' })}><strong>{j.number}</strong> · {[j.address, j.postcode].filter(Boolean).join(' · ') || '–'}</button></span>
                   <span>{j.client?.name || '–'}</span>
                   <span>{j.stage ? <StageChip stage={j.stage} closed={j.closed} /> : '–'}</span>
                   <span>{j.workshop || '–'}</span>
@@ -182,9 +182,7 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
                         <span>{j.reason || '–'}</span>
                         <span>{j.assignedTo || '–'}</span>
                         <span>{j.visits?.next ? fmtDM(j.visits.next.startsAt) : '–'}</span>
-                        <Tone tone={/ready/i.test(j.stage?.key || '') ? 'wa' : j.statusTone === 'bad' ? 'bad' : 'gr'}>
-                          {/reported/i.test(j.stage?.key || '') && j.daysOpen != null ? loggedText(j.daysOpen) : j.stage?.label || '–'}
-                        </Tone>
+                        {(() => { const b = remedialBadge({ stageKey: j.stage?.key, stageLabel: j.stage?.label, daysOpen: j.daysOpen, late: j.statusTone === 'bad' }); return <Tone tone={b.tone}>{b.text}</Tone> })()}
                       </div>
                     ))}
                   </React.Fragment>

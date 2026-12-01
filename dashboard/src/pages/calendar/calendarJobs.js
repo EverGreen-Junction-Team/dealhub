@@ -7,16 +7,20 @@
 // from the Operations hub write it that way; anything else is "not linked".
 
 // The visit types the install schedule colours by (prototype s23's legend).
+// `colour` is the visit's own colour (legend, calendar index); `bar` is how
+// the install schedule draws the booking, from the prototype's s23 bars:
+// solid for the main visits, a pink outlined bar for a remedial and a grey
+// dashed one for a booking with no job.
 export const VISIT_TYPES = [
-  { key: 'first_fix',  label: '1st fix',            colour: '#24543F', re: /\b(1st|first)\s*fix/i },
-  { key: 'second_fix', label: '2nd fix',            colour: '#6FAF8F', re: /\b(2nd|second)\s*fix/i },
-  { key: 'painting',   label: 'Painting',           colour: '#845C33', re: /\bpaint/i },
-  { key: 'survey',     label: 'Survey / site visit', colour: '#3B6FB6', re: /survey|site\s*visit|pre-?install|handover/i },
-  { key: 'delivery',   label: 'Delivery',           colour: '#3730A3', re: /deliver/i },
-  { key: 'remedial',   label: 'Remedial',           colour: '#C0504D', re: /remedial|snag|fitter\s*visit/i }
+  { key: 'first_fix',  label: '1st fix',            colour: '#24543F', bar: { fill: '#24543F', text: '#FFFFFF' }, re: /\b(1st|first)\s*fix/i },
+  { key: 'second_fix', label: '2nd fix',            colour: '#A9D3BE', bar: { fill: '#A9D3BE', text: '#12301F' }, re: /\b(2nd|second)\s*fix/i },
+  { key: 'painting',   label: 'Painting',           colour: '#845C33', bar: { fill: '#845C33', text: '#FFFFFF' }, re: /\bpaint/i },
+  { key: 'survey',     label: 'Survey / site visit', colour: '#3B6FB6', bar: { fill: '#3B6FB6', text: '#FFFFFF' }, re: /survey|site\s*visit|pre-?install|handover/i },
+  { key: 'delivery',   label: 'Delivery',           colour: '#3730A3', bar: { fill: '#3730A3', text: '#FFFFFF' }, re: /deliver/i },
+  { key: 'remedial',   label: 'Remedial',           colour: '#C0504D', bar: { fill: '#FDECEA', text: '#8C1D13', border: '1px solid #E7A8A1' }, re: /remedial|snag|fitter\s*visit/i }
 ]
-export const OTHER_JOB_VISIT = { key: 'other', label: 'Other job visit', colour: '#3D7B5E' }
-export const NOT_LINKED = { key: 'none', label: 'Not linked to a job', colour: '#9AA1AC' }
+export const OTHER_JOB_VISIT = { key: 'other', label: 'Other job visit', colour: '#3D7B5E', bar: { fill: '#E2EFE8', text: '#24543F' } }
+export const NOT_LINKED = { key: 'none', label: 'Not linked to a job', colour: '#9AA1AC', bar: { fill: '#E6E8ED', text: '#3B4048', border: '1px dashed #9AA1AC' } }
 
 // What the booking form offers, in the order the work goes.
 export const BOOKABLE_VISITS = ['Survey', 'Pre-installation site visit', '1st fix', '2nd fix', 'Painting', 'Delivery', 'Handover', 'Fitter visit']

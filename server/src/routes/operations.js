@@ -370,7 +370,8 @@ operationsRouter.get('/overview', async (req, res, next) => {
       const job = jobForTitle(a.title, jobsByNumber);
       return job ? {
         id: a.appointment_id, job: brief(job), title: a.title, startsAt: a.starts_at, endsAt: a.ends_at,
-        team: a.assigned_user_name, ready: job.attention.length === 0, readyLabel: job.attention[0]?.problem || 'Ready'
+        team: a.assigned_user_name, ready: job.attention.length === 0, readyLabel: job.attention[0]?.problem || 'Ready',
+        readyTone: job.attention.length === 0 ? 'ok' : job.attention.some((x) => x.late || x.severe) ? 'bad' : 'wa'
       } : null;
     }).filter(Boolean).filter((a) => !mineOnly || jobsByNumber.get(a.job.number)?.mine);
     const firstFixes = appts.filter((a) => /1st\s*fix|first\s*fix/i.test(a.title));

@@ -17,6 +17,17 @@ export function dueGroup(t, today) {
   return 'Later'
 }
 
+/**
+ * On a job's own pages (prototype s6/s7/s15/s16) the badge is sharper than
+ * on the Tasks page: due today is red, due this week amber ("Due Fri").
+ */
+export function jobDueLabel(t, today) {
+  const b = dueLabel(t, today)
+  if (b.text === 'Today') return { tone: 'bad', text: 'Today' }
+  if (b.tone === 'gr' && t.due && !t.done && b.text !== 'To do') return { tone: 'wa', text: `Due ${b.text}` }
+  return b
+}
+
 /** The status badge: "2 days late", "Today", "Fri", "To do", "Done". */
 export function dueLabel(t, today) {
   if (t.done) return { tone: 'ok', text: 'Done' }

@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react'
 import { opsAPI } from '../../api/operations'
 import MarkdownAnswer from '../dealhub/MarkdownAnswer'
-import { Card, Chips, Empty, Tone, fmtDay, fmtDM, fmtLong, fmtMoney, greeting, firstName, datesIn, loggedText, errText } from './opsKit'
+import { remedialBadge } from './remedialGroups'
+import { Card, Chips, Empty, Tone, fmtDay, fmtDM, fmtLong, fmtMoney, greeting, firstName, datesIn, errText } from './opsKit'
 
 // s2 · Operations overview — this week across every job.
 
@@ -37,10 +38,10 @@ export default function OverviewPage({ meName, onOpenJob, onNavigate, onBook }) 
       <div className="kpis">
         <Kpi label="Live projects" n={k?.liveProjects} sub={k ? `of ${k.totalProjects}` : ''} onClick={() => onNavigate('opsProjects')} />
         <Kpi label="1st fixes · next 14 days" n={k?.firstFixes} sub={k ? `${k.firstFixesNotReady} not ready` : ''} />
-        <Kpi label="Deliveries at risk" n={k?.deliveriesAtRisk} sub="not confirmed or overdue" />
+        <Kpi label="Deliveries at risk" n={k?.deliveriesAtRisk} sub="not confirmed or overdue" color={k?.deliveriesAtRisk ? '#8C1D13' : null} />
         <Kpi label="Still to book" n={k?.stillToBook} sub="visits and services" />
         <Kpi label="Open remedials" n={k?.openRemedials} sub={k ? `${k.readyToBook} ready to book` : ''} onClick={() => onNavigate('opsRemedials')} />
-        <Kpi label="Client updates due" n={k?.clientUpdatesDue} sub="projects and remedials" />
+        <Kpi label="Client updates due" n={k?.clientUpdatesDue} sub="projects and remedials" color={k?.clientUpdatesDue ? '#7A5300' : null} />
       </div>
 
       <div className="g12">
@@ -52,7 +53,7 @@ export default function OverviewPage({ meName, onOpenJob, onNavigate, onBook }) 
               <div key={i} className="row" style={{ gridTemplateColumns: '150px 1fr 150px 110px' }}>
                 <button className="link" onClick={() => open(a.job)}>{a.job.number}</button>
                 <span>{datesIn(a.problem)}{a.more > 0 && <span className="muted"> · +{a.more} more</span>}</span>
-                <span className={a.late ? 'bad' : 'muted'}>{datesIn(a.deadlineLabel)}</span>
+                <span>{datesIn(a.deadlineLabel)}</span>
                 <span><button className="ib" onClick={() => open(a.job)}>{a.action}</button></span>
               </div>
             ))}
@@ -80,7 +81,7 @@ export default function OverviewPage({ meName, onOpenJob, onNavigate, onBook }) 
                 <span>{a.title.replace(a.job.number, '').replace(/^[\s·:–-]+/, '') || a.title}</span>
                 <span>{fmtDay(a.startsAt)}</span>
                 <span>{a.team || '–'}</span>
-                <span><span className={a.ready ? 'ok' : 'wa'} style={{ whiteSpace: 'normal' }}>{datesIn(a.readyLabel)}</span></span>
+                <span><span className={a.readyTone || (a.ready ? 'ok' : 'wa')} style={{ whiteSpace: 'normal' }}>{datesIn(a.readyLabel)}</span></span>
               </div>
             ))}
         </Card>
@@ -104,12 +105,12 @@ export default function OverviewPage({ meName, onOpenJob, onNavigate, onBook }) 
               <div key={r.job.id} className="row" style={{ gridTemplateColumns: '150px 1fr 130px' }}>
                 <button className="link" onClick={() => open(r.job)}>{r.job.number}</button>
                 <span>{r.issue || '–'}</span>
-                <Tone tone={/ready/i.test(r.status) ? 'wa' : 'gr'}>{/reported/i.test(r.status) && r.daysOpen != null ? loggedText(r.daysOpen) : r.status}</Tone>
+                {(() => { const b = remedialBadge({ stageLabel: r.status, daysOpen: r.daysOpen }); return <Tone tone={b.tone}>{b.text}</Tone> })()}
               </div>
             ))}
         </Card>
 
-        <Card title="6 · Invoices this month" sub="Order and final invoices dated this month" style={{ gridColumn: 'span 6' }}>
+        <Card title="6 · Invoices this month" chip="Order and final invoices dated this month" style={{ gridColumn: 'span 6' }}>
           <div className="row rh" style={{ gridTemplateColumns: '150px 1fr 110px 130px' }}><span>Job</span><span>Invoice</span><span>Expected</span><span>Status</span></div>
           {!data ? <Empty>Loading…</Empty> : data.invoices.length === 0 ? <Empty>No invoices dated this month.</Empty>
             : data.invoices.map((v, i) => (
@@ -117,7 +118,7 @@ export default function OverviewPage({ meName, onOpenJob, onNavigate, onBook }) 
                 <button className="link" onClick={() => open(v.job)}>{v.job.number}</button>
                 <span>{v.invoice}{v.amount != null ? ` · ${fmtMoney(v.amount)}` : ''}</span>
                 <span>{fmtDM(v.date)}</span>
-                <Tone tone={v.state === 'paid' ? 'ok' : v.state === 'raised' ? 'wa' : 'gr'}>{v.status}</Tone>
+                <Tone tone={v.state === 'paid' ? 'ok' : v.state === 'raised' ? 'bad' : 'gr'}>{v.status}</Tone>
               </div>
             ))}
         </Card>
@@ -130,11 +131,11 @@ export default function OverviewPage({ meName, onOpenJob, onNavigate, onBook }) 
   )
 }
 
-function Kpi({ label, n, sub, onClick }) {
+function Kpi({ label, n, sub, onClick, color }) {
   return (
     <button type="button" className="kpi" onClick={onClick} style={onClick ? undefined : { cursor: 'default' }}>
       <p className="kl">{label}</p>
-      <p className="kn">{n ?? '–'}</p>
+      <p className="kn" style={color ? { color } : undefined}>{n ?? '–'}</p>
       <p className="ks">{sub}</p>
     </button>
   )

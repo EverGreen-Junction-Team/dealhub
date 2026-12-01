@@ -5,6 +5,7 @@ import { clockTime, inZone } from '../../utils/calendarTime'
 import { offsetY } from './pointer'
 import { BLOCKED_HATCH, hasCalendarColour } from './calendarColours'
 import { CalendarJobsContext } from './CalendarJobsContext'
+import { visitTypeOf } from './calendarJobs'
 
 // One booking on the board.
 //
@@ -97,6 +98,9 @@ export default function AppointmentCard({
   // opens the job; elsewhere the deal keeps the click and the job its line.
   const jobsCtx = useContext(CalendarJobsContext)
   const job = !isBlocked && jobsCtx ? jobsCtx.jobOf(whole) : null
+  // The install schedule draws a live booking as the prototype's solid bar
+  // in its visit's colours (s23); everywhere else keeps the wash below.
+  const installBar = tinted && !isBlocked && jobsCtx?.install ? visitTypeOf(a.title, job).bar : null
   const opensJob = Boolean(job && jobsCtx?.install)
 
   const label = isBlocked
@@ -288,7 +292,16 @@ export default function AppointmentCard({
           boxSizing: 'border-box',
           fontSize: 'var(--text-xs)',
           lineHeight: 'var(--leading-snug)',
-          color: 'var(--text-body)'
+          color: 'var(--text-body)',
+          // The install schedule's solid bar (see installBar), laid over the
+          // wash above so Deal Hub's own calendar is untouched. The card's
+          // text reads the --text-* variables, so a dark bar gets light text.
+          ...(installBar ? {
+            background: installBar.fill,
+            border: installBar.border || `1px solid ${installBar.fill}`,
+            color: installBar.text,
+            '--text-heading': installBar.text, '--text-body': installBar.text, '--text-muted': installBar.text, '--text-faint': installBar.text
+          } : {})
         }}
       >
         {menuActions.some((x) => x.onClick) && !busy && (
@@ -372,7 +385,10 @@ export default function AppointmentCard({
                 ? (
                   // The job, and whether it is ready: the one thing a
                   // dispatcher looks for on an install booking.
-                  <span style={{ color: job.notReady ? '#8C1D13' : 'var(--text-body)', fontWeight: job.notReady ? 600 : 400 }}>
+                  // On a solid install bar the warning takes the bar's own
+                  // text colour (red on dark green cannot be read); the ⚠
+                  // and the weight still mark it.
+                  <span style={{ color: job.notReady && !installBar ? '#8C1D13' : 'var(--text-body)', fontWeight: job.notReady ? 600 : 400 }}>
                     {(jobsCtx?.install
                       ? [job.postcode, job.notReady ? `⚠ ${job.notReady}` : 'Ready']
                       // Elsewhere the owner keeps its place on views that mix

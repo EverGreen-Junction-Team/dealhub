@@ -53,14 +53,19 @@ export const Tone = ({ tone = 'gr', children }) => <span className={tone}>{child
 
 /** An order line's state → badge tone. */
 export const orderTone = (state) => ({ ok: 'ok', waiting: 'wa', to_order: 'gr', to_book: 'wa', client: 'gr' }[state] || 'gr')
+/** The orders tab's own tones (prototype s8): a line still not confirmed is
+ *  red there, one still to order amber; the schedule keeps orderTone. */
+export const orderLineTone = (state) => ({ ok: 'ok', waiting: 'bad', to_order: 'wa', to_book: 'wa', client: 'gr' }[state] || 'gr')
 
-export function Card({ title, sub, actions, children, style, className = '' }) {
+// chip: a short grey fact beside the title, as the prototype's card headers
+// carry them ("3 of 7 done", "Total 9.5 hrs").
+export function Card({ title, sub, chip, actions, children, style, className = '' }) {
   return (
     <section className={`card ${className}`} style={style}>
       {(title || actions) && (
         <div className="card-h">
           <div>
-            {title && <p className="ct">{title}</p>}
+            {title && <p className="ct">{title}{chip && <span className="gr" style={{ marginLeft: 8, verticalAlign: 'middle' }}>{chip}</span>}</p>}
             {sub && <p className="sub">{sub}</p>}
           </div>
           {actions && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{actions}</div>}

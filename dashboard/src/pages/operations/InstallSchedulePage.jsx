@@ -42,15 +42,16 @@ export default function InstallSchedulePage({ onOpenJob, onBook, bookRequest, on
           <div
             aria-label="Visit colours"
             style={{
-              display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 14px',
+              display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6,
               background: '#FFFFFF', border: '1px solid #E3E5EA', borderRadius: 10,
               padding: '8px 12px', fontSize: 12.5, color: '#3B4048', maxWidth: '100%'
             }}
           >
             <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#5B6370' }}>Visit</span>
+            {/* The prototype's legend (s23): each visit as a small bar in the
+                same colours the schedule draws it in. */}
             {[...VISIT_TYPES, NOT_LINKED].map((v) => (
-              <span key={v.key} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
-                <span style={{ width: 10, height: 10, borderRadius: 3, background: v.colour, display: 'inline-block' }} />
+              <span key={v.key} style={{ display: 'inline-block', whiteSpace: 'nowrap', fontSize: 11.5, fontWeight: 600, padding: '2px 8px', borderRadius: 6, background: v.bar.fill, color: v.bar.text, border: v.bar.border || `1px solid ${v.bar.fill}` }}>
                 {v.label}
               </span>
             ))}
@@ -71,7 +72,7 @@ export default function InstallSchedulePage({ onOpenJob, onBook, bookRequest, on
       <div className="wrap" style={{ paddingTop: 0 }}>
         {error && <div className="err">{error}</div>}
         <div className="g12">
-          <Card title="Not ready" sub="Booked in the next 14 days with something still outstanding" style={{ gridColumn: 'span 6' }}>
+          <Card title="Not ready" sub="Booked in the next 14 days with something still outstanding" className={notReady.length ? 'alert' : ''} style={{ gridColumn: 'span 6' }}>
             <div className="row rh" style={{ gridTemplateColumns: '1fr 110px 80px' }}><span>Job and problem</span><span>Visit</span><span /></div>
             {!data ? <Empty>Loading…</Empty> : notReady.length === 0 ? <Empty>Everything booked in the next 14 days is ready.</Empty>
               : notReady.map((a) => (

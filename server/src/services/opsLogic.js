@@ -140,7 +140,7 @@ export function needsAttention({ kind, props, schema, orders = [], orderSchema, 
   }
   if (kind === 'project') {
     for (const pay of paymentsOf(props, schema)) {
-      if (pay.state === 'raised') out.push({ type: 'payment', problem: `${pay.name === 'Dep' ? 'Deposit' : `${pay.name} invoice`} raised, unpaid`, deadline: pay.date, deadlineLabel: pay.date ? `Raised ${pay.date}` : '', action: 'Ask finance', late: false });
+      if (pay.state === 'raised') out.push({ type: 'payment', problem: `${pay.name === 'Dep' ? 'Deposit' : `${pay.name} invoice`} raised, unpaid`, deadline: pay.date, deadlineLabel: pay.date ? `Raised ${pay.date}` : '', action: 'Ask finance', late: false, severe: true });
     }
   }
   out.sort((a, b) => (a.deadline || '9999').localeCompare(b.deadline || '9999'));
@@ -181,7 +181,9 @@ export function shapeJob(kind, row, ctx) {
     nextUpdateDue: fromGhl({ dataType: 'DATE' }, p.next_client_update_due),
     attention,
     status: attention[0]?.problem || (isClosedStage(stage) ? 'Closed' : 'On track'),
-    statusTone: attention.some((a) => a.late) ? 'bad' : attention.length ? 'wa' : 'ok',
+    // Red for anything late and for an invoice raised and unpaid (the
+    // prototype's s2/s3/s5 show both red), amber for the rest, green clear.
+    statusTone: attention.some((a) => a.late || a.severe) ? 'bad' : attention.length ? 'wa' : 'ok',
     createdAt: row.ghl_created_at
   };
   if (kind === 'project') {

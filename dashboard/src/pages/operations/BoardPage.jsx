@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { opsAPI } from '../../api/operations'
-import { Chips, StageBar, Tone, Empty, fmtDM, loggedText, datesIn, errText, OpsSelect, filterChoices } from './opsKit'
+import { remedialBadge } from './remedialGroups'
+import { Chips, StageBar, Tone, Empty, fmtDM, datesIn, errText, OpsSelect, filterChoices } from './opsKit'
 
 // s3 / s4 · Pipeline — every project (or remedial) by stage.
 
@@ -80,15 +81,18 @@ export default function BoardPage({ meta, onOpenJob }) {
 function JobCard({ j, onOpen }) {
   const who = j.kind === 'remedial' ? [j.assignedTo, j.fitter].filter(Boolean).join(' · ') : j.pm
   const when = j.visits?.next ? `${j.visits.next.title.replace(j.number, '').replace(/^[\s·:-]+/, '') || 'visit'} ${fmtDM(j.visits.next.startsAt)}` : null
-  const status = j.kind === 'remedial' && j.attention.length === 0 && j.daysOpen != null && /reported/i.test(j.stage?.key || '')
-    ? loggedText(j.daysOpen)
-    : datesIn(j.status)
+  // A remedial with nothing wrong shows where it is (prototype s4: "Booked"
+  // green, "Ready to book" amber), not a blanket "On track".
+  const rb = j.kind === 'remedial' && (j.attention.length === 0 || /reported/i.test(j.stage?.key || ''))
+    ? remedialBadge({ stageKey: j.stage?.key, stageLabel: j.stage?.label, daysOpen: j.daysOpen, late: j.statusTone === 'bad' })
+    : null
+  const status = rb ? rb.text : datesIn(j.status)
   return (
     <button type="button" className="kd" onClick={onOpen}>
       <strong>{j.number}</strong>
       <span>{j.kind === 'remedial' ? [j.name, j.postcode].filter(Boolean).join(' · ') : [j.address, j.postcode].filter(Boolean).join(' · ') || '–'}</span>
       <span className="m">{[who || (j.kind === 'remedial' ? 'Unassigned' : 'No PM'), when].filter(Boolean).join(' · ')}</span>
-      <Tone tone={j.statusTone}>{status}</Tone>
+      <Tone tone={rb ? rb.tone : j.statusTone}>{status}</Tone>
     </button>
   )
 }

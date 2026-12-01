@@ -62,11 +62,11 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, onOpenJob, o
     // The stage, in the prototype's green (s6–s22); grey once closed.
     job.stage && { tone: 'gr', text: job.stage.label, style: job.closed ? null : { background: '#E2EFE8', color: '#24543F' } },
     kind === 'project' && d.deliveries.total > 0 && (d.deliveries.waiting + d.deliveries.toOrder > 0
-      ? { tone: 'wa', text: `${d.deliveries.waiting + d.deliveries.toOrder} deliver${d.deliveries.waiting + d.deliveries.toOrder === 1 ? 'y' : 'ies'} not confirmed` }
+      ? { tone: 'bad', text: `${d.deliveries.waiting + d.deliveries.toOrder} deliver${d.deliveries.waiting + d.deliveries.toOrder === 1 ? 'y' : 'ies'} not confirmed` }
       : { tone: 'ok', text: 'Deliveries confirmed' }),
-    kind === 'project' && (() => { const p = d.payments?.find((x) => x.key === 'order_invoice'); return p && p.state !== 'none' ? { tone: p.state === 'paid' ? 'ok' : 'wa', text: `Order invoice ${p.state === 'paid' ? 'paid' : 'unpaid'}` } : null })(),
+    kind === 'project' && (() => { const p = d.payments?.find((x) => x.key === 'order_invoice'); return p && p.state !== 'none' ? { tone: p.state === 'paid' ? 'ok' : 'bad', text: `Order invoice ${p.state === 'paid' ? 'paid' : 'unpaid'}` } : null })(),
     kind === 'project' && openRems > 0 && { tone: 'wa', text: `${openRems} open remedial${openRems === 1 ? '' : 's'}` },
-    kind === 'remedial' && job.attention.find((a) => a.type === 'update') && { tone: 'wa', text: 'Client update due' },
+    kind === 'remedial' && job.attention.find((a) => a.type === 'update') && { tone: 'bad', text: job.attention.find((a) => a.type === 'update').deadlineLabel === 'Today' ? 'Client update due today' : 'Client update due' },
     kind === 'remedial' && job.costBorneBy && { tone: 'gr', text: `Cost to ${job.costBorneBy.toLowerCase()}` }
   ].filter(Boolean)
 
@@ -150,8 +150,7 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, onOpenJob, o
 function Crumb({ kind, number, onBack }) {
   return (
     <p className="crumb">
-      <button className="link" onClick={onBack}>{kind === 'remedial' ? 'Remedials' : 'Projects'}</button>
-      {number && <> › {number}</>}
+      <button className="link" style={{ fontWeight: 400 }} onClick={onBack}>{kind === 'remedial' ? 'Remedials' : 'Projects'}{number && <> › {number}</>}</button>
     </p>
   )
 }

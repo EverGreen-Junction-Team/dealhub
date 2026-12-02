@@ -25,7 +25,7 @@ process.env.SESSION_JWT_SECRET ||= 'stub-secret-value-long-enough';
 process.env.PUBLIC_BASE_URL ||= 'https://api.stub.example';
 
 const {
-  secureFileSlug, isSecureFileUrl, resolveSecureFile, describeSecureAttachments,
+  secureFileSlug, isSecureFileUrl, resolveSecureFile, describeSecureFiles, undescribedSecureSlugs,
   scopeMissingRecently, _resetSecureFileState, SecureFileError, SCOPE_MISSING_MESSAGE
 } = await import('../secureFiles.js');
 const { ghlRequest } = await import('../ghlClient.js');
@@ -275,24 +275,90 @@ test('timeline: a slug is not shown as a filename; a real name is kept', () => {
   assert.ok(out.every((a) => a.url), 'every one still has its URL');
 });
 
-test('describeSecureAttachments: real name, type and size stored — never the signed URL', async () => {
+// Every channel, both directions: where GHL puts attachment URLs on a
+// message. Email (fetched objects), SMS/MMS/RCS/WhatsApp (`mediaUrls`),
+// Messenger/Instagram/Live Chat/Internal Chat (`attachments` strings).
+const S1 = 'https://services.leadconnectorhq.com/files/d/Aa1';
+const S2 = 'https://services.leadconnectorhq.com/files/d/Bb2';
+const S3 = 'https://services.leadconnectorhq.com/files/d/Cc3';
+const CHANNEL_SHAPES = {
+  'email outbound (fetched objects)': { direction: 'outbound', attachments: [{ name: 'Aa1', url: S1, sizeBytes: null, contentType: null }] },
+  'SMS / MMS inbound (mediaUrls)': { direction: 'inbound', messageType: 'TYPE_SMS', mediaUrls: [S1] },
+  'WhatsApp inbound (mediaUrls)': { direction: 'inbound', messageType: 'TYPE_WHATSAPP', mediaUrls: [S1] },
+  'RCS outbound (attachments strings)': { direction: 'outbound', messageType: 'TYPE_RCS', attachments: [S1] },
+  'Messenger inbound (attachments strings)': { direction: 'inbound', messageType: 'TYPE_FACEBOOK', attachments: [S1] },
+  'Instagram outbound (attachments strings)': { direction: 'outbound', messageType: 'TYPE_INSTAGRAM', attachments: [S1] },
+  'Live Chat inbound (attachments strings)': { direction: 'inbound', messageType: 'TYPE_LIVE_CHAT', attachments: [S1] },
+  'Internal Chat (attachments strings)': { direction: 'outbound', messageType: 'TYPE_INTERNAL_CHAT', attachments: [S1] }
+};
+
+for (const [label, raw] of Object.entries(CHANNEL_SHAPES)) {
+  test(`every channel — ${label}: real name stored, never the signed URL, shown on the timeline`, async () => {
+    _resetSecureFileState();
+    const calls = [];
+    const request = async (inst, cfg) => { calls.push(cfg.url); return { data: okMeta }; };
+    const stored = await describeSecureFiles(install('LOC-' + label), raw, { request });
+    assert.deepEqual(calls, [S1], 'one token call, to the canonical URL');
+    assert.deepEqual(stored.secureFileMeta, { Aa1: { name: '🗃 Quote v3.pdf', contentType: 'application/pdf', sizeBytes: 18810 } });
+    assert.ok(!JSON.stringify(stored).includes('Signature='), 'no signed URL persisted');
+    assert.equal(stored.direction, raw.direction, 'the rest of the payload is untouched');
+
+    const [shown] = extractAttachments(stored);
+    assert.equal(shown.name, '🗃 Quote v3.pdf');
+    assert.equal(shown.contentType, 'application/pdf');
+    assert.equal(shown.sizeBytes, 18810);
+    assert.equal(shown.url, S1, 'still the secure URL — the proxy opens it per view');
+  });
+}
+
+test('describeSecureFiles: one call per distinct file; described files are not asked again', async () => {
   _resetSecureFileState();
-  const stored = await describeSecureAttachments(install('LOCD'), [
-    { name: '4JpFVX1F57j8', sizeBytes: null, contentType: null, url: SECURE },
-    { name: 'old.pdf', sizeBytes: 5, contentType: null, url: 'https://msgsndr.example/old.pdf' }
-  ], { request: async () => ({ data: okMeta }) });
-  assert.deepEqual(stored[0], { name: '🗃 Quote v3.pdf', sizeBytes: 18810, contentType: 'application/pdf', url: SECURE });
-  assert.deepEqual(stored[1], { name: 'old.pdf', sizeBytes: 5, contentType: null, url: 'https://msgsndr.example/old.pdf' });
-  assert.ok(!JSON.stringify(stored).includes('Signature='), 'no signed URL persisted');
+  const raw = { attachments: [S1, { url: S2 }], mediaUrls: [S1, S3, 'https://msgsndr.example/old.png'] };
+  assert.deepEqual(undescribedSecureSlugs(raw).sort(), ['Aa1', 'Bb2', 'Cc3']);
+  const calls = [];
+  const request = async (inst, cfg) => { calls.push(cfg.url); return { data: { ...okMeta, filename: cfg.url.split('/').pop() + '.pdf' } }; };
+  const stored = await describeSecureFiles(install('LOCM'), raw, { request });
+  assert.equal(calls.length, 3);
+  assert.deepEqual(Object.keys(stored.secureFileMeta).sort(), ['Aa1', 'Bb2', 'Cc3']);
+  assert.deepEqual(undescribedSecureSlugs(stored), []);
+  assert.equal(await describeSecureFiles(install('LOCM'), stored, { request }), stored);
+  assert.equal(calls.length, 3, 'nothing left to ask');
+  assert.deepEqual(extractAttachments(stored).map((a) => a.name), ['Aa1.pdf', 'Bb2.pdf', 'Aa1.pdf', 'Cc3.pdf', 'old.png']);
 });
 
-test('describeSecureAttachments: never throws; leaves attachments as they were on failure', async () => {
+test('describeSecureFiles: never throws; an undescribable file is left as it was', async () => {
   _resetSecureFileState();
-  const list = [{ name: 's', url: SECURE }];
-  const out = await describeSecureAttachments(install('LOCE'), list, {
+  const raw = { mediaUrls: [S1] };
+  const out = await describeSecureFiles(install('LOCE'), raw, {
     request: async () => { const e = new Error('x'); e.code = 'GHL_SCOPE_MISSING'; throw e; }
   });
-  assert.deepEqual(out, list);
-  assert.deepEqual(await describeSecureAttachments(install(), []), []);
-  assert.deepEqual(await describeSecureAttachments(null, list), list);
+  assert.equal(out, raw);
+  assert.equal(await describeSecureFiles(null, raw), raw);
+  assert.equal(await describeSecureFiles(install(), null), null);
+  const shown = extractAttachments(out);
+  assert.equal(shown[0].name, 'attachment', 'unnamed — the UI tries it, the media route names it');
+});
+
+test('extractAttachments: stored metadata never overrides what GHL already said', () => {
+  const out = extractAttachments({
+    attachments: [{ filename: 'mine.pdf', size: 5, contentType: 'application/pdf', url: S1 }],
+    secureFileMeta: { Aa1: { name: 'other.png', contentType: 'image/png', sizeBytes: 9 } }
+  });
+  assert.deepEqual(out[0], { name: 'mine.pdf', sizeBytes: 5, contentType: 'application/pdf', url: S1 });
+});
+
+test('wiring: new messages are described on every write path, once', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  const dir = fileURLToPath(new URL('..', import.meta.url));
+  const writer = readFileSync(`${dir}/messageWriter.js`, 'utf8');
+  const sync = readFileSync(`${dir}/messagesSync.js`, 'utf8');
+  // Both webhook handlers (inbound and outbound, every channel) pass the install.
+  assert.equal((writer.match(/upsertMessage\(locationId, f, \{ install \}\)/g) || []).length, 2);
+  // Both sync paths (per contact and per location) do too.
+  assert.match(sync, /upsertMessage\(locationId, shaped, \{ fromBackfill: true, install \}\)/);
+  assert.match(sync, /syncRunId: runUuid,\s*install\s*\}/);
+  // Only a message we do not hold yet is described, and the described raw is what is written.
+  assert.match(writer, /if \(!held\.length\) raw = await describeSecureFiles\(install, raw\)/);
+  assert.match(writer, /fromBackfill, raw,/);
 });

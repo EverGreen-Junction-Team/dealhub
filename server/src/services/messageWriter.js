@@ -21,7 +21,7 @@ import { ensureContactExists } from './contactStub.js';
 import { ensureProviderKnown } from './conversationProvidersSync.js';
 import { logger } from '../utils/logger.js';
 import { fetchEmailAttachments } from './emailAttachments.js';
-import { describeSecureAttachments } from './secureFiles.js';
+import { describeSecureFiles, undescribedSecureSlugs } from './secureFiles.js';
 import { deriveSenderType } from './messageSource.js';
 
 const CLEANING_VERSION = 'v1';
@@ -163,7 +163,11 @@ async function lookupOpportunityLinkage(locationId, contactId) {
 // timestamps DO get refreshed.
 export async function upsertMessage(locationId, f, {
   fromBackfill = false,
-  syncRunId = null
+  syncRunId = null,
+  // The install, when the caller has it: lets a NEW message's secure
+  // attachments be described (name, type, size) before raw_message is
+  // written, since raw_message is never rewritten afterwards.
+  install = null
 } = {}) {
   if (!f.messageId) {
     logger.warn({ locationId }, 'messageWriter: missing message_id — dropping');
@@ -172,6 +176,20 @@ export async function upsertMessage(locationId, f, {
   if (!f.contactId) {
     logger.warn({ locationId, messageId: f.messageId }, 'messageWriter: missing contact_id — dropping');
     return null;
+  }
+
+  // Secure attachments (services.leadconnectorhq.com/files/d/{slug}) on any
+  // channel, either direction: look up their real names once, on first
+  // write. The existence check keeps the daily sync and webhook retries from
+  // asking GHL again for a message we already hold — raw_message is never
+  // overwritten, so a second lookup could not be stored anyway.
+  let raw = f.raw;
+  if (install && undescribedSecureSlugs(raw).length) {
+    const { rows: held } = await rawQuery(
+      'SELECT 1 FROM messages WHERE location_id = $1 AND message_id = $2 LIMIT 1',
+      [locationId, f.messageId]
+    );
+    if (!held.length) raw = await describeSecureFiles(install, raw);
   }
 
   const cleaned = cleanMessageBody(f.body, f.channel);
@@ -244,7 +262,7 @@ export async function upsertMessage(locationId, f, {
       f.senderUserId, f.senderType,
       f.isCall, f.callDurationSeconds,
       f.ingestEventId, syncRunId,
-      fromBackfill, f.raw,
+      fromBackfill, raw,
       f.conversationProviderId, f.recordingUrl
     ]
   );
@@ -353,16 +371,10 @@ async function attachEmailFiles(install, f, event) {
   const emailMessageId = event?.emailMessageId || null;
   if (!f.isEmail || !emailMessageId) return f;
 
-  const fetched = await fetchEmailAttachments(install, emailMessageId, {
+  const attachments = await fetchEmailAttachments(install, emailMessageId, {
     locationId: install.location_id
   });
-  if (fetched.length === 0) return f;
-
-  // Since 30 Nov 2026 these are secure /files/d/{slug} links whose last
-  // segment is a slug, not a filename. Ask GHL for the real name and type
-  // once, here, and keep only that — the signed URL it also returns expires
-  // and is never stored. See services/secureFiles.js.
-  const attachments = await describeSecureAttachments(install, fetched);
+  if (attachments.length === 0) return f;
 
   // Merged into `raw` so routes read it exactly where they read note and SMS
   // attachments — extractAttachments(raw_message) already looks at
@@ -373,7 +385,7 @@ async function attachEmailFiles(install, f, event) {
 export async function handleInboundMessage(install, event) {
   const locationId = install.location_id;
   const f = await attachEmailFiles(install, pickMessageFields(event), event);
-  const dbId = await upsertMessage(locationId, f);
+  const dbId = await upsertMessage(locationId, f, { install });
   maybeEnsureProvider(install, f);
   logger.info(
     { locationId, messageId: f.messageId, channel: f.channel, contactId: f.contactId, providerId: f.conversationProviderId },
@@ -385,7 +397,7 @@ export async function handleInboundMessage(install, event) {
 export async function handleOutboundMessage(install, event) {
   const locationId = install.location_id;
   const f = await attachEmailFiles(install, pickMessageFields(event), event);
-  const dbId = await upsertMessage(locationId, f);
+  const dbId = await upsertMessage(locationId, f, { install });
   maybeEnsureProvider(install, f);
   if (dbId && f.senderUserId) {
     // Fire-and-forget — don't block webhook response on user lookup.

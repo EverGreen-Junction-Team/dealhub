@@ -21,9 +21,9 @@
 //     (resolveSecureFile), and the media route streams the bytes so the
 //     browser never sees it either.
 //   • The METADATA (filename, type, size) is not secret and does not expire.
-//     describeSecureAttachments copies it onto a stored email attachment so
-//     the timeline can draw a PDF as a PDF with its real name instead of an
-//     unreadable slug.
+//     describeSecureFiles stores it on a new message, on every channel and in
+//     both directions, so the timeline can draw a PDF as a PDF with its real
+//     name instead of an unreadable slug.
 //   • A 401 here means "this install has not been reauthorised with
 //     files.readonly", not "the token died". So the call never forces a token
 //     refresh and never flags the install (refreshOn401: false), and the
@@ -158,43 +158,72 @@ export async function resolveSecureFile(install, sourceUrl, { timeout = 10000, r
   };
 }
 
-/**
- * Fill in name, type and size on attachments whose URL is a secure link.
- *
- * Used when an email is stored: the email endpoint gives bare URL strings,
- * and a secure URL ends in a slug, so without this every emailed PDF would
- * be drawn as an unknown file called "4JpFVX1F57j8". Only metadata is
- * copied; the signed URL is dropped on the floor.
- *
- * Never throws — it runs inside webhook processing. An attachment it cannot
- * describe is returned unchanged.
- */
-export async function describeSecureAttachments(install, attachments, { concurrency = 4, request } = {}) {
-  if (!Array.isArray(attachments) || !attachments.length || !install) return attachments || [];
-  const out = attachments.slice();
-  const todo = out
-    .map((a, i) => ({ a, i }))
-    .filter(({ a }) => a && typeof a === 'object' && isSecureFileUrl(a.url));
-  if (!todo.length) return out;
+// ── Describing a message's secure files, every channel ───────────────────
+//
+// A secure URL ends in a slug, so without help the timeline cannot tell a
+// PDF from a photo, and would show the file as "4JpFVX1F57j8". GHL's answer
+// to /files/d carries the real filename, type and size; those are kept on
+// the stored message as raw_message.secureFileMeta, keyed by slug:
+//
+//     { "4JpFVX1F57j8": { name: "Quote v3.pdf", contentType: "application/pdf", sizeBytes: 18810 } }
+//
+// Done once, when a message is first stored (messageWriter.upsertMessage),
+// for every channel and both directions: email, SMS, RCS, Messenger,
+// Instagram, Live Chat, Internal Chat, WhatsApp. It reads every place GHL
+// puts attachment URLs on a message — `attachments` (strings or objects)
+// and `mediaUrls` — so a channel moving to secure links needs no change
+// here. extractAttachments applies the map when the timeline reads the row.
+// Only metadata is stored; the signed URL in the same answer is dropped.
 
+function urlOf(entry) {
+  if (typeof entry === 'string') return entry;
+  if (entry && typeof entry === 'object') return entry.url || entry.fileUrl || entry.link || null;
+  return null;
+}
+
+/** Slugs of secure files on a raw message that are not described yet. */
+export function undescribedSecureSlugs(raw) {
+  if (!raw || typeof raw !== 'object') return [];
+  const known = raw.secureFileMeta && typeof raw.secureFileMeta === 'object' ? raw.secureFileMeta : {};
+  const lists = [raw.attachments, raw.mediaUrls].filter(Array.isArray);
+  const slugs = new Set();
+  for (const list of lists) {
+    for (const entry of list) {
+      const slug = secureFileSlug(urlOf(entry));
+      if (slug && !known[slug]) slugs.add(slug);
+    }
+  }
+  return [...slugs];
+}
+
+/**
+ * The raw message with secureFileMeta filled in for its secure files.
+ *
+ * Never throws — it runs inside webhook processing and the sync. A file it
+ * cannot describe (no scope yet, GHL slow, file gone) is simply left out;
+ * the timeline still shows it, typed by trying it, and the media route still
+ * opens it with the real name.
+ */
+export async function describeSecureFiles(install, raw, { concurrency = 4, request, maxFiles = 20 } = {}) {
+  const slugs = undescribedSecureSlugs(raw).slice(0, maxFiles);
+  if (!install || !slugs.length) return raw;
+  const found = {};
   let next = 0;
   const worker = async () => {
-    while (next < todo.length) {
-      const { a, i } = todo[next++];
+    while (next < slugs.length) {
+      const slug = slugs[next++];
       if (scopeMissingRecently(install.location_id)) return;
       try {
-        const meta = await resolveSecureFile(install, a.url, { timeout: 5000, ...(request ? { request } : {}) });
-        out[i] = {
-          ...a,
-          name: meta.filename || a.name,
-          contentType: meta.contentType || a.contentType || null,
-          sizeBytes: meta.size ?? a.sizeBytes ?? null
-        };
+        const meta = await resolveSecureFile(install, `${CANONICAL_BASE}${slug}`, {
+          timeout: 5000, ...(request ? { request } : {})
+        });
+        found[slug] = { name: meta.filename, contentType: meta.contentType, sizeBytes: meta.size };
       } catch {
-        // Logged in resolveSecureFile; the attachment keeps what it had.
+        // Logged in resolveSecureFile; the file stays undescribed.
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(concurrency, todo.length) }, worker));
-  return out;
+  await Promise.all(Array.from({ length: Math.min(concurrency, slugs.length) }, worker));
+  if (!Object.keys(found).length) return raw;
+  return { ...raw, secureFileMeta: { ...(raw.secureFileMeta || {}), ...found } };
 }

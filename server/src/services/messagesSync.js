@@ -120,7 +120,7 @@ export async function syncMessagesForContact(install, contactId, { since } = {})
         if (ts && ts < windowStart) { hitCursor = true; continue; }
         const shaped = mapRestMessageToWriterShape(m, conversationId, conv.contactId || contactId);
         try {
-          const dbId = await upsertMessage(locationId, shaped, { fromBackfill: true });
+          const dbId = await upsertMessage(locationId, shaped, { fromBackfill: true, install });
           if (dbId) messagesUpserted++;
         } catch (err) {
           logger.warn({ locationId, contactId, messageId: m.id, err },
@@ -246,7 +246,8 @@ export async function syncMessagesForLocation(install) {
             try {
               const dbId = await upsertMessage(locationId, shaped, {
                 fromBackfill: false,
-                syncRunId: runUuid
+                syncRunId: runUuid,
+                install
               });
               if (dbId) messagesUpserted++;
             } catch (err) {

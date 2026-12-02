@@ -35,9 +35,21 @@ function unnamedIfSlug(name, url) {
 }
 
 export function extractAttachments(raw) {
+  // Real name, type and size of secure files, looked up from GHL when the
+  // message was stored — see describeSecureFiles in services/secureFiles.js.
+  const meta = raw && typeof raw.secureFileMeta === 'object' && raw.secureFileMeta ? raw.secureFileMeta : {};
   return extractRaw(raw).map((a) => {
+    const m = typeof a.url === 'string' ? a.url.match(SECURE_FILE) : null;
+    const known = m ? meta[m[2]] : null;
     const name = unnamedIfSlug(a.name, a.url);
-    return name === a.name ? a : { ...a, name };
+    const named = known?.name && name === 'attachment' ? known.name : name;
+    if (!known && named === a.name) return a;
+    return {
+      ...a,
+      name: named,
+      sizeBytes: a.sizeBytes ?? known?.sizeBytes ?? null,
+      contentType: a.contentType || known?.contentType || null
+    };
   });
 }
 

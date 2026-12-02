@@ -130,7 +130,9 @@ const SALES_MENU_WITH_OPS = VISIBLE_TABS.flatMap((t) => (t.id === 'hub' ? [t, OP
 //
 // For NAMED people only: session.features.audit, from location_features
 // (`npm run feature -- <loc> audit --users …`). The server refuses
-// /api/audit for anyone else. Sits before Control panel in the sales menu.
+// /api/audit for anyone else. Sits before Control panel in BOTH menus — the
+// Deal hub's and the Operations hub's — and, like Control panel, keeps
+// whichever menu you opened it from (it covers both hubs).
 const AUDIT_TAB = { id: 'audit', label: 'Audit log', icon: 'history' }
 TABS.push(AUDIT_TAB)
 const withAudit = (menu, on) => (on
@@ -236,11 +238,14 @@ export default function DealHubShell() {
   const [opsOpenRequest, setOpsOpenRequest] = useState(null)
   const clearOpsOpenRequest = useCallback(() => setOpsOpenRequest(null), [])
   const [inOps, setInOps] = useState(() => OPS_IDS.has(activeTab))
+  // Control panel and the Audit log belong to both hubs: they keep the menu
+  // they were opened from.
+  const SHARED_TABS = ['control', 'audit']
   useEffect(() => {
     if (OPS_IDS.has(activeTab)) setInOps(true)
-    else if (activeTab !== 'control') setInOps(false)
+    else if (!SHARED_TABS.includes(activeTab)) setInOps(false)
   }, [activeTab])
-  const opsMenu = opsOn && (OPS_IDS.has(activeTab) || (activeTab === 'control' && inOps))
+  const opsMenu = opsOn && (OPS_IDS.has(activeTab) || (SHARED_TABS.includes(activeTab) && inOps))
   // Restored onto an operations screen without the feature (switched off
   // since, or another sub-account / user): Home, not a blank page. Only once
   // signed in — before that, features are not known yet.
@@ -529,7 +534,7 @@ export default function DealHubShell() {
             NAME any more, so the binding went with the markup. */}
         {/* Tab chips */}
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {(opsMenu ? OPS_MENU : withAudit(opsOn ? SALES_MENU_WITH_OPS : VISIBLE_TABS, auditOn)).map((t) => {
+          {withAudit(opsMenu ? OPS_MENU : (opsOn ? SALES_MENU_WITH_OPS : VISIBLE_TABS), auditOn).map((t) => {
             const active = activeTab === t.id
             // Location-wide count on each section chip. Deal-hub + Control
             // centre chips don't have a meaningful total, so we skip them.

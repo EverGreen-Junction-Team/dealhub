@@ -22,12 +22,22 @@ export default function OrdersImport({ open, job, meta, isRem, onClose, onDone, 
   const [plan, setPlan] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  const [pasted, setPasted] = useState('')
 
   useEffect(() => {
     if (!open) return
-    setStep('file'); setFileName(''); setParsed(null); setMapping({}); setPlan(null); setError(null)
+    setStep('file'); setFileName(''); setParsed(null); setMapping({}); setPlan(null); setError(null); setPasted('')
     opsAPI.importMapping('order').then((r) => setSaved(r.mapping || {})).catch(() => setSaved({}))
   }, [open])
+
+  // The same rows, pasted: copied from Excel or Google Sheets they arrive
+  // tab-separated, which parseCsv reads as readily as commas.
+  const usePasted = () => {
+    setError(null)
+    const p = parseCsv(pasted)
+    if (!p.headers.length || !p.rows.length) { setError('Paste the heading row and at least one row under it.'); return }
+    setFileName('Pasted rows'); setParsed(p); setMapping(guessMapping(p.headers, saved)); setStep('map')
+  }
 
   const pick = async (file) => {
     setError(null)
@@ -84,11 +94,17 @@ export default function OrdersImport({ open, job, meta, isRem, onClose, onDone, 
 
         {step === 'file' && (
           <>
-            <p className="sub">A CSV file with a heading row. From Excel or WorkflowMax: export or Save As → CSV. Lines whose PO number is already on {job.number} are updated; the rest are added. You will see what happens before anything is saved.</p>
+            <p className="sub">A CSV file with a heading row, or rows pasted from a spreadsheet. From Excel or WorkflowMax: export or Save As → CSV. Lines whose PO number is already on {job.number} are updated; the rest are added. You will see what happens before anything is saved.</p>
             <label className="btn" style={{ alignSelf: 'flex-start' }}>
               Choose a CSV file
               <input type="file" accept=".csv,.txt,.tsv,text/csv" style={{ display: 'none' }} onChange={(e) => pick(e.target.files?.[0])} />
             </label>
+            <div style={{ display: 'grid', gap: 6 }}>
+              <span className="muted" style={{ fontSize: 12.5 }}>Or paste rows — copy them from Excel or Google Sheets, heading row included:</span>
+              <textarea className="inp" rows={5} value={pasted} onChange={(e) => setPasted(e.target.value)} aria-label="Paste rows"
+                placeholder={'Item\tPO number\tStatus\tNeeded by\nAppliances\tPO001402\tConfirmed\t03/12/2026'} style={{ fontFamily: 'ui-monospace, Menlo, monospace', fontSize: 12.5 }} />
+              <button className="btn" style={{ alignSelf: 'flex-start' }} onClick={usePasted} disabled={!pasted.trim()}>Use pasted rows</button>
+            </div>
             <div className="note">
               <p>Sample format</p>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>

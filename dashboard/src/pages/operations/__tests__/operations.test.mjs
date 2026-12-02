@@ -207,3 +207,11 @@ test('import file: CSV read with quotes, semicolons and a BOM; headings guessed;
   assert.deepEqual(Object.values(guessMapping(sample.headers)), IMPORT_FIELDS.map((f) => f.key))
   assert.equal(sample.rows.length, 2); assert.equal(sample.rows[1][3], 'Ordered, not confirmed')
 })
+
+test('import: rows pasted from a spreadsheet (tab-separated) read like a file', async () => {
+  const { parseCsv, guessMapping } = await import('../opsImportFile.js')
+  const p = parseCsv('Item\tPO number\tStatus\tNeeded by\nAppliances\tPO001402\tConfirmed\t03/12/2026\n')
+  assert.deepEqual(p.headers, ['Item', 'PO number', 'Status', 'Needed by'])
+  assert.deepEqual(p.rows, [['Appliances', 'PO001402', 'Confirmed', '03/12/2026']])
+  assert.deepEqual(Object.values(guessMapping(p.headers)), ['item', 'po_number', 'order_status', 'needed_by_date'])
+})

@@ -518,7 +518,14 @@ async function markReauthRequired(locationId, reason) {
 export async function ghlRequest(install, axiosConfig) {
   // Ours, not axios'. Pulled out so it never reaches the wire as a stray
   // request option. See the 401 handler below for what it does.
-  const { scopeOptional, ...requestConfig } = axiosConfig;
+  //
+  // `refreshOn401: false` — for an endpoint where a 401 is EXPECTED to mean
+  // "this install lacks the scope", not "the token died": GHL's secure files
+  // (/files/d/{slug}, files.readonly). Every attachment view on an install
+  // that has not reauthorised would otherwise force a token rotation. The
+  // caller gets GHL_SCOPE_MISSING straight away and the install is never
+  // flagged. Implies scopeOptional.
+  const { scopeOptional, refreshOn401 = true, ...requestConfig } = axiosConfig;
   const fresh = await ensureFreshToken(install);
   const buildHeaders = (accessToken) => ({
     Authorization: `Bearer ${accessToken}`,
@@ -542,6 +549,16 @@ export async function ghlRequest(install, axiosConfig) {
       hipaaErr.locationId = install.location_id;
       hipaaErr.originalStatus = 401;
       throw hipaaErr;
+    }
+
+    if (refreshOn401 === false) {
+      const scopeErr = new Error('Your CRM would not share this file');
+      scopeErr.code = 'GHL_SCOPE_MISSING';
+      scopeErr.detail = `GHL rejected ${requestConfig.url} with 401 — the app is missing the scope for this endpoint`;
+      scopeErr.url = requestConfig.url;
+      scopeErr.originalStatus = 401;
+      scopeErr.ghlBody = errBody;
+      throw scopeErr;
     }
 
     // Reactive path — proactive refresh believed the token was fine but GHL

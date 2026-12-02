@@ -3,6 +3,7 @@ import { withTenant } from '../db.js';
 import { requireSession } from './auth.js';
 import { logger } from '../utils/logger.js';
 import { extractAttachments } from '../utils/attachments.js';
+import { proxyAttachments } from '../services/attachmentProxy.js';
 import { parseLimit, decodeCursor, keysetClause, orderBy, toPage } from '../utils/paginate.js';
 import { CHANNEL_ACCENT, CHANNEL_ICON, normaliseChannel } from '../utils/channels.js';
 import { getActiveInstall, explainInactiveInstall } from '../services/ghlClient.js';
@@ -461,7 +462,7 @@ businessesRouter.get('/:id/conversations', async (req, res) => {
           dealName: m.deal_name || null,
           // raw_message was already selected here and never read — see
           // utils/attachments.js.
-          attachments: extractAttachments(m.raw_message)
+          attachments: proxyAttachments(locationId, extractAttachments(m.raw_message))
         };
       }),
       nextCursor: page.nextCursor,

@@ -22,7 +22,26 @@
  * @param {object|null} raw  messages.raw_message
  * @returns {Array<{name:string,sizeBytes:number|null,contentType:string|null,url:string|null}>}
  */
+// GHL's secure attachment links — services.leadconnectorhq.com/files/d/{slug}
+// — end in an opaque slug, not a filename. A name that is just that slug says
+// nothing, so it is treated like GHL's older "…/attachment" URLs: unnamed,
+// and the UI decides the type by trying the file. Mirrors secureFileSlug in
+// services/secureFiles.js (kept import-free here: this util is loaded by
+// code that must not pull in the GHL client).
+const SECURE_FILE = /^https:\/\/([a-z0-9-]+\.)*leadconnectorhq\.com\/files\/d\/([A-Za-z0-9_-]+)\/?(?:[?#].*)?$/i;
+function unnamedIfSlug(name, url) {
+  const m = typeof url === 'string' ? url.match(SECURE_FILE) : null;
+  return m && (!name || name === m[2]) ? 'attachment' : name;
+}
+
 export function extractAttachments(raw) {
+  return extractRaw(raw).map((a) => {
+    const name = unnamedIfSlug(a.name, a.url);
+    return name === a.name ? a : { ...a, name };
+  });
+}
+
+function extractRaw(raw) {
   if (!raw || typeof raw !== 'object') return [];
   const out = [];
 

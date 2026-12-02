@@ -21,6 +21,7 @@ import { ensureContactExists } from './contactStub.js';
 import { ensureProviderKnown } from './conversationProvidersSync.js';
 import { logger } from '../utils/logger.js';
 import { fetchEmailAttachments } from './emailAttachments.js';
+import { describeSecureAttachments } from './secureFiles.js';
 import { deriveSenderType } from './messageSource.js';
 
 const CLEANING_VERSION = 'v1';
@@ -352,10 +353,16 @@ async function attachEmailFiles(install, f, event) {
   const emailMessageId = event?.emailMessageId || null;
   if (!f.isEmail || !emailMessageId) return f;
 
-  const attachments = await fetchEmailAttachments(install, emailMessageId, {
+  const fetched = await fetchEmailAttachments(install, emailMessageId, {
     locationId: install.location_id
   });
-  if (attachments.length === 0) return f;
+  if (fetched.length === 0) return f;
+
+  // Since 30 Nov 2026 these are secure /files/d/{slug} links whose last
+  // segment is a slug, not a filename. Ask GHL for the real name and type
+  // once, here, and keep only that — the signed URL it also returns expires
+  // and is never stored. See services/secureFiles.js.
+  const attachments = await describeSecureAttachments(install, fetched);
 
   // Merged into `raw` so routes read it exactly where they read note and SMS
   // attachments — extractAttachments(raw_message) already looks at

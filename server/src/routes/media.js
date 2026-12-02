@@ -11,6 +11,7 @@ import { verifyAttachmentQuery } from '../services/attachmentProxy.js';
 import { getActiveInstall, explainInactiveInstall, ghlRequest } from '../services/ghlClient.js';
 import { verifyRecordingQuery, openRecordingStream } from '../conversationPoint/recordingStore.js';
 import { rawQuery } from '../db.js';
+import { isSecureFileUrl, resolveSecureFile, SecureFileError } from '../services/secureFiles.js';
 import { logger } from '../utils/logger.js';
 
 export const mediaRouter = express.Router();
@@ -65,6 +66,11 @@ mediaRouter.get('/attachment', async (req, res) => {
       return res.status(409).send(inactive.message);
     }
 
+    // GHL's secure links (services.leadconnectorhq.com/files/d/{slug}, every
+    // outbound attachment since 30 Nov 2026): a token call for a fresh signed
+    // URL, then the bytes. See streamSecureFile below.
+    if (isSecureFileUrl(url)) return await streamSecureFile(req, res, install, url);
+
     const resp = await ghlRequest(install, {
       method: 'GET',
       url,                       // absolute: axios ignores baseURL for it
@@ -99,9 +105,87 @@ mediaRouter.get('/attachment', async (req, res) => {
     res.set('Content-Disposition', `${req.query.dl === '1' ? 'attachment' : 'inline'}${name ? `; filename="${name}"` : ''}`);
     return res.send(Buffer.from(resp.data));
   } catch (err) {
+    if (err instanceof SecureFileError) return res.status(err.status).send(err.message);
     const status = err.response?.status;
     logger.warn({ err, locationId, url, status }, 'media: attachment fetch failed');
     if (status === 404 || status === 410) return res.status(404).send('This attachment is no longer available.');
     return res.status(502).send('Could not fetch this attachment from your CRM.');
   }
 });
+
+
+// ── Secure attachments ────────────────────────────────────────────────────
+//
+// Resolve the /files/d/{slug} link with the install's token — a fresh signed
+// URL on EVERY view, never cached — then stream the file from it.
+//
+// STREAMED, NOT REDIRECTED. A 302 to the signed URL would put a live storage
+// credential in the browser's history and cache, and leave the response
+// headers to whatever the storage bucket sets: a PDF that downloads instead
+// of previewing, a download named after a UUID. Streaming keeps the signed
+// URL on this server and lets us name the file and choose inline vs
+// download. Range is passed through so a video can seek.
+//
+// Exported for tests.
+export async function streamSecureFile(req, res, install, sourceUrl, { fetchImpl = fetch, resolve = resolveSecureFile } = {}) {
+  const meta = await resolve(install, sourceUrl);
+  const download = req.query.dl === '1';
+  if (download && !meta.allowDownload) {
+    return res.status(403).send('Your CRM does not allow this file to be downloaded.');
+  }
+
+  const headers = {};
+  if (req.headers?.range) headers.Range = req.headers.range;
+  let upstream;
+  // A deadline for the storage to START answering, cleared once it has: a
+  // large video may take longer than that to finish, and must not be cut off.
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 20000);
+  try {
+    upstream = await fetchImpl(meta.url, { headers, redirect: 'follow', signal: ctrl.signal });
+  } catch (err) {
+    // The signed URL is a credential for its lifetime: log the slug, not it.
+    logger.warn({ err: err?.message, slug: meta.slug, locationId: install.location_id }, 'media: secure file download failed');
+    return res.status(502).send('Could not fetch this attachment from your CRM.');
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!upstream.ok && upstream.status !== 206) {
+    logger.warn({ status: upstream.status, slug: meta.slug, locationId: install.location_id }, 'media: secure file storage refused');
+    if (upstream.status === 404 || upstream.status === 410) return res.status(404).send('This attachment is no longer available.');
+    if (upstream.status === 416) return res.status(416).end();
+    return res.status(502).send('Could not fetch this attachment from your CRM.');
+  }
+
+  const type = meta.contentType || upstream.headers.get('content-type') || 'application/octet-stream';
+  res.status(upstream.status === 206 ? 206 : 200);
+  // The bytes, not the signed URL, are what the browser keeps.
+  res.set('Cache-Control', 'private, max-age=3600');
+  res.set('Content-Type', type);
+  for (const h of ['content-length', 'content-range', 'accept-ranges']) {
+    const v = upstream.headers.get(h);
+    if (v) res.set(h, v);
+  }
+  // Untrusted bytes from a customer, served from our origin: a type the
+  // browser would RUN (HTML, SVG, XML, script) is only ever a download, and
+  // nosniff stops it guessing its way to one.
+  const active = /(html|xml|svg|javascript|ecmascript)/i.test(type);
+  res.set('Content-Disposition', contentDisposition(download || active ? 'attachment' : 'inline', meta.filename));
+  res.set('X-Content-Type-Options', 'nosniff');
+
+  if (!upstream.body) return res.end();
+  const stream = Readable.fromWeb(upstream.body);
+  stream.on('error', (err) => {
+    logger.warn({ err: err?.message, slug: meta.slug }, 'media: secure file stream broke');
+    if (!res.headersSent) res.status(502).end(); else res.end();
+  });
+  return stream.pipe(res);
+}
+
+// `filename=` for old browsers (ASCII only), `filename*=` for the real name —
+// GHL's own example filename starts with an emoji.
+export function contentDisposition(kind, filename) {
+  if (!filename) return kind;
+  const ascii = String(filename).replace(/[^\x20-\x7e]/gu, '_').replace(/["\\]/g, '_');
+  return `${kind}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+}

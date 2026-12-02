@@ -15,6 +15,12 @@
 // media route checks the signature, fetches the file from GHL with the
 // install's token, and streams it back. Links live 24 hours, long enough
 // for a session; a stale one just reloads with the timeline.
+//
+// SECURE LINKS. Since 30 Nov 2026 GHL sends outbound attachments as
+// services.leadconnectorhq.com/files/d/{slug}. They match the host rule below
+// and go through the same signed proxy link; the media route then resolves
+// each one with the token (files.readonly) for a fresh signed URL per view —
+// see services/secureFiles.js.
 
 import crypto from 'node:crypto';
 import { config } from '../config.js';

@@ -85,6 +85,15 @@ Done once by the developer in the [GHL Marketplace developer dashboard](https://
      businessesSync logs a 401/403 with a `businesses.readonly scope missing`
      hint until it is.
    - `conversations/message.readonly`
+   - `files.readonly`  ← **required to show conversation attachments.** Since
+     30 Nov 2026 GHL sends outbound attachments (email, SMS, RCS, Messenger,
+     Instagram, Live Chat, Internal Chat) as
+     `services.leadconnectorhq.com/files/d/{slug}`, which only opens with a
+     token carrying this scope; inbound and WhatsApp follow. Without it every
+     such attachment shows as unavailable and the media route answers 403
+     "reauthorise". Add it, submit the app for review, then **reauthorise or
+     reinstall** each sub-account — existing installs do not gain it. See
+     `src/services/secureFiles.js`.
    - `conversations.readonly`
    - `locations.readonly`
    - `contacts.write`  ← **required for editing contacts, tasks AND tags.**

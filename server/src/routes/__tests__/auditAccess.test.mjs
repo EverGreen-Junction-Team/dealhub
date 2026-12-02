@@ -59,4 +59,7 @@ test('the switch takes ids, emails or full names, and refuses a guess', () => {
   assert.equal(twoJames.ids.length, 0);
   assert.match(twoJames.problems[0], /matches 2 people/);
   assert.match(resolveUsers(['nobody'], users).problems[0], /matches nobody/);
+  // The same person listed in two sub-accounts is one person.
+  const twoSubAccounts = [...users, { user_id: 'U1', name: 'Vara Prasad', email: 'vara@x.com' }];
+  assert.deepEqual(resolveUsers(['vara@x.com'], twoSubAccounts), { ids: ['U1'], problems: [] });
 });

@@ -31,15 +31,21 @@ async function usersOf(locationId) {
   )).rows);
 }
 
-/** Pure: each token → one user id, or an error naming the problem. */
+/**
+ * Pure: each token → one user id, or an error naming the problem.
+ *
+ * A GHL user id is the same in every sub-account, so the same person listed
+ * in several sub-accounts is ONE match, not several.
+ */
 export function resolveUsers(tokens, users) {
   const ids = [];
   const problems = [];
+  const people = [...new Map(users.map((u) => [u.user_id, u])).values()];
   for (const raw of tokens) {
     const t = raw.trim();
     if (!t) continue;
     const low = t.toLowerCase();
-    const hits = users.filter((u) => u.user_id === t ||
+    const hits = people.filter((u) => u.user_id === t ||
       (u.email && u.email.toLowerCase() === low) ||
       (u.name && u.name.trim().toLowerCase() === low));
     if (hits.length === 1) ids.push(hits[0].user_id);
@@ -54,7 +60,15 @@ async function installedLocations() {
   return rows.map((r) => r.location_id);
 }
 
-async function one(locationId, feature) {
+// Everyone listed in any of these sub-accounts — so a person can be named for
+// a sub-account they are not listed in (an agency user, say).
+async function usersAcross(locations) {
+  const all = [];
+  for (const loc of locations) all.push(...await usersOf(loc));
+  return all;
+}
+
+async function one(locationId, feature, resolved) {
   if (has('--show')) {
     const row = await getFeatureRow(locationId, feature);
     console.log(row ? `${locationId}: ${feature} ${row.enabled ? 'ON' : 'OFF'} users=[${row.user_ids.join(', ')}]` : `${locationId}: ${feature} no row — off`);
@@ -63,14 +77,7 @@ async function one(locationId, feature) {
   const off = has('--off');
   let userIds;
   if (has('--everyone')) userIds = [];
-  else if (arg('--users')) {
-    const { ids, problems } = resolveUsers(arg('--users').split(','), await usersOf(locationId));
-    if (problems.length) {
-      console.log(`${locationId}: NOT CHANGED — ${problems.join('; ')}`);
-      return;
-    }
-    userIds = ids;
-  }
+  else if (resolved) userIds = resolved;
   const row = await setFeature(locationId, feature, { enabled: !off, userIds, by: 'feature script' });
   const who = row.user_ids.length
     ? `for ${row.user_ids.join(', ')}`
@@ -90,7 +97,22 @@ async function main() {
     return;
   }
   const locations = target === 'all' ? await installedLocations() : [target];
-  for (const loc of locations) await one(loc, feature);
+  // Names resolved ONCE, across every installed sub-account, and the same ids
+  // written everywhere. Nothing changes anywhere if a name is wrong.
+  let resolved;
+  if (arg('--users') && !has('--everyone') && !has('--show')) {
+    const known = await usersAcross(target === 'all' ? locations : [...new Set([target, ...await installedLocations()])]);
+    const { ids, problems } = resolveUsers(arg("--users").split(","), known);
+    if (problems.length || !ids.length) {
+      console.log(`NOT CHANGED — ${problems.join('; ') || 'no users given'}`);
+      return;
+    }
+    const names = new Map(known.map((u) => [u.user_id, `${u.name || '?'} <${u.email || '?'}>`]));
+    console.log(`users: ${ids.map((id) => `${id} ${names.get(id)}`).join(', ')}`);
+    resolved = ids;
+  }
+  for (const loc of locations) await one(loc, feature, resolved);
+  if (target === 'all') console.log(`${locations.length} sub-account(s). A sub-account installed later needs this run again.`);
 }
 
 const isMain = import.meta.url === `file://${process.argv[1]}`;

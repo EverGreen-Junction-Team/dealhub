@@ -12,13 +12,18 @@
 import { withTenant } from '../db.js';
 import { writeAuditRow } from './auditLog.js';
 
-export const FEATURES = ['operations'];
+export const FEATURES = ['operations', 'audit'];
+
+// Features that are only ever for NAMED people. The audit log shows who
+// changed what across the whole sub-account, so an empty user list means
+// NOBODY, not everyone — switching it on without names cannot open it up.
+export const NAMED_USERS_ONLY = new Set(['audit']);
 
 /** Pure: is this row on for this user? */
 export function featureAllows(row, userId) {
   if (!row || row.enabled !== true) return false;
   const users = Array.isArray(row.user_ids) ? row.user_ids.filter(Boolean) : [];
-  if (!users.length) return true;
+  if (!users.length) return !NAMED_USERS_ONLY.has(row.feature);
   return Boolean(userId) && users.includes(userId);
 }
 

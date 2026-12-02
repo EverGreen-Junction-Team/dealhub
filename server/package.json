@@ -13,6 +13,7 @@
     "dev": "node --watch src/index.js",
     "migrate": "node src/scripts/migrate.js",
     "ops:enable": "node src/scripts/opsEnable.js",
+    "feature": "node src/scripts/featureSet.js",
     "ops:seed": "node src/scripts/opsSeed.js",
     "seed:skills": "node src/scripts/seedAiSkills.js",
     "lint": "eslint src",
@@ -160,7 +161,7 @@
     "test:operations": "LOG_LEVEL=silent node --test src/services/__tests__/operations.test.mjs",
     "test:taskphantom": "node src/services/__tests__/taskPhantom.test.mjs",
     "test:writethrough": "node --test src/services/__tests__/dealWriteThrough.test.mjs",
-    "test:auditlog": "node --test src/services/__tests__/auditLog.test.mjs"
+    "test:auditlog": "node --test src/services/__tests__/auditLog.test.mjs src/routes/__tests__/auditAccess.test.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.120.0",

@@ -42,7 +42,7 @@ test('two menus, with the Operations hub pill and the install schedule', () => {
 
 test('Control panel from the Operations hub: the ops menu stays, and only Appearance shows', () => {
   assert.match(shell, /const opsMenu = opsOn && \(OPS_IDS\.has\(activeTab\) \|\| \(activeTab === 'control' && inOps\)\)/)
-  assert.match(shell, /\(opsMenu \? OPS_MENU : \(opsOn \? SALES_MENU_WITH_OPS : VISIBLE_TABS\)\)\.map/)
+  assert.match(shell, /\(opsMenu \? OPS_MENU : withAudit\(opsOn \? SALES_MENU_WITH_OPS : VISIBLE_TABS, auditOn\)\)\.map/)
   assert.match(shell, /else if \(activeTab !== 'control'\) setInOps\(false\)/)
   assert.match(shell, /<ControlCentreTab appearanceOnly=\{opsMenu\} \/>/)
   assert.match(control, /if \(appearanceOnly\) \{\s*return \(\s*<Shell>\s*<AppearanceSection \/>\s*<\/Shell>/)

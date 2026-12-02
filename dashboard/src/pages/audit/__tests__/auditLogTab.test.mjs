@@ -1,0 +1,72 @@
+// The Audit log tab: only for the people named for it, with filters by
+// record type (deal, contact, task, note …), action, person and date, and
+// each row in words — who, what, which record, which fields.
+
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import {
+  TYPE_OPTIONS, KIND_OPTIONS, fromFor, kindOf, actionLabel, changesOf, typeName, words
+} from '../auditFormat.js'
+
+const shell = readFileSync(new URL('../../DealHubShell.jsx', import.meta.url), 'utf8')
+const tab = readFileSync(new URL('../../tabs/AuditLogTab.jsx', import.meta.url), 'utf8')
+
+test('the tab is shown only with the audit feature, and a remembered visit falls back to Home', () => {
+  assert.match(shell, /const auditOn = session\?\.features\?\.audit === true/)
+  assert.match(shell, /withAudit\(opsOn \? SALES_MENU_WITH_OPS : VISIBLE_TABS, auditOn\)/)
+  assert.match(shell, /\{auditOn && activeTab === 'audit' && \(/)
+  assert.match(shell, /if \(session && !auditOn && activeTab === 'audit'\) setActiveTab\('home'\)/)
+  // Not in the always-visible list (Alt+number shortcuts index it).
+  assert.doesNotMatch(shell.slice(shell.indexOf('const TABS = ['), shell.indexOf('const VISIBLE_TABS')), /'audit'/)
+})
+
+test('the type filter lists deals, contacts, tasks, notes and the rest', () => {
+  const values = TYPE_OPTIONS.map((t) => t.value)
+  for (const v of ['', 'deal', 'contact', 'task', 'note', 'business', 'appointment', 'operations', 'other']) {
+    assert.ok(values.includes(v), v)
+  }
+  assert.deepEqual(KIND_OPTIONS.map((k) => k.value), ['', 'create', 'update', 'delete', 'refused'])
+  for (const label of ['"Type"', '"Action"', '"Person"', '"When"', '"Record ID"']) assert.ok(tab.includes(`label=${label}`), label)
+})
+
+test('rows read as words', () => {
+  assert.equal(kindOf({ action: 'deal.delete', status: 200 }), 'delete')
+  assert.equal(kindOf({ action: 'deal.delete', status: 422 }), 'refused')
+  assert.equal(kindOf({ action: 'task.create', status: 201 }), 'create')
+  assert.equal(kindOf({ action: 'deal.status', status: 200 }), 'update')
+  assert.equal(actionLabel({ action: 'deal.delete', status: 200 }), 'Deleted')
+  assert.equal(actionLabel({ action: 'deal.status', status: 200 }), 'Status changed')
+  assert.equal(actionLabel({ action: 'deal.delete', status: 404 }), 'Delete — refused')
+  assert.equal(actionLabel({ action: 'project.stage', status: 200 }), 'Stage moved')
+  assert.equal(typeName('ops_task'), 'Ops task')
+  assert.equal(words('monetaryValue'), 'Monetary value')
+})
+
+test('the fields changed, with user ids shown as names', () => {
+  const names = { h07KvFvGuKUVRExims8y: 'James Bond' }
+  const userName = (id) => names[id] || null
+  const c = changesOf({ action: 'deal.update', body: { assignedTo: 'h07KvFvGuKUVRExims8y', monetaryValue: 1200, name: null } }, userName)
+  assert.deepEqual(c, [
+    { label: 'Assigned to', value: 'James Bond' },
+    { label: 'Monetary value', value: '1200' },
+    { label: 'Name', value: '(cleared)' }
+  ])
+  const ops = changesOf({ action: 'project.stage', body: { sent: { stage: 'Ordering' }, outcome: { from: 'production', to: 'ordering' } } })
+  assert.deepEqual(ops, [{ label: 'Stage', value: 'Ordering' }, { label: 'Result: From', value: 'production' }, { label: 'Result: To', value: 'ordering' }])
+  assert.deepEqual(changesOf({ body: null }), [])
+  // A switch's before/after reads as words, ids as names.
+  assert.deepEqual(changesOf({ body: { to: { enabled: true, userIds: ['h07KvFvGuKUVRExims8y'] } } }, userName),
+    [{ label: 'To', value: 'Enabled: yes; User ids: James Bond' }])
+  // Dates read as UK dates.
+  assert.deepEqual(changesOf({ body: { dueDate: '2026-12-03T10:00:00Z', closeDate: '2026-07-01' } }), [
+    { label: 'Due date', value: '3 Dec 2026, 10:00' },
+    { label: 'Close date', value: '1 Jul 2026' }
+  ])
+})
+
+test('the date window', () => {
+  const now = Date.parse('2026-12-02T12:00:00Z')
+  assert.equal(fromFor('7', now), '2026-11-25T12:00:00.000Z')
+  assert.equal(fromFor('all', now), undefined)
+})

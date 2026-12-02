@@ -62,6 +62,10 @@
      --tasks-header: deep enough to hold white 18px/600 text (about 6:1). */
   --notes-header: #8b5a2b;
   --notes-header-border: #7a4e24;
+  /* Audit log — slate, so it reads as a record rather than a work list. White
+     18px/600 on it is about 9:1. */
+  --audit-header: #3b4553;
+  --audit-header-border: #323a46;
   /* The Contacts page's header — the design's blue band, a step deeper than
      --accent-sky so white 18px/600 text holds (about 5.6:1). */
   --contacts-header: #1f69bd;

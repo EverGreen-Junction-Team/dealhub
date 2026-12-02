@@ -12,6 +12,7 @@ import OperationsTab from './tabs/OperationsTab'
 import NotesTab from './tabs/NotesTab'
 import ControlCentreTab from './tabs/ControlCentreTab'
 import HomeTab from './tabs/HomeTab'
+import AuditLogTab from './tabs/AuditLogTab'
 import { summaryAPI } from '../api/summary'
 import { useAuth } from '../context/AuthContext'
 
@@ -125,6 +126,16 @@ const OPS_TABS = [
 const OPS_IDS = new Set([OPS_HUB.id, ...OPS_TABS.map((t) => t.id), 'opsSetup'])
 for (const t of [OPS_HUB, ...OPS_TABS, { id: 'opsSetup', label: 'Operations set up', icon: 'tune' }]) TABS.push(t)
 const SALES_MENU_WITH_OPS = VISIBLE_TABS.flatMap((t) => (t.id === 'hub' ? [t, OPS_HUB] : [t]))
+// ── AUDIT LOG ────────────────────────────────────────────────────────
+//
+// For NAMED people only: session.features.audit, from location_features
+// (`npm run feature -- <loc> audit --users …`). The server refuses
+// /api/audit for anyone else. Sits before Control panel in the sales menu.
+const AUDIT_TAB = { id: 'audit', label: 'Audit log', icon: 'history' }
+TABS.push(AUDIT_TAB)
+const withAudit = (menu, on) => (on
+  ? menu.flatMap((t) => (t.id === 'control' ? [AUDIT_TAB, t] : [t]))
+  : menu)
 const OPS_MENU = [
   ...TABS.filter((t) => t.id === 'home' || t.id === 'hub'),
   OPS_HUB,
@@ -236,6 +247,11 @@ export default function DealHubShell() {
   useEffect(() => {
     if (session && !opsOn && OPS_IDS.has(activeTab)) setActiveTab('home')
   }, [session, opsOn, activeTab])
+  // The audit log, for the people named for it here (the server's switch).
+  const auditOn = session?.features?.audit === true
+  useEffect(() => {
+    if (session && !auditOn && activeTab === 'audit') setActiveTab('home')
+  }, [session, auditOn, activeTab])
   // Location-wide totals for the top-nav pill counters. One fetch on mount.
   // Matches what each tab actually shows (Deals 343 = every open opp, etc).
   const [counts, setCounts] = useState(null)
@@ -513,7 +529,7 @@ export default function DealHubShell() {
             NAME any more, so the binding went with the markup. */}
         {/* Tab chips */}
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {(opsMenu ? OPS_MENU : (opsOn ? SALES_MENU_WITH_OPS : VISIBLE_TABS)).map((t) => {
+          {(opsMenu ? OPS_MENU : withAudit(opsOn ? SALES_MENU_WITH_OPS : VISIBLE_TABS, auditOn)).map((t) => {
             const active = activeTab === t.id
             // Location-wide count on each section chip. Deal-hub + Control
             // centre chips don't have a meaningful total, so we skip them.
@@ -705,6 +721,13 @@ export default function DealHubShell() {
         )}
         {activeTab === 'notes' && (
           <NotesTab
+            onOpenDeal={openDeal}
+            onOpenContact={openContact}
+            onOpenBusiness={openBusiness}
+          />
+        )}
+        {auditOn && activeTab === 'audit' && (
+          <AuditLogTab
             onOpenDeal={openDeal}
             onOpenContact={openContact}
             onOpenBusiness={openBusiness}

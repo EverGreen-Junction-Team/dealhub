@@ -27,6 +27,10 @@ export const opsAPI = {
   createProject: (body) => apiClient.post('/api/ops/projects', body),
   logRemedial: (projectId, props) => apiClient.post('/api/ops/remedials', { projectId, props }),
 
+  // Import order lines from a file: rows already mapped to our field keys.
+  // apply:false previews; apply:true writes and saves the mapping.
+  importOrders: (jobId, body) => apiClient.post(`/api/ops/jobs/${enc(jobId)}/orders/import`, body, { timeout: 180000 }),
+  importMapping: (kind) => apiClient.get(`/api/ops/import-mapping/${enc(kind)}`),
   // kind: 'tasks' | 'notes' | 'orders' | 'time'
   addChild: (jobId, kind, props, extra = {}) => apiClient.post(`/api/ops/jobs/${enc(jobId)}/${kind}`, { props, ...extra }),
   updateChild: (id, body) => apiClient.patch(`/api/ops/children/${enc(id)}`, body),

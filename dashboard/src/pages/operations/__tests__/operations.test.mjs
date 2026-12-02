@@ -68,7 +68,7 @@ test('the dashboard calls only routes the server has', () => {
   const has = (method, p) => {
     // /api/ops/jobs/${enc(id)}/activity → /jobs/:id/activity
     const pathOnly = p.replace('/api/ops', '').replace(/\$\{enc\(\w+\)\}/g, ':id').replace(/\$\{kind\}/, ':childPath(tasks|notes|orders|time)')
-    const shapes = [pathOnly, pathOnly.replace(':id', ':childId')]
+    const shapes = [pathOnly, pathOnly.replace(':id', ':childId'), pathOnly.replace(':id', ':kind')]
     return shapes.some((s) => route.includes(`operationsRouter.${method}('${s}'`))
   }
   for (const [m, p] of calls) assert.ok(has(m, p), `${m.toUpperCase()} ${p} has no server route`)
@@ -188,4 +188,22 @@ test('remedial chips on the Pipeline say what to do, in the prototype\'s colours
   assert.deepEqual(b('ready_to_book', 'Ready to book'), { tone: 'wa', text: 'Book visit' })
   assert.deepEqual(b('visit_booked', 'Visit booked'), { tone: 'ok', text: 'Booked' })
   assert.deepEqual(b('fixed_and_closed', 'Fixed and closed'), { tone: 'ok', text: 'Fixed' })
+})
+
+test('import file: CSV read with quotes, semicolons and a BOM; headings guessed; the sample maps itself', async () => {
+  const { parseCsv, guessMapping, mapRows, sampleCsv, IMPORT_FIELDS } = await import('../opsImportFile.js')
+  const p = parseCsv('﻿PO No.,Description of item,Supplier,"Due",Price\r\nPO-1,"Worktops, oak",Sonas,03/12/2026,"1,250.50"\r\n\r\nPO-2,"Say ""hi""",,,\r\n')
+  assert.deepEqual(p.headers, ['PO No.', 'Description of item', 'Supplier', 'Due', 'Price'])
+  assert.deepEqual(p.rows, [['PO-1', 'Worktops, oak', 'Sonas', '03/12/2026', '1,250.50'], ['PO-2', 'Say "hi"', '', '', '']])
+  assert.deepEqual(parseCsv('Item;Cost\nHinges;12\n').rows, [['Hinges', '12']])
+  const m = guessMapping(p.headers)
+  assert.deepEqual(m, { 'PO No.': 'po_number', 'Description of item': 'line_description', Supplier: 'supplier', Due: 'needed_by_date', Price: 'cost' })
+  // A saved mapping wins over the guess, and a field goes to one column only.
+  assert.equal(guessMapping(['Description of item', 'Notes'], { 'Description of item': 'item' })['Description of item'], 'item')
+  assert.deepEqual(guessMapping(['Due', 'Due date']), { Due: 'needed_by_date', 'Due date': '' })
+  assert.deepEqual(mapRows(p.headers, p.rows, m)[0], { po_number: 'PO-1', line_description: 'Worktops, oak', supplier: 'Sonas', needed_by_date: '03/12/2026', cost: '1,250.50' })
+  // The sample file's own headings are matched to every field with no help.
+  const sample = parseCsv(sampleCsv({ fields: { order: [{ key: 'order_status', options: [{ label: 'Confirmed' }, { label: 'Ordered, not confirmed' }] }] } }))
+  assert.deepEqual(Object.values(guessMapping(sample.headers)), IMPORT_FIELDS.map((f) => f.key))
+  assert.equal(sample.rows.length, 2); assert.equal(sample.rows[1][3], 'Ordered, not confirmed')
 })

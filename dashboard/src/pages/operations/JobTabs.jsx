@@ -9,6 +9,7 @@ import {
 import { NewTaskDialog } from './TasksPage'
 import ContactPicker from '../shared/ContactPicker'
 import Timeline from '../dealhub/Timeline'
+import OrdersImport from './OrdersImport'
 import { dueGroup, jobDueLabel } from './opsDue'
 import { remedialBadge } from './remedialGroups'
 
@@ -275,6 +276,7 @@ const COLS_T = '28px minmax(0,1.6fr) minmax(0,1fr) minmax(0,0.8fr) 80px 110px'
 
 export function OrdersTab({ d, job, kind, meta, after, say }) {
   const [editing, setEditing] = useState(null) // {} for new, order for edit
+  const [importing, setImporting] = useState(false)
   const dl = d.deliveries
   const isRem = kind === 'remedial'
   return (
@@ -288,7 +290,7 @@ export function OrdersTab({ d, job, kind, meta, after, say }) {
         <div className="kpi" style={{ cursor: 'default' }}><p className="kl">Still to order{isRem ? '' : ' or book'}</p><p className="kn" style={dl.toOrder + dl.toBook ? { color: '#7A5300' } : undefined}>{dl.toOrder + dl.toBook}</p></div>
         <div className="kpi" style={{ cursor: 'default' }}><p className="kl">Supplied by client</p><p className="kn">{dl.client}</p></div>
       </div>
-      <Card title={isRem ? 'Parts & deliveries' : 'Orders & deliveries'} actions={<button className="ib" onClick={() => setEditing({})}>Add line</button>}>
+      <Card title={isRem ? 'Parts & deliveries' : 'Orders & deliveries'} actions={<><button className="ib" onClick={() => setEditing({})}>Add line</button><button className="ib" onClick={() => setImporting(true)}>Import from file</button></>}>
         <p className="sub">{isRem
           ? 'Every part ordered for this remedial. When all parts are delivered the remedial is ready to book.'
           : 'One list for every purchase order and booking on this job, in date order. Marking a line delivered tells the PM and finance the bill can be booked.'}</p>
@@ -314,6 +316,8 @@ export function OrdersTab({ d, job, kind, meta, after, say }) {
         fields={['item', 'order_status', 'po_number', 'needed_by_date', 'order_by_date', 'delivery_date', 'deliver_to', 'confirmation_ref', 'cost', 'line_description']}
         title={editing?.id ? editing.item : 'Add line'} onClose={() => setEditing(null)}
         onDone={async (msg) => { setEditing(null); await after(msg)() }} say={say} />
+      <OrdersImport open={importing} job={job} meta={meta} isRem={isRem} say={say} onClose={() => setImporting(false)}
+        onDone={async () => { setImporting(false); await after()() }} />
     </>
   )
 }

@@ -452,3 +452,49 @@ test('ops AI: a job as the AI reads it leaves out what is empty', () => {
   const j = ops.aiJob({ number: 'J1', kind: 'project', stage: { label: 'Installation' }, attention: [{ problem: 'Client update due', deadline: '29 Nov' }], payments: [{ name: 'Dep', label: 'Paid', amount: 100 }], pm: null, visits: { firstFix: '2026-12-01' } });
   assert.deepEqual(j, { number: 'J1', kind: 'project', stage: 'Installation', attention: ['Client update due · 29 Nov'], payments: ['Dep: Paid (100)'], firstFix: '2026-12-01' });
 });
+
+test('import: dates as people and exports write them, UK order', async () => {
+  const { parseDateLoose } = await import('../opsImport.js');
+  assert.equal(parseDateLoose('2026-12-03'), '2026-12-03');
+  assert.equal(parseDateLoose('03/12/2026'), '2026-12-03');
+  assert.equal(parseDateLoose('3/12/26'), '2026-12-03');
+  assert.equal(parseDateLoose('3 Dec 2026'), '2026-12-03');
+  assert.equal(parseDateLoose('Thu 3rd December 2026'), '2026-12-03');
+  assert.equal(parseDateLoose('3-Dec-26'), '2026-12-03');
+  assert.equal(parseDateLoose('46359'), '2026-12-03');
+  assert.equal(parseDateLoose('31/02/2026'), null);
+  assert.equal(parseDateLoose('soon'), null);
+  assert.equal(parseDateLoose(''), null);
+});
+
+test('import: each row is an add, an update by PO, or a skip with a reason; a bad value is left out, not fatal', async () => {
+  const { planOrderImport } = await import('../opsImport.js');
+  const schema = { fields: [
+    { key: 'item', name: 'Item', dataType: 'TEXT' }, { key: 'po_number', name: 'PO number', dataType: 'TEXT' },
+    { key: 'order_status', name: 'Order status', dataType: 'SINGLE_OPTIONS', options: [{ key: 'confirmed', label: 'Confirmed' }, { key: 'ordered_not_confirmed', label: 'Ordered, not confirmed' }] },
+    { key: 'needed_by_date', name: 'Needed by', dataType: 'DATE' }, { key: 'cost', name: 'Cost', dataType: 'MONETORY' }
+  ] };
+  const plan = planOrderImport({
+    schema,
+    existing: [{ record_id: 'o1', props: { po_number: 'PO-1', item: 'Worktops' } }],
+    companies: [{ id: 'B1', name: 'Sonas' }],
+    rows: [
+      { item: 'Worktops', po_number: 'po-1', order_status: 'confirmed', needed_by_date: '03/12/2026' },
+      { item: 'Appliances', po_number: 'PO-2', supplier: 'sonas', cost: '£1,250.50', order_status: 'Maybe' },
+      { item: '', po_number: '' },
+      { item: 'Handles', po_number: 'PO-2' },
+      { item: 'Paint', supplier: 'Nobody Ltd', needed_by_date: 'next week' }
+    ]
+  });
+  assert.deepEqual(plan.map((p) => p.action), ['update', 'add', 'skip', 'skip', 'add']);
+  assert.equal(plan[0].recordId, 'o1'); assert.deepEqual(plan[0].props, { order_status: 'confirmed', needed_by_date: '2026-12-03' });
+  assert.equal(plan[1].supplierId, 'B1'); assert.deepEqual(plan[1].props.cost, { currency: 'default', value: 1250.5 });
+  assert.equal(plan[1].props.order_status, undefined); assert.match(plan[1].notes[0], /"Maybe" is not one of its options/);
+  assert.match(plan[2].reason, /No item name/); assert.match(plan[3].reason, /twice/);
+  assert.equal(plan[4].supplierId, null); assert.equal(plan[4].notes.length, 2);
+});
+
+test('import: a saved mapping keeps only real fields and sane headings', () => {
+  assert.deepEqual(ops.cleanMapping({ 'PO No.': 'po_number', Notes: '', Evil: 'drop_table', '': 'item' }, ['po_number', 'item']), { 'PO No.': 'po_number', Notes: '' });
+  assert.deepEqual(ops.cleanMapping(null, ['item']), {});
+});

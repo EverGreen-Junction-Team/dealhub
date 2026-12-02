@@ -18,6 +18,7 @@ import { hasFeature } from '../services/locationFeatures.js';
 import { messageTimelineRow } from './deals.js';
 import { auditTrail, noteAudit, describeAudit } from '../services/auditLog.js';
 import { askOps, jobNumbersIn } from '../services/ai/opsAsk.js';
+import { planOrderImport, ORDER_IMPORT_FIELDS, MAX_IMPORT_ROWS } from '../services/opsImport.js';
 import { isConfigured as aiConfigured } from '../services/ai/claudeClient.js';
 
 // The audit log's names for the hub's records. Ops tasks and notes are not
@@ -1172,6 +1173,105 @@ operationsRouter.delete('/children/:childId', async (req, res, next) => {
     }
     res.json({ ok: true, advanced });
   } catch (err) { sendError(res, next, err, 'DELETE /api/ops/children/:childId', { locationId: req.locationId, id: req.params.childId }); }
+});
+
+// ── Import order lines from a file ───────────────────────────────────
+//
+// The browser reads the file and maps its columns; what arrives is one
+// object per row with our field keys (services/opsImport.js). With
+// apply:false it is a preview — nothing is written; with apply:true the
+// rows that can be imported are, each as an add or an update, and the
+// mapping used is saved for the next file.
+
+const IMPORT_KINDS = ['order'];
+
+async function importMapping(locationId) {
+  return withTenant(locationId, async (client) => {
+    const { rows: [r] } = await client.query('SELECT import_mappings FROM ops_settings WHERE location_id = $1', [locationId]);
+    return r?.import_mappings || {};
+  });
+}
+
+operationsRouter.get('/import-mapping/:kind', async (req, res, next) => {
+  try {
+    if (!IMPORT_KINDS.includes(req.params.kind)) throw new OpsError('Unknown import', 404);
+    res.json({ mapping: (await importMapping(req.locationId))[req.params.kind] || {} });
+  } catch (err) { sendError(res, next, err, 'GET /api/ops/import-mapping/:kind', { locationId: req.locationId }); }
+});
+
+/** A column mapping fit to keep: { "File heading": "field_key" | "" }. Pure. */
+export function cleanMapping(mapping, allowed) {
+  const out = {};
+  for (const [h, f] of Object.entries(mapping && typeof mapping === 'object' ? mapping : {}).slice(0, 80)) {
+    const head = String(h).slice(0, 120);
+    if (head && (f === '' || allowed.includes(f))) out[head] = f;
+  }
+  return out;
+}
+
+operationsRouter.post('/jobs/:id/orders/import', async (req, res, next) => {
+  const apply = req.body?.apply === true;
+  describeAudit(res, { entityType: 'order_line', action: apply ? 'order_line.import' : 'order_line.import_preview', detail: { jobId: req.params.id } });
+  try {
+    const job = await loadRow(req.locationId, req.params.id);
+    if (!JOB_KINDS.includes(job.kind)) throw new OpsError('Not a project or remedial', 400);
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+    if (!rows.length) throw new OpsError('The file has no rows to import', 400, 'rows');
+    if (rows.length > MAX_IMPORT_ROWS) throw new OpsError(`Up to ${MAX_IMPORT_ROWS} rows at a time — this file has ${rows.length}`, 400, 'rows');
+    const schemas = await getSchemas(req.locationId);
+    if (!schemas.order) throw new OpsError('The Order lines object was not found in GHL — check Set up', 409);
+
+    const [existing, companies] = await withTenant(req.locationId, async (client) => {
+      const { rows: ex } = await client.query(
+        `SELECT record_id, props FROM ops_records
+          WHERE location_id = $1 AND kind = 'order' AND deleted_at IS NULL AND lower(parent_number) = lower($2)
+            AND (parent_kind IS NULL OR parent_kind = $3)`, [req.locationId, job.number || '', job.kind]);
+      const { rows: co } = await client.query('SELECT business_id AS id, name FROM businesses WHERE location_id = $1', [req.locationId]);
+      return [ex, co];
+    });
+    const plan = planOrderImport({ rows, schema: schemas.order, existing, companies });
+    const counts = (list) => ({ add: list.filter((p) => p.action === 'add').length, update: list.filter((p) => p.action === 'update').length, skip: list.filter((p) => p.action === 'skip').length });
+
+    if (!apply) return res.json({ job: job.number, plan, counts: counts(plan) });
+
+    const install = await installFor(req.locationId);
+    const results = [];
+    for (const p of plan) {
+      if (p.action === 'skip') { results.push({ row: p.row, action: 'skip', reason: p.reason }); continue; }
+      try {
+        let row;
+        if (p.action === 'add') {
+          const props = { ...p.props, parent_number: job.number };
+          const pt = parentTypeValue(schemas.order, job.kind);
+          if (pt) props.parent_type = pt;
+          row = await createChildRecord(req.locationId, install, schemas, job, 'order', props);
+        } else {
+          row = await withTenant(req.locationId, (client) => getRow(client, req.locationId, p.recordId));
+          if (Object.keys(p.props).length) row = await writeThrough(req.locationId, install, schemas, row, p.props);
+        }
+        if (p.supplierId && row) {
+          try { await setSupplier(req.locationId, install, schemas, row, p.supplierId); } catch (err) { logger.warn({ err }, 'ops: import supplier link failed'); }
+        }
+        noteAudit({ entityType: 'order_line', entityId: row?.record_id, action: `order_line.${p.action === 'add' ? 'create' : 'update'}`, detail: { job: job.number, item: p.item, po: p.po || null, sent: p.props, via: 'import' } });
+        results.push({ row: p.row, action: p.action, id: row?.record_id });
+      } catch (err) {
+        const refused = ghlRefusal(err);
+        results.push({ row: p.row, action: 'failed', reason: refused ? refused.message : 'Your CRM refused this row' });
+      }
+    }
+    if (req.body?.mapping) {
+      const mapping = cleanMapping(req.body.mapping, ORDER_IMPORT_FIELDS);
+      await withTenant(req.locationId, (client) => client.query(
+        `INSERT INTO ops_settings (location_id, import_mappings, updated_by, updated_at)
+         VALUES ($1, jsonb_build_object('order', $2::jsonb), $3, now())
+         ON CONFLICT (location_id) DO UPDATE SET import_mappings = ops_settings.import_mappings || jsonb_build_object('order', $2::jsonb), updated_at = now()`,
+        [req.locationId, JSON.stringify(mapping), req.session?.userId || null]));
+    }
+    const done = { add: results.filter((r) => r.action === 'add').length, update: results.filter((r) => r.action === 'update').length, skip: results.filter((r) => r.action === 'skip').length, failed: results.filter((r) => r.action === 'failed').length };
+    describeAudit(res, { entityType: auditType(job.kind), entityId: job.record_id, action: 'order_line.import', detail: { job: job.number, ...done } });
+    logger.notice({ locationId: req.locationId, job: job.number, ...done }, 'ops: order lines imported');
+    res.json({ job: job.number, results, counts: done });
+  } catch (err) { sendError(res, next, err, 'POST /api/ops/jobs/:id/orders/import', { locationId: req.locationId, id: req.params.id }); }
 });
 
 // ── Ask (the hub's own AI) ───────────────────────────────────────────

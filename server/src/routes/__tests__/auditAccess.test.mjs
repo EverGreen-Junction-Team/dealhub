@@ -53,7 +53,7 @@ test('the switch takes ids, emails or full names, and refuses a guess', () => {
     { user_id: 'U3', name: 'James Smith', email: 'james.s@x.com' },
     { user_id: 'U4', name: 'Ella Clayden', email: 'ella@x.com' }
   ];
-  assert.deepEqual(resolveUsers(['U1', ' ELLA@x.com '], users), { ids: ['U1', 'U4'], problems: [] });
+  assert.deepEqual(resolveUsers(['U1', ' ELLA@x.com '], users), { ids: ['U1', 'U4'], problems: [], warnings: [] });
   assert.deepEqual(resolveUsers(['vara prasad', 'james@x.com'], users).ids, ['U1', 'U2']);
   const twoJames = resolveUsers(['James Smith'], users);
   assert.equal(twoJames.ids.length, 0);
@@ -61,5 +61,12 @@ test('the switch takes ids, emails or full names, and refuses a guess', () => {
   assert.match(resolveUsers(['nobody'], users).problems[0], /matches nobody/);
   // The same person listed in two sub-accounts is one person.
   const twoSubAccounts = [...users, { user_id: 'U1', name: 'Vara Prasad', email: 'vara@x.com' }];
-  assert.deepEqual(resolveUsers(['vara@x.com'], twoSubAccounts), { ids: ['U1'], problems: [] });
+  assert.deepEqual(resolveUsers(['vara@x.com'], twoSubAccounts), { ids: ['U1'], problems: [], warnings: [] });
+  // An agency user is in no sub-account's list: their GHL id is taken as
+  // given, with a note — an email or name for nobody is still refused.
+  const agency = resolveUsers(['h07KvFvGuKUVRExims8y', 'james@x.com'], users);
+  assert.deepEqual(agency.ids, ['h07KvFvGuKUVRExims8y', 'U2']);
+  assert.equal(agency.problems.length, 0);
+  assert.match(agency.warnings[0], /agency user/);
+  assert.match(resolveUsers(['vara@agency.com'], users).problems[0], /matches nobody/);
 });

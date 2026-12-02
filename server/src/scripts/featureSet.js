@@ -37,9 +37,13 @@ async function usersOf(locationId) {
  * A GHL user id is the same in every sub-account, so the same person listed
  * in several sub-accounts is ONE match, not several.
  */
+// What a GHL user id looks like (20 alphanumerics in practice).
+const GHL_USER_ID = /^[A-Za-z0-9]{15,32}$/;
+
 export function resolveUsers(tokens, users) {
   const ids = [];
   const problems = [];
+  const warnings = [];
   const people = [...new Map(users.map((u) => [u.user_id, u])).values()];
   for (const raw of tokens) {
     const t = raw.trim();
@@ -49,10 +53,17 @@ export function resolveUsers(tokens, users) {
       (u.email && u.email.toLowerCase() === low) ||
       (u.name && u.name.trim().toLowerCase() === low));
     if (hits.length === 1) ids.push(hits[0].user_id);
+    // An AGENCY user is not in any sub-account's user list (GHL lists only
+    // the sub-account's own users), yet signs in with the same id. So an id
+    // nobody here has is taken as given — said out loud, never silently.
+    else if (!hits.length && GHL_USER_ID.test(t)) {
+      ids.push(t);
+      warnings.push(`${t} is not in any sub-account's users (an agency user?) — used as given`);
+    }
     else if (!hits.length) problems.push(`"${t}" matches nobody here`);
     else problems.push(`"${t}" matches ${hits.length} people: ${hits.map((u) => `${u.name} <${u.email}>`).join(', ')}`);
   }
-  return { ids: [...new Set(ids)], problems };
+  return { ids: [...new Set(ids)], problems, warnings };
 }
 
 async function installedLocations() {
@@ -102,13 +113,15 @@ async function main() {
   let resolved;
   if (arg('--users') && !has('--everyone') && !has('--show')) {
     const known = await usersAcross(target === 'all' ? locations : [...new Set([target, ...await installedLocations()])]);
-    const { ids, problems } = resolveUsers(arg("--users").split(","), known);
+    const { ids, problems, warnings } = resolveUsers(arg("--users").split(","), known);
+    for (const w of warnings) console.log(`note: ${w}`);
     if (problems.length || !ids.length) {
-      console.log(`NOT CHANGED — ${problems.join('; ') || 'no users given'}`);
+      console.log(`NOT CHANGED — ${problems.join('; ') || 'no users given'}` +
+        (problems.some((p) => p.includes('@')) ? '. Someone not listed in any sub-account (an agency user) can be given by GHL user id instead.' : ''));
       return;
     }
     const names = new Map(known.map((u) => [u.user_id, `${u.name || '?'} <${u.email || '?'}>`]));
-    console.log(`users: ${ids.map((id) => `${id} ${names.get(id)}`).join(', ')}`);
+    console.log(`users: ${ids.map((id) => `${id} ${names.get(id) || '(not listed — agency user?)'}`).join(', ')}`);
     resolved = ids;
   }
   for (const loc of locations) await one(loc, feature, resolved);

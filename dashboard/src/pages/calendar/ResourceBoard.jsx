@@ -608,10 +608,14 @@ export default function ResourceBoard({
         ))}
       </div>
 
+      {/* Padded on its own: the panel it sits in has none, so with only a
+          top margin the text ran flush against the panel's left edge and its
+          second line sat on the bottom border. */}
       <p
         style={{
-          margin: 'var(--space-3) 0 0',
-          fontSize: 'var(--text-xs)', color: 'var(--text-faint)'
+          margin: 0,
+          padding: 'var(--space-2) var(--space-3) var(--space-3)',
+          fontSize: 'var(--text-xs)', lineHeight: 1.5, color: 'var(--text-faint)'
         }}
       >
         Drag a card down its column to change the time, or across to give it to

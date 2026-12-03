@@ -99,7 +99,8 @@ export default function InstallSchedulePage({ onOpenJob, onBook, bookRequest, on
         visitFilter={visits}
       />
 
-      <div className="wrap" style={{ paddingTop: 0 }}>
+      {/* A clear gap under the calendar: at 0 the cards sat almost on it. */}
+      <div className="wrap" style={{ paddingTop: 20 }}>
         {error && <div className="err">{error}</div>}
         <div className="g12">
           <Card title="Not ready" sub="Booked in the next 14 days with something still outstanding" className={notReady.length ? 'alert' : ''} style={{ gridColumn: 'span 6' }}>

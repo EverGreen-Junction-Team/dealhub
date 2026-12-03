@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { Modal } from 'antd'
 import { opsAPI } from '../../api/operations'
+import { useTabState } from '../../hooks/useTabState'
 import { Tone, StageBar, Empty, fieldOf, showValue, fmtDM, fmtMoney, errText } from './opsKit'
 import { EditFactsDialog, LogRemedialDialog } from './OpsDialogs'
 import {
@@ -19,12 +20,19 @@ const TABS = {
 export default function JobPage({ id, kind: kindHint, meta, onBack, backLabel, onOpenJob, onOpenContact, onOpenDeal, onNavigate, onBook, say }) {
   const [d, setD] = useState(null)
   const [error, setError] = useState(null)
-  const [tab, setTab] = useState('overview')
+  // THE TAB, REMEMBERED PER JOB. Plain state went back to Overview on every
+  // refresh (Refresh, or reloading the page): you were on Files & notes and
+  // came back to Overview. Kept with the hub's other remembered state, so it
+  // survives a reload in this browser tab; a job not opened before starts
+  // on Overview.
+  const [tabs, setTabs] = useTabState('ops', 'jobTabs', {})
+  const tab = tabs?.[id] || 'overview'
+  const setTab = useCallback((t) => setTabs((p) => ({ ...(p || {}), [id]: t })), [id, setTabs])
   const [editing, setEditing] = useState(null)
   const [logging, setLogging] = useState(false)
 
   const load = useCallback(() => opsAPI.job(id).then((r) => { setD(r); setError(null) }).catch((e) => setError(errText(e))), [id])
-  useEffect(() => { setD(null); setTab('overview'); load() }, [id, load])
+  useEffect(() => { setD(null); load() }, [id, load])
 
   const kind = d?.job?.kind || kindHint || 'project'
   const job = d?.job

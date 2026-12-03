@@ -196,6 +196,7 @@ function CustomField({ field, value, dirty, onChange, onUpload, disabled }) {
   } else if (type === 'DATE') {
     control = (
       <DatePicker
+        popupClassName="pp-cal"
         value={value ? dayjs(value) : null}
         onChange={(d) => onChange(d ? d.format('YYYY-MM-DD') : '')}
         disabled={disabled}

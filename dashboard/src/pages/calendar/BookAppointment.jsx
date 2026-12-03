@@ -601,6 +601,7 @@ export default function BookAppointment({
         <Row icon={<ClockCircleOutlined />} label="When">
           <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
             <DatePicker
+              popupClassName="pp-cal"
               value={day}
               onChange={(d) => d && setDay(d)}
               allowClear={false}
@@ -613,6 +614,7 @@ export default function BookAppointment({
               style={{ width: 150 }}
             />
             <TimePicker
+              popupClassName="pp-cal"
               value={time}
               onChange={(t) => t && setTime(t)}
               allowClear={false}

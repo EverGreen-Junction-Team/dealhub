@@ -120,7 +120,7 @@ export default function InstallSchedulePage({ onOpenJob, onBook, bookRequest, on
             {!data ? <Empty>Loading…</Empty> : data.stillToBook.length === 0 ? <Empty>Nothing waiting to be booked.</Empty>
               : data.stillToBook.map((b, i) => (
                 <div key={i} className="row" style={{ gridTemplateColumns: '1fr 80px' }}>
-                  <span>{b.what}</span>
+                  <span>{b.job?.number && b.what.startsWith(b.job.number) ? <><b>{b.job.number}</b>{b.what.slice(b.job.number.length)}</> : b.what}</span>
                   <span><button className="ib" onClick={() => onBook(b.job, b.kind === 'remedial' ? 'Fitter visit' : b.what.replace(`${b.job.number} · `, ''))}>Book</button></span>
                 </div>
               ))}

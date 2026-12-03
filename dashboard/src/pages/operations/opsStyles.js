@@ -4,6 +4,9 @@
 // .row>*{min-width:0}: every row is its own grid, so its cells may not grow
 // past their minmax(0,…) columns — that is what keeps a list's rows lined up
 // whatever one cell holds (a long address used to shift a whole row).
+// .rh, a list's column headers: a light band, uppercase, so they read as
+// headers and not as one more line of the card's grey subtitle. Its negative
+// margin keeps the words in line with the rows' while the band runs wider.
 export const OPS2_CSS = `
 .ops2{font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#1B1F24}
 .ops2 a{color:#2F6B50;cursor:pointer}
@@ -22,7 +25,8 @@ export const OPS2_CSS = `
 .ops2 .card-h{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .ops2 .row{display:grid;gap:10px;align-items:center;padding:9px 0;border-top:1px solid #ECEEF2;font-size:13.5px}
 .ops2 .row>*{min-width:0}
-.ops2 .rh{font-size:11.5px;color:#5B6370;font-weight:600;border-top:none;padding-top:0}
+.ops2 .rh{font-size:11px;color:#5B6370;font-weight:700;text-transform:uppercase;letter-spacing:.05em;border-top:none;background:#F4F5F7;border-radius:8px;padding:7px 10px;margin:0 -10px}
+.ops2 .rh+.row{border-top:none}
 .ops2 .btn{font:inherit;font-size:13px;font-weight:600;padding:9px 14px;border-radius:8px;border:1px solid #D5D9E0;background:#FFFFFF;color:#1B1F24;cursor:pointer;min-height:40px;display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;white-space:nowrap}
 .ops2 .btn:disabled{opacity:.55;cursor:default}
 .ops2 .btn.p{background:#3D7B5E;border-color:#3D7B5E;color:#FFFFFF}

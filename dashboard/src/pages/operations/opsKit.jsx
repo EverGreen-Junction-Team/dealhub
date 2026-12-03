@@ -256,6 +256,37 @@ export const FIELD_LABELS = {
     delivery_date: 'Delivery date', deliver_to: 'Deliver to', confirmation_ref: 'Confirmation', cost: 'Cost', line_description: 'Notes'
   }
 }
+// LINK FIELDS (Drawings URL, Site photos URL…) hold web addresses. They are
+// text in GHL, so anything typed was saved, and "Open link" on "aaa" opened
+// our own site's /aaa — a 404. A link field now has to be a web address:
+// "drive.google.com/x" gets its https://, "aaa" is refused before saving,
+// and a bad value already stored is shown as such, never opened.
+export const isLinkField = (f) => Boolean(f) && (f.dataType === 'URL' || /_url$/i.test(f.key || '') || /\burl\b/i.test(f.name || ''))
+export function webLink(v) {
+  const s = String(v ?? '').trim()
+  if (!s) return { ok: true, url: '' }
+  const full = /^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : (/^[\w-]+(\.[\w-]+)+([/?#:]\S*)?$/.test(s) ? `https://${s}` : null)
+  if (!full) return { ok: false }
+  try {
+    const u = new URL(full)
+    if (!/^https?:$/.test(u.protocol) || !u.hostname.includes('.')) return { ok: false }
+    return { ok: true, url: full }
+  } catch { return { ok: false } }
+}
+export const LINK_HINT = 'Paste the full web address, e.g. https://drive.google.com/…'
+
+/** Link fields made ready to save, or an Error naming the first bad one. */
+export function checkLinks(meta, kind, values) {
+  const out = { ...values }
+  for (const [k, v] of Object.entries(values)) {
+    if (!isLinkField(fieldOf(meta, kind, k))) continue
+    const r = webLink(v)
+    if (!r.ok) throw new Error(`${fieldLabel(meta, kind, k)} is not a web address. ${LINK_HINT}`)
+    out[k] = r.url
+  }
+  return out
+}
+
 export const fieldLabel = (meta, kind, key) => FIELD_LABELS[kind]?.[key] || fieldOf(meta, kind, key)?.name || key
 
 /** One input for one GHL field. value: as the server's `facts` hold it. */
@@ -270,6 +301,16 @@ export function FieldInput({ field, value, onChange, autoFocus }) {
     )
   }
   if (t === 'DATE') return <OpsDate value={value} onChange={onChange} autoFocus={autoFocus} ariaLabel={field.name} />
+  if (isLinkField(field)) {
+    const bad = !webLink(value).ok
+    return (
+      <>
+        <input className="inp" type="url" inputMode="url" placeholder="https://…" value={value || ''} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus}
+          aria-invalid={bad} style={bad ? { borderColor: '#C0504D' } : undefined} />
+        {bad && <span style={{ fontSize: 12.5, color: '#8C1D13', fontWeight: 500 }}>Not a web address. {LINK_HINT}</span>}
+      </>
+    )
+  }
   if (t === 'MONETORY' || t === 'MONETARY' || t === 'NUMERICAL' || t === 'FLOAT') {
     return <input className="inp" type="number" step="any" value={value ?? ''} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus} />
   }

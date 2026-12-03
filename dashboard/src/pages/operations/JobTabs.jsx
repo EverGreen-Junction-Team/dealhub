@@ -4,7 +4,7 @@ import { opsAPI } from '../../api/operations'
 import { businessesAPI } from '../../api/businesses'
 import {
   Card, Tone, Tick, confirmDone, Empty, Chips, Dialog, Label, FieldInput, fieldOf, showValue,
-  fmtDM, fmtDay, fmtMoney, fmtHours, todayIso, orderTone, orderLineTone, datesIn, errText, OpsSelect, OpsDate, fieldLabel
+  fmtDM, fmtDay, fmtMoney, fmtHours, todayIso, orderTone, orderLineTone, datesIn, errText, OpsSelect, OpsDate, fieldLabel, isLinkField, webLink, checkLinks
 } from './opsKit'
 import { NewTaskDialog, EditTaskDialog } from './TasksPage'
 import ContactPicker from '../shared/ContactPicker'
@@ -102,7 +102,7 @@ export function OverviewTab({ d, job, kind, meta, after, say, setTab, edit, show
           <Card title="Description" actions={<button className="ib" onClick={() => edit({ title: 'Description', fields: sets.spec })}>Edit</button>}>
             {d.facts.reported_date && <span className="gr" style={{ alignSelf: 'flex-start' }}>Reported {fmtDM(d.facts.reported_date)}</span>}
             <div className="note" style={{ whiteSpace: 'pre-wrap' }}>{d.facts.remedial_description || 'Nothing written yet.'}</div>
-            {d.facts.site_photos_url && <a href={d.facts.site_photos_url} target="_blank" rel="noreferrer">Open site photos link</a>}
+            {d.facts.site_photos_url && webLink(d.facts.site_photos_url).ok && <a href={webLink(d.facts.site_photos_url).url} target="_blank" rel="noreferrer">Open site photos link</a>}
           </Card>
         )}
       </div>
@@ -423,7 +423,7 @@ export function FilesTab({ d, job, kind, meta, edit, after, say }) {
           {FIELD_SETS[kind].files.filter((k) => f(k)).map((k) => (
             <div key={k} className="kv">
               <span>{f(k).name.replace(/ url$/i, '').replace(/\bURL\b/, '').trim()}{k === 'site_photos_url' && kind === 'remedial' ? ' (photos and video of the fault)' : ''}</span>
-              {d.facts[k] ? <a href={d.facts[k]} target="_blank" rel="noreferrer">Open link</a> : <span className="muted">No link</span>}
+              <FileLink value={d.facts[k]} />
             </div>
           ))}
         </div>
@@ -448,6 +448,15 @@ export function FilesTab({ d, job, kind, meta, edit, after, say }) {
         onClose={() => setNoteOpen(null)} onDone={async (msg) => { setNoteOpen(null); await after(msg)() }} say={say} />
     </div>
   )
+}
+
+// A stored link: opened only when it is a web address. Anything else (an
+// old "aaa") says so instead of opening our own site's 404.
+function FileLink({ value }) {
+  if (!value) return <span className="muted">No link</span>
+  const r = webLink(value)
+  if (!r.ok) return <span style={{ color: '#8C1D13', fontWeight: 500 }} title={String(value)}>Not a web link — Edit links to fix</span>
+  return <a href={r.url} target="_blank" rel="noreferrer">Open link</a>
 }
 
 // ── Activity (s12 / s21) ─────────────────────────────────────────────
@@ -636,6 +645,7 @@ function ChildDialog({ open, kind, meta, job, item, fields, title, onClose, onDo
   const [suppliers, setSuppliers] = useState(null)
   const [supplierId, setSupplierId] = useState('')
   useEffect(() => { if (open) setValues(item ? Object.fromEntries(fields.map((k) => [k, item.facts?.[k] ?? ''])) : {}) }, [open, item, fields])
+  const valuesNow = values
   useEffect(() => {
     if (!open || kind !== 'order') return
     setSupplierId(item?.supplierId || '')
@@ -643,7 +653,9 @@ function ChildDialog({ open, kind, meta, job, item, fields, title, onClose, onDo
   }, [open, kind, item, suppliers])
   return (
     <Dialog open={open} title={title} onClose={onClose} saveLabel={item ? 'Save' : 'Add'}
+      canSave={fields.every((k) => !isLinkField(fieldOf(meta, kind, k)) || webLink(values[k]).ok)}
       onSave={async () => {
+        const values = checkLinks(meta, kind, valuesNow)
         try {
           const newSupplier = kind === 'order' && supplierId && supplierId !== (item?.supplierId || '') ? supplierId : null
           if (item) {

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { opsAPI } from '../../api/operations'
-import { Dialog, Label, FieldInput, fieldOf, fieldLabel, fmtMoney, fmtDM, errText, OpsSelect } from './opsKit'
+import { Dialog, Label, FieldInput, fieldOf, fieldLabel, isLinkField, webLink, checkLinks, fmtMoney, fmtDM, errText, OpsSelect } from './opsKit'
 
 // New project (from a won deal, or blank) and Log remedial.
 
@@ -99,8 +99,10 @@ export function EditFactsDialog({ open, meta, kind, facts, fields, title = 'Edit
   useEffect(() => { if (open) setValues(Object.fromEntries(fields.map((k) => [k, facts?.[k] ?? '']))) }, [open, fields, facts])
   return (
     <Dialog open={open} title={title} onClose={onClose}
+      canSave={fields.every((k) => !isLinkField(fieldOf(meta, kind, k)) || webLink(values[k]).ok)}
       onSave={async () => {
-        const changed = Object.fromEntries(Object.entries(values).filter(([k, v]) => String(v ?? '') !== String(facts?.[k] ?? '')))
+        const ready = checkLinks(meta, kind, values)
+        const changed = Object.fromEntries(Object.entries(ready).filter(([k, v]) => String(v ?? '') !== String(facts?.[k] ?? '')))
         if (!Object.keys(changed).length) { onClose(); return }
         try { await onSave(changed); onSaved() } catch (e) { throw new Error(errText(e)) }
       }}>

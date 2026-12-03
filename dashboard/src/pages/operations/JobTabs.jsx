@@ -4,7 +4,7 @@ import { opsAPI } from '../../api/operations'
 import { businessesAPI } from '../../api/businesses'
 import {
   Card, Tone, Tick, confirmDone, Empty, Chips, Dialog, Label, FieldInput, fieldOf, showValue,
-  fmtDM, fmtDay, fmtMoney, fmtHours, todayIso, orderTone, orderLineTone, datesIn, errText, OpsSelect
+  fmtDM, fmtDay, fmtMoney, fmtHours, todayIso, orderTone, orderLineTone, datesIn, errText, OpsSelect, OpsDate
 } from './opsKit'
 import { NewTaskDialog, EditTaskDialog } from './TasksPage'
 import ContactPicker from '../shared/ContactPicker'
@@ -539,7 +539,7 @@ export function AddTimeTab({ d, job, kind, meta, after, say }) {
               ? <Chips value={form.person} onChange={set('person')} options={personF.options.map((o) => ({ value: o.key, label: o.label }))} />
               : <span className="muted">Add people to the Time entry "Person" dropdown in GHL.</span>}
           </Label>
-          <Label text="Date"><input className="inp" type="date" value={form.entry_date} onChange={(e) => set('entry_date')(e.target.value)} /></Label>
+          <Label text="Date"><OpsDate value={form.entry_date} onChange={set('entry_date')} allowClear={false} ariaLabel="Date" /></Label>
           <Label text="Hours">
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <Chips value={form.hours} onChange={set('hours')} options={HOURS.map(([v, l]) => ({ value: v, label: l }))} />

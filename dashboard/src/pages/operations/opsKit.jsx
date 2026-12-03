@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
-import { Modal, Select } from 'antd'
+import { DatePicker, Modal, Select } from 'antd'
+import dayjs from 'dayjs'
 import { OPS2_CSS } from './opsStyles'
 
 // Shared pieces for the Operations Hub screens (prototype s1–s24).
@@ -203,6 +204,40 @@ export function OpsSelect({ value, onChange, options, prefix, placeholder, autoF
   )
 }
 
+/**
+ * A date field, as the rest of Deal Hub draws one: antd's DatePicker with the
+ * app's .pp-cal calendar, instead of the browser's own <input type="date">
+ * (the OS's popup, its own typeface, dd/mm/yyyy and arrows nothing else in
+ * the app has). value and onChange stay 'YYYY-MM-DD' strings, what the
+ * native input gave, so nothing that saves them changes.
+ */
+export function OpsDate({ value, onChange, autoFocus, placeholder = 'Pick a date', allowClear = true, ariaLabel }) {
+  const day = toDay(value)
+  return (
+    <DatePicker
+      value={day}
+      onChange={(d) => onChange(d ? d.format('YYYY-MM-DD') : '')}
+      format="D MMM YYYY"
+      placeholder={placeholder}
+      allowClear={allowClear}
+      autoFocus={autoFocus}
+      aria-label={ariaLabel}
+      popupClassName="pp-cal"
+      style={{ width: '100%', height: 40, borderRadius: 8 }}
+    />
+  )
+}
+
+// A stored date as a day: 'YYYY-MM-DD', an ISO time (its date part, so a
+// midnight-UTC value is not pulled back a day), or epoch ms. dayjs(null or
+// '') is an invalid date, not none, so those become null.
+function toDay(v) {
+  if (v == null || v === '') return null
+  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)) return dayjs(v.slice(0, 10))
+  const d = dayjs(typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : v)
+  return d.isValid() ? d : null
+}
+
 // ── Fields, driven by GHL's field types ──────────────────────────────
 
 export const fieldOf = (meta, kind, key) => (meta?.fields?.[kind] || []).find((f) => f.key === key) || null
@@ -218,7 +253,7 @@ export function FieldInput({ field, value, onChange, autoFocus }) {
         options={[{ value: '', label: '—' }, ...opts.map((o) => ({ value: o.key, label: o.label }))]} />
     )
   }
-  if (t === 'DATE') return <input className="inp" type="date" value={value || ''} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus} />
+  if (t === 'DATE') return <OpsDate value={value} onChange={onChange} autoFocus={autoFocus} ariaLabel={field.name} />
   if (t === 'MONETORY' || t === 'MONETARY' || t === 'NUMERICAL' || t === 'FLOAT') {
     return <input className="inp" type="number" step="any" value={value ?? ''} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus} />
   }

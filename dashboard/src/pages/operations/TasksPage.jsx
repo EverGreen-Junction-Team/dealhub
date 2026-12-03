@@ -132,7 +132,7 @@ export default function TasksPage({ meta, onOpenJob, say }) {
       </div>
         <div className="scroll">
           <div style={{ minWidth: 900 }}>
-            <div className="row rh" style={{ gridTemplateColumns: COLS }}><span /><span>Task</span><span>On</span><span>Stage</span><span>Who</span><span>Due</span><span>Status</span></div>
+            <div className="row rh" style={{ gridTemplateColumns: COLS }}><span /><span>Task</span><span>On</span><span>Stage</span><span>Who</span><span>Due</span><span>Status</span><span /></div>
             {!data ? <Empty>Loading…</Empty> : rows.length === 0 ? <Empty>No tasks here.</Empty>
               : groups.map(([g, list]) => {
                 return (
@@ -143,18 +143,16 @@ export default function TasksPage({ meta, onOpenJob, say }) {
                       return (
                         <div key={t.id} className="row" style={{ gridTemplateColumns: COLS }}>
                           <Tick on={busy === t.id ? !t.done : t.done} disabled={busy === t.id} onClick={() => toggle(t)} label={t.done ? 'Mark not done' : 'Mark done'} />
-                          <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
-                            <span className={t.done ? 'struck' : undefined}>{t.title}{t.step && <span className="muted"> · step</span>}</span>
-                            <span className="acts">
-                              <button className="del ed" onClick={() => setEditing(t)} disabled={busy === t.id} aria-label={`Edit ${t.title}`}>Edit</button>
-                              <button className="del" onClick={() => remove(t)} disabled={busy === t.id} aria-label={`Delete ${t.title}`}>Delete</button>
-                            </span>
-                          </span>
+                          <span className={t.done ? 'struck' : undefined}>{t.title}{t.step && <span className="muted"> · step</span>}</span>
                           <span>{t.job ? <button className="link" onClick={() => onOpenJob({ id: t.job.id, kind: t.job.kind })}>{[t.job.number, t.job.kind === 'remedial' ? t.job.name : t.job.address].filter(Boolean).join(' · ')}</button> : <span className="muted">No job found</span>}</span>
                           <span>{t.stageLabel || '–'}</span>
                           <span>{t.assignee || '–'}</span>
                           <span>{t.due ? fmtDM(t.due) : '–'}</span>
                           <Tone tone={s.tone}>{s.text}</Tone>
+                          <span className="acts">
+                            <button className="del ed" onClick={() => setEditing(t)} disabled={busy === t.id} aria-label={`Edit ${t.title}`}>Edit</button>
+                            <button className="del" onClick={() => remove(t)} disabled={busy === t.id} aria-label={`Delete ${t.title}`}>Delete</button>
+                          </span>
                         </div>
                       )
                     })}
@@ -172,7 +170,7 @@ export default function TasksPage({ meta, onOpenJob, say }) {
   )
 }
 
-const COLS = '28px minmax(0,1.6fr) minmax(0,1.4fr) minmax(0,1fr) minmax(0,0.8fr) 80px 110px'
+const COLS = '28px minmax(0,1.6fr) minmax(0,1.4fr) minmax(0,1fr) minmax(0,0.8fr) 80px 110px 120px'
 
 /** New task — on a job given, or asking which one first. */
 export function NewTaskDialog({ open, meta, job, onClose, onSaved }) {

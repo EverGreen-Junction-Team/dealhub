@@ -247,7 +247,10 @@ export const fieldOf = (meta, kind, key) => (meta?.fields?.[kind] || []).find((f
 // "Description"), so the same box was called two things a click apart.
 // Every form, table and dialog for these records takes its label here.
 // Fields not listed keep their GHL name (projects' and remedials' own).
+const FILE_LINK_LABELS = { drawings_url: 'Drawings', quote_and_contract_url: 'Quote and contract', site_photos_url: 'Site photos', handover_documents_url: 'Handover documents' }
 export const FIELD_LABELS = {
+  project: FILE_LINK_LABELS,
+  remedial: FILE_LINK_LABELS,
   time: { person: 'Who', entry_date: 'Date', hours: 'Hours', activity_type: 'Activity', entry_description: 'Notes' },
   task: { task_title: 'Task', task_assignee: 'Who', due_date: 'Due', stage: 'Stage', task_description: 'Notes' },
   note: { note_title: 'Title', note_type: 'Type', written_by: 'Written by', note_date: 'Date', note_body: 'Note' },

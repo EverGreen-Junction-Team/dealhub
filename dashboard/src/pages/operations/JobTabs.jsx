@@ -246,7 +246,7 @@ export function TasksTab({ d, job, kind, meta, after, say }) {
         <OpsSelect value={stage} onChange={setStage} ariaLabel="Stage" width={170}
           options={[{ value: '', label: 'All stages' }, ...d.stages.map((s) => ({ value: s.key, label: s.label }))]} />
       </div>
-      <div className="row rh" style={{ gridTemplateColumns: COLS_T }}><span /><span>Task</span><span>Stage</span><span>Who</span><span>Due</span><span>Status</span></div>
+      <div className="row rh" style={{ gridTemplateColumns: COLS_T }}><span /><span>Task</span><span>Stage</span><span>Who</span><span>Due</span><span>Status</span><span /></div>
       {rows.length === 0 ? <Empty>No tasks here.</Empty> : groups.map(([label, test]) => {
         const list = rows.filter(test)
         if (!list.length) return null
@@ -258,15 +258,13 @@ export function TasksTab({ d, job, kind, meta, after, say }) {
               return (
                 <div key={t.id} className="row" style={{ gridTemplateColumns: COLS_T }}>
                   <Tick on={busy === t.id ? !t.done : t.done} disabled={busy === t.id} onClick={() => toggle(t)} label={t.done ? 'Mark not done' : 'Mark done'} />
-                  <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
-                    <span className={t.done ? 'struck' : undefined}>{t.title}{t.step && <span className="muted"> · step</span>}</span>
-                    <span className="acts">
-                      <button className="del ed" onClick={() => setEditing(t)} disabled={busy === t.id} aria-label={`Edit ${t.title}`}>Edit</button>
-                      <button className="del" onClick={() => removeTask(t)} disabled={busy === t.id} aria-label={`Delete ${t.title}`}>Delete</button>
-                    </span>
-                  </span>
+                  <span className={t.done ? 'struck' : undefined}>{t.title}{t.step && <span className="muted"> · step</span>}</span>
                   <span>{t.stageLabel || '–'}</span><span>{t.assignee || '–'}</span><span>{t.due ? fmtDM(t.due) : '–'}</span>
                   <Tone tone={st.tone}>{st.text}</Tone>
+                  <span className="acts">
+                    <button className="del ed" onClick={() => setEditing(t)} disabled={busy === t.id} aria-label={`Edit ${t.title}`}>Edit</button>
+                    <button className="del" onClick={() => removeTask(t)} disabled={busy === t.id} aria-label={`Delete ${t.title}`}>Delete</button>
+                  </span>
                 </div>
               )
             })}
@@ -279,7 +277,7 @@ export function TasksTab({ d, job, kind, meta, after, say }) {
     </Card>
   )
 }
-const COLS_T = '28px minmax(0,1.6fr) minmax(0,1fr) minmax(0,0.8fr) 80px 110px'
+const COLS_T = '28px minmax(0,1.6fr) minmax(0,1fr) minmax(0,0.8fr) 80px 110px 120px'
 
 // ── Orders & deliveries / Parts (s8 / s17) ───────────────────────────
 
@@ -422,7 +420,7 @@ export function FilesTab({ d, job, kind, meta, edit, after, say }) {
         <div>
           {FIELD_SETS[kind].files.filter((k) => f(k)).map((k) => (
             <div key={k} className="kv">
-              <span>{f(k).name.replace(/ url$/i, '').replace(/\bURL\b/, '').trim()}{k === 'site_photos_url' && kind === 'remedial' ? ' (photos and video of the fault)' : ''}</span>
+              <span>{fieldLabel(meta, kind, k)}{k === 'site_photos_url' && kind === 'remedial' ? ' (photos and video of the fault)' : ''}</span>
               <FileLink value={d.facts[k]} />
             </div>
           ))}
@@ -518,6 +516,16 @@ export function ActivityTab({ d, onOpenContact }) {
 
 // ── Add time (s13 / s22) ─────────────────────────────────────────────
 
+// Hours as a person would log them: more than nothing, no more than a day,
+// in quarter hours (the chips' smallest step). One rule for the Add time
+// form and the time entry dialog.
+export function hoursProblem(v) {
+  const n = Number(v)
+  if (v === '' || v == null || !Number.isFinite(n) || n <= 0 || n > 24) return 'Enter between 0.25 and 24 hours'
+  if (Math.abs(n * 4 - Math.round(n * 4)) > 1e-9) return 'Use quarter hours: .25, .5 or .75'
+  return null
+}
+
 const HOURS = [['0.25', '0.25'], ['0.5', '0.5'], ['1', '1'], ['2', '2'], ['4', '4'], ['8', 'Full day']]
 
 export function AddTimeTab({ d, job, kind, meta, after, say }) {
@@ -550,10 +558,7 @@ export function AddTimeTab({ d, job, kind, meta, after, say }) {
   const showSaved = () => document.getElementById(`time-${justSaved?.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   // Hours as a person would log them: more than nothing, no more than a
   // day, in quarter hours (the chips' smallest step).
-  const hoursN = Number(form.hours)
-  const hoursBad = form.hours === '' || !Number.isFinite(hoursN) || hoursN <= 0 || hoursN > 24
-    ? 'Enter between 0.25 and 24 hours'
-    : Math.abs(hoursN * 4 - Math.round(hoursN * 4)) > 1e-9 ? 'Use quarter hours: .25, .5 or .75' : null
+  const hoursBad = hoursProblem(form.hours)
   const time = d.time.filter((t) => !who || t.person === who)
   const total = time.reduce((s, t) => s + (Number(t.hours) || 0), 0)
   const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)
@@ -653,8 +658,9 @@ function ChildDialog({ open, kind, meta, job, item, fields, title, onClose, onDo
   }, [open, kind, item, suppliers])
   return (
     <Dialog open={open} title={title} onClose={onClose} saveLabel={item ? 'Save' : 'Add'}
-      canSave={fields.every((k) => !isLinkField(fieldOf(meta, kind, k)) || webLink(values[k]).ok)}
+      canSave={fields.every((k) => !isLinkField(fieldOf(meta, kind, k)) || webLink(values[k]).ok) && !(kind === 'time' && hoursProblem(values.hours))}
       onSave={async () => {
+        if (kind === 'time' && hoursProblem(valuesNow.hours)) throw new Error(hoursProblem(valuesNow.hours))
         const values = checkLinks(meta, kind, valuesNow)
         try {
           const newSupplier = kind === 'order' && supplierId && supplierId !== (item?.supplierId || '') ? supplierId : null
@@ -670,6 +676,7 @@ function ChildDialog({ open, kind, meta, job, item, fields, title, onClose, onDo
         } catch (e) { throw new Error(errText(e)) }
       }}>
       <div className="form2">
+        {kind === 'time' && hoursProblem(values.hours) && <p className="err" style={{ gridColumn: '1 / -1', margin: 0 }}>{hoursProblem(values.hours)}</p>}
         {kind === 'order' && (
           <Label text="Supplier">
             <OpsSelect value={supplierId} onChange={setSupplierId} width="100%" ariaLabel="Supplier"

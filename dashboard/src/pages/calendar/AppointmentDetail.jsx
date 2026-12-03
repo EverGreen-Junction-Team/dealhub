@@ -179,7 +179,10 @@ export default function AppointmentDetail({
           {a.assignedUserName || <Muted>Unassigned</Muted>}
         </Fact>
 
-        {!isBlocked && (
+        {/* On the install schedule a job booking hangs off its job, not a
+            deal: "No deal linked — use ⋯ on the card" was noise there (and
+            month view has no ⋯). Shown when a deal is linked, as before. */}
+        {!isBlocked && !(job && !a.dealName) && (
           <Fact icon={<DollarOutlined />}>
             {a.dealName
               ? (

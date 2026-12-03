@@ -139,13 +139,17 @@ export default function CalendarTab({
   //   onOpenJob    open a job (the Operations hub's page)
   //   bookRequest  open the booking form prefilled, from outside — "Book" on
   //                a job or in Still to book — then onBookRequestUsed()
+  //   visitFilter  install only: the visit types to show (keys from
+  //                VISIT_TYPES / NOT_LINKED), or null for all. Blocked time
+  //                is not a visit and is left to the Everything/Blocked cut.
   stateKey = 'calendar',
   defaultView = 'week',
   withJobs = false,
   install = false,
   onOpenJob,
   bookRequest = null,
-  onBookRequestUsed
+  onBookRequestUsed,
+  visitFilter = null
 }) {
   // REMEMBERED, like every other tab's filters. The shell unmounts tabs, so
   // plain state would send a dispatcher back to today-everyone-everything
@@ -657,16 +661,19 @@ export default function CalendarTab({
     // it with no way to bring it back. Those always show.
     const known = new Set(calendars.map((c) => c.id))
 
-    if (!byPerson && !byCalendar) return data.appointments
+    const byVisit = install && visitFilter ? new Set(visitFilter) : null
+
+    if (!byPerson && !byCalendar && !byVisit) return data.appointments
     return data.appointments.filter((a) => {
       if (byPerson && !byPerson.has(a.assignedUserId || UNASSIGNED)) return false
+      if (byVisit && a.kind !== 'blocked' && !byVisit.has(visitTypeOf(a.title, jobForTitle(a.title, jobIdx)).key)) return false
       // Its own calendar, or its person's Personal one — so unticking
       // somebody's Personal calendar hides their blocked time too.
       const cal = calendarOf(calendarColours, a)
       if (byCalendar && cal && known.has(cal) && !byCalendar.has(cal)) return false
       return true
     })
-  }, [data.appointments, people, selectedCalendars, calendars, calendarColours])
+  }, [data.appointments, people, selectedCalendars, calendars, calendarColours, install, visitFilter, jobIdx])
 
   // The People board's columns follow the ticks too, or you would untick
   // somebody and still be looking at their empty lane.

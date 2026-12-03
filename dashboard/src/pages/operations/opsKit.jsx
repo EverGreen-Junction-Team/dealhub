@@ -302,7 +302,19 @@ export function Dialog({ title, open, onClose, onSave, saveLabel = 'Save', child
 }
 
 export function Label({ text, children, span }) {
-  return <label className="fl" style={span ? { gridColumn: '1 / -1' } : undefined}>{text}{children}</label>
+  // A click on a <label> is passed to the first control inside it. For a
+  // row of chips that is the first chip: clicking the empty space beside
+  // Hours (to leave the box after typing 9) pressed "0.25", and the same
+  // stray click picked the first person or activity. So a click that lands
+  // on the label itself, not on a control, does nothing when that first
+  // control is a button. A text box or date still takes focus from its
+  // label as before.
+  const onClick = (e) => {
+    if (e.target.closest('button, input, select, textarea, a, .ant-select, .ant-picker')) return
+    const first = e.currentTarget.querySelector('button, input, select, textarea')
+    if (first?.tagName === 'BUTTON') e.preventDefault()
+  }
+  return <label className="fl" style={span ? { gridColumn: '1 / -1' } : undefined} onClick={onClick}>{text}{children}</label>
 }
 
 /** The server's error sentence, whatever shape the client wrapped it in. */

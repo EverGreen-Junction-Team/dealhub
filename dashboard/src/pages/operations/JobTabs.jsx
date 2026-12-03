@@ -522,6 +522,12 @@ export function AddTimeTab({ d, job, kind, meta, after, say }) {
       await after('Time saved')()
     } catch (e) { setError(errText(e)) } finally { setSaving(false) }
   }
+  // Hours as a person would log them: more than nothing, no more than a
+  // day, in quarter hours (the chips' smallest step).
+  const hoursN = Number(form.hours)
+  const hoursBad = form.hours === '' || !Number.isFinite(hoursN) || hoursN <= 0 || hoursN > 24
+    ? 'Enter between 0.25 and 24 hours'
+    : Math.abs(hoursN * 4 - Math.round(hoursN * 4)) > 1e-9 ? 'Use quarter hours: .25, .5 or .75' : null
   const time = d.time.filter((t) => !who || t.person === who)
   const total = time.reduce((s, t) => s + (Number(t.hours) || 0), 0)
   const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)
@@ -543,7 +549,9 @@ export function AddTimeTab({ d, job, kind, meta, after, say }) {
           <Label text="Hours">
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <Chips value={form.hours} onChange={set('hours')} options={HOURS.map(([v, l]) => ({ value: v, label: l }))} />
-              <input className="inp" type="number" step="0.25" min="0.25" max="24" style={{ width: 90 }} value={form.hours} onChange={(e) => set('hours')(e.target.value)} />
+              <input className="inp" type="number" inputMode="decimal" step="0.25" min="0.25" max="24" aria-label="Hours" aria-invalid={Boolean(hoursBad)}
+                style={{ width: 90, ...(hoursBad ? { borderColor: '#C0504D' } : null) }} value={form.hours} onChange={(e) => set('hours')(e.target.value)} />
+              <span className="muted" style={{ fontSize: 12.5, color: hoursBad ? '#8C1D13' : undefined }}>{hoursBad || 'or type any amount, e.g. 9 or 1.75'}</span>
             </div>
           </Label>
           <Label text="Activity">
@@ -554,7 +562,7 @@ export function AddTimeTab({ d, job, kind, meta, after, say }) {
           <Label text="Notes" span><input className="inp" value={form.entry_description || ''} onChange={(e) => set('entry_description')(e.target.value)} placeholder="e.g. Rebooked appliances after the client moved 1st fix" /></Label>
         </div>
         {error && <div className="err">{error}</div>}
-        <div><button className="btn p" disabled={saving || !form.hours} onClick={save}>{saving ? 'Saving…' : 'Save time'}</button></div>
+        <div><button className="btn p" disabled={saving || Boolean(hoursBad)} onClick={save}>{saving ? 'Saving…' : 'Save time'}</button></div>
       </Card>
 
       <Card title={`Time logged on this ${kind}`} sub={`Every time entry for this ${kind}, newest first.${kind === 'remedial' ? ' Counts towards the cost of the remedial.' : ''}`}>

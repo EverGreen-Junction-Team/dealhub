@@ -16,7 +16,7 @@ const TABS = {
   remedial: [['overview', 'Overview'], ['tasks', 'Tasks'], ['orders', 'Parts & deliveries'], ['schedule', 'Schedule'], ['money', 'Cost & time'], ['files', 'Files & notes'], ['activity', 'Activity'], ['time', 'Add time']]
 }
 
-export default function JobPage({ id, kind: kindHint, meta, onBack, onOpenJob, onOpenContact, onOpenDeal, onNavigate, onBook, say }) {
+export default function JobPage({ id, kind: kindHint, meta, onBack, backLabel, onOpenJob, onOpenContact, onOpenDeal, onNavigate, onBook, say }) {
   const [d, setD] = useState(null)
   const [error, setError] = useState(null)
   const [tab, setTab] = useState('overview')
@@ -53,8 +53,8 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, onOpenJob, o
     await load()
   }
 
-  if (error && !d) return <><Crumb kind={kind} onBack={onBack} /><div className="err">{error}</div></>
-  if (!d) return <><Crumb kind={kind} onBack={onBack} /><Empty>Loading…</Empty></>
+  if (error && !d) return <><Crumb kind={kind} label={backLabel} onBack={onBack} /><div className="err">{error}</div></>
+  if (!d) return <><Crumb kind={kind} label={backLabel} onBack={onBack} /><Empty>Loading…</Empty></>
 
   const client = d.people.contacts[0]
   const openRems = (d.remedials || []).filter((r) => !r.closed).length
@@ -80,7 +80,7 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, onOpenJob, o
 
   return (
     <>
-      <Crumb kind={kind} number={job.number} onBack={onBack} />
+      <Crumb kind={kind} label={backLabel} number={job.number} onBack={onBack} />
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
         <h1 className="h1" style={{ margin: 0 }}>
           {[job.number, kind === 'remedial' ? job.address : (d.facts.site_address ? d.facts.site_address.split(/\n|,/)[0] : null), kind === 'remedial' ? job.name : job.postcode].filter(Boolean).join(' · ')}
@@ -147,10 +147,12 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, onOpenJob, o
   )
 }
 
-function Crumb({ kind, number, onBack }) {
+// The way back, named after where the job was opened from ("Install
+// schedule › J000007"), so it reads as the way back to it.
+function Crumb({ kind, label, number, onBack }) {
   return (
     <p className="crumb">
-      <button className="link" style={{ fontWeight: 400 }} onClick={onBack}>{kind === 'remedial' ? 'Remedials' : 'Projects'}{number && <> › {number}</>}</button>
+      <button className="link" style={{ fontWeight: 400 }} onClick={onBack}>{label || (kind === 'remedial' ? 'Remedials' : 'Projects')}{number && <> › {number}</>}</button>
     </p>
   )
 }

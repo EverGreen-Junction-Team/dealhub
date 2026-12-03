@@ -26,7 +26,10 @@ function writeOpen(map) {
   try { sessionStorage.setItem(OPEN_KEY, JSON.stringify(map)) } catch { /* private mode: this tab only */ }
 }
 
-export default function OperationsTab({ view = 'opsOverview', onNavigate, onOpenContact, onOpenDeal, openRequest, onOpenRequestUsed }) {
+// The menu item a job was opened from, as the crumb and Back name it.
+const VIEW_LABEL = { opsOverview: 'Operations hub', opsPipeline: 'Pipeline', opsProjects: 'Projects', opsRemedials: 'Remedials', opsSchedule: 'Install schedule', opsTasks: 'Tasks', opsSetup: 'Set up' }
+
+export default function OperationsTab({ view = 'opsOverview', onNavigate, onOpenContact, onOpenDeal, openRequest, onOpenRequestUsed, reselect = 0, backRef, onJobOpenChange }) {
   const { session } = useAuth()
   const [meta, setMeta] = useState(null)
   const [metaError, setMetaError] = useState(null)
@@ -56,6 +59,27 @@ export default function OperationsTab({ view = 'opsOverview', onNavigate, onOpen
 
   const openJob = useCallback((j) => { setOpen({ id: j.id, kind: j.kind }); window.scrollTo?.(0, 0) }, [setOpen])
 
+  // THE WAYS BACK FROM A JOB. A job opened from a menu item is remembered
+  // there, so each needs a way back to that item's list or schedule:
+  //   • clicking the menu item you are already on (the shell counts it);
+  //   • the shell's Back, which closes the job before it changes menu item;
+  //   • the crumb, which names the item ("Install schedule › J000007").
+  const firstReselect = React.useRef(reselect)
+  useEffect(() => {
+    if (reselect === firstReselect.current) return
+    firstReselect.current = reselect
+    setOpen(null)
+  }, [reselect]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!backRef) return undefined
+    backRef.current = () => { if (open) { setOpen(null); return true } return false }
+    return () => { backRef.current = null }
+  }, [backRef, open, setOpen])
+  useEffect(() => {
+    onJobOpenChange?.(open ? VIEW_LABEL[view] || 'the list' : null)
+  }, [open, view, onJobOpenChange])
+  useEffect(() => () => onJobOpenChange?.(null), [onJobOpenChange])
+
   // A job asked for from outside the Operations hub — a booking on the Deal
   // Hub calendar. It opens under whichever menu item the hub landed on.
   useEffect(() => {
@@ -79,7 +103,7 @@ export default function OperationsTab({ view = 'opsOverview', onNavigate, onOpen
   if (open) {
     body = (
       <JobPage key={open.id} id={open.id} kind={open.kind} meta={meta} say={say}
-        onBack={() => setOpen(null)} onOpenJob={openJob} onBook={book}
+        onBack={() => setOpen(null)} backLabel={VIEW_LABEL[view]} onOpenJob={openJob} onBook={book}
         onOpenContact={onOpenContact} onOpenDeal={onOpenDeal} onNavigate={onNavigate} />
     )
   } else if (view === 'opsSetup') {

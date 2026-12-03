@@ -315,6 +315,12 @@ export default function DealHubShell() {
   //
   // Holds only PREVIOUS positions; the current one lives in the state above.
   const [history, setHistory] = useState([])
+  // The Operations hub's open job: Back closes it before changing tab
+  // (opsBackRef, set by OperationsTab), and clicking the tab you are on sends
+  // it back to its list (opsReselect). opsJobBack names where Back goes.
+  const opsBackRef = useRef(null)
+  const [opsReselect, setOpsReselect] = useState(0)
+  const [opsJobBack, setOpsJobBack] = useState(null)
 
   const here = {
     tab: activeTab,
@@ -370,6 +376,8 @@ export default function DealHubShell() {
   }
 
   const goBack = () => {
+    // An Operations hub job open over its list: Back closes it first.
+    if (opsBackRef.current?.()) return
     setHistory((h) => {
       if (h.length === 0) return h
       const prev = h[h.length - 1]
@@ -459,9 +467,11 @@ export default function DealHubShell() {
   const backButton = (
         <button
           onClick={goBack}
-          disabled={history.length === 0}
+          disabled={history.length === 0 && !opsJobBack}
           title={
-            history.length === 0
+            opsJobBack
+              ? `Back to ${opsJobBack}  (Alt+\u2190 or Backspace)`
+              : history.length === 0
               ? 'Nowhere to go back to yet'
               : `Back to ${labelForPlace(history[history.length - 1])}  (Alt+\u2190 or Backspace)`
           }
@@ -473,16 +483,16 @@ export default function DealHubShell() {
             // Back in gray-800 beside the green active tab — the two
             // "where you are / where you were" controls, both solid, and
             // everything else outlined. A white Back read as one more tab.
-            border: history.length === 0
+            border: history.length === 0 && !opsJobBack
               ? '1px solid var(--border-strong)'
               : '1px solid var(--gray-800)',
             borderRadius: 'var(--radius-pill)',
-            background: history.length === 0 ? '#fff' : 'var(--gray-800)',
-            color: history.length === 0 ? 'var(--text-faint)' : '#fff',
+            background: history.length === 0 && !opsJobBack ? '#fff' : 'var(--gray-800)',
+            color: history.length === 0 && !opsJobBack ? 'var(--text-faint)' : '#fff',
             fontFamily: 'var(--font-sans)',
             fontSize: 'var(--text-md)', fontWeight: 600,
-            cursor: history.length === 0 ? 'default' : 'pointer',
-            opacity: history.length === 0 ? 0.55 : 1
+            cursor: history.length === 0 && !opsJobBack ? 'default' : 'pointer',
+            opacity: history.length === 0 && !opsJobBack ? 0.55 : 1
           }}
         >
           <span className="ms" style={{ fontSize: 18 }}>arrow_back</span>
@@ -549,7 +559,9 @@ export default function DealHubShell() {
             return (
               <React.Fragment key={t.id}>
               <button
-                onClick={() => navigate({ tab: t.id })}
+                // The tab you are on, clicked again: an Operations hub item
+                // goes back from an open job to its list.
+                onClick={() => { if (active && OPS_IDS.has(t.id)) setOpsReselect((n) => n + 1); navigate({ tab: t.id }) }}
                 style={{
                   display: 'inline-flex', alignItems: 'center', gap: 7,
                   cursor: 'pointer',
@@ -722,7 +734,8 @@ export default function DealHubShell() {
         )}
         {opsOn && OPS_IDS.has(activeTab) && (
           <OperationsTab view={activeTab} onNavigate={(tab) => navigate({ tab })} onOpenContact={openContact} onOpenDeal={openDeal}
-            openRequest={opsOpenRequest} onOpenRequestUsed={clearOpsOpenRequest} />
+            openRequest={opsOpenRequest} onOpenRequestUsed={clearOpsOpenRequest}
+            reselect={opsReselect} backRef={opsBackRef} onJobOpenChange={setOpsJobBack} />
         )}
         {activeTab === 'notes' && (
           <NotesTab

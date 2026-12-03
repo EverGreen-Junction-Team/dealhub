@@ -3,6 +3,7 @@ import { opsAPI } from '../../api/operations'
 import { Card, Chips, Tone, Empty, Payments, fmtDM, datesIn, errText, OpsSelect, filterChoices, ViewSwitch } from './opsKit'
 import { NewProjectDialog, LogRemedialDialog } from './OpsDialogs'
 import BoardPage from './BoardPage'
+import JobSheetsPrint from './JobSheets'
 import { GROUPINGS, groupRemedials, countBy, remedialBadge } from './remedialGroups'
 
 // s5 · Projects list, s14 · Remedials list.
@@ -33,6 +34,7 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
   const [logging, setLogging] = useState(false)
   const [projects, setProjects] = useState(null)
   const [tick, setTick] = useState(0)
+  const [printing, setPrinting] = useState(null)
 
   useEffect(() => {
     let live = true
@@ -96,9 +98,11 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
         <h1 className="h1">{isProject ? 'Projects' : 'Remedials'}</h1>
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {printing && <JobSheetsPrint ids={printing} meta={meta} onDone={(msg, failed) => { setPrinting(null); say(msg, failed ? 'error' : 'done') }} />}
         {isProject ? projectActions : (
           <>
-            <button className="btn" onClick={() => window.print()}>Print job sheets</button>
+            <button className="btn" disabled={Boolean(printing) || !live.length} onClick={() => setPrinting(live.map((j) => j.id))}
+              title={`One A4 sheet for each of the ${live.length} open remedial${live.length === 1 ? '' : 's'} shown`}>{printing ? 'Preparing sheets…' : 'Print job sheets'}</button>
             <button className="btn p" onClick={() => setLogging(true)}>Log remedial</button>
           </>
         )}

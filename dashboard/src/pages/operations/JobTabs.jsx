@@ -10,6 +10,7 @@ import { NewTaskDialog, EditTaskDialog } from './TasksPage'
 import ContactPicker from '../shared/ContactPicker'
 import Timeline from '../dealhub/Timeline'
 import OrdersImport from './OrdersImport'
+import JobSheetsPrint from './JobSheets'
 import { dueGroup, jobDueLabel } from './opsDue'
 import { remedialBadge } from './remedialGroups'
 
@@ -411,11 +412,13 @@ export function MoneyTab({ d, kind, edit, setTab, show }) {
 
 export function FilesTab({ d, job, kind, meta, edit, after, say }) {
   const [noteOpen, setNoteOpen] = useState(null)
+  const [printing, setPrinting] = useState(false)
   const f = (k) => fieldOf(meta, kind, k)
   return (
     <div className="g12">
+      {printing && <JobSheetsPrint ids={[job.id]} loaded={{ [job.id]: d }} meta={meta} onDone={(msg, failed) => { setPrinting(false); if (failed) say(msg) }} />}
       <Card title="Files" chip="Links only, nothing uploaded" style={{ gridColumn: 'span 5' }}
-        actions={<><button className="ib" onClick={() => edit({ title: 'File links', fields: FIELD_SETS[kind].files })}>Edit links</button>{kind === 'remedial' && <button className="ib" onClick={() => window.print()}>Print job sheet</button>}</>}>
+        actions={<><button className="ib" onClick={() => edit({ title: 'File links', fields: FIELD_SETS[kind].files })}>Edit links</button>{kind === 'remedial' && <button className="ib" disabled={printing} onClick={() => setPrinting(true)}>Print job sheet</button>}</>}>
         <div>
           {FIELD_SETS[kind].files.filter((k) => f(k)).map((k) => (
             <div key={k} className="kv">

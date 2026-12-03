@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { opsAPI } from '../../api/operations'
 import CalendarTab from '../tabs/CalendarTab'
 import { useTabState } from '../../hooks/useTabState'
-import { VISIT_TYPES, NOT_LINKED } from '../calendar/calendarJobs'
+import { VISIT_TYPES, OTHER_JOB_VISIT, NOT_LINKED } from '../calendar/calendarJobs'
 import { Card, Empty, Tone, fmtDay, datesIn, errText } from './opsKit'
 
 // s23 · Install schedule — Deal Hub's own calendar, mounted for the
@@ -61,7 +61,10 @@ export default function InstallSchedulePage({ onOpenJob, onBook, bookRequest, on
             }}
           >
             <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: '#5B6370' }}>Visit</span>
-            {[...VISIT_TYPES, NOT_LINKED].map((v) => {
+            {/* Other job visit too: a booking for a job whose title names no
+                visit ("J000007") is drawn in its own pale green, and was
+                missing here — so it had no key and could not be picked. */}
+            {[...VISIT_TYPES, OTHER_JOB_VISIT, NOT_LINKED].map((v) => {
               const on = !visits || visits.includes(v.key)
               return (
                 <button

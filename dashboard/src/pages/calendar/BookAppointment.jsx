@@ -440,6 +440,14 @@ export default function BookAppointment({
   }
 
   const chosenCalendar = calendars.find((c) => c.id === calendarId)
+  // KNOWN CLOSED: the calendar's own free times are in, and this is not one
+  // of them. The form used to say so and still offer a plain Save, which
+  // GHL then refused ("slot no longer available") before a second button
+  // offered to book anyway: a red error for a refusal we had predicted.
+  // Now the warning says what is wrong and the main button IS the
+  // override, named for what it does. Picking an open time puts Save back.
+  // While the check is loading or failed, Save goes to GHL as before.
+  const knownClosed = Boolean(calendarId) && avail.status === 'ok' && !isOpen
 
   // ── OVERRIDING, AND ONLY ON PURPOSE ──────────────────────────────
   //
@@ -648,8 +656,8 @@ export default function BookAppointment({
               : (
                 <div className="pp-avail pp-avail-warn">
                   {avail.slots.length === 0
-                    ? `${chosenCalendar?.name || 'This calendar'} has no open times on ${day.format('ddd D MMM')}. Saving will ask you to book it anyway.`
-                    : `Not an open time on ${chosenCalendar?.name || 'this calendar'}. Pick one it accepts, or save and book it anyway:`}
+                    ? `${chosenCalendar?.name || 'This calendar'} has no open times on ${day.format('ddd D MMM')}. Pick another day, or use Book anyway to put it in regardless.`
+                    : `${clockTime(isoForSlot(dayKey, time.hour() * 60 + time.minute(), duration, zone).startTime, zone)} is not an open time on ${chosenCalendar?.name || 'this calendar'}. Pick one it accepts, or use Book anyway:`}
                   {nearby.length > 0 && (
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
                       {nearby.map((s) => (
@@ -799,9 +807,18 @@ export default function BookAppointment({
           </button>
           <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
             <Button onClick={onClose} disabled={saving}>Cancel</Button>
-            <Button type="primary" shape="round" onClick={() => submit(false)} loading={saving}>
-              Save
-            </Button>
+            {knownClosed
+              ? (
+                <Button type="primary" danger shape="round" onClick={() => submit(true)} loading={saving}
+                  title="Ignores the calendar's open times. Anything already in this slot stays.">
+                  Book anyway
+                </Button>
+                )
+              : (
+                <Button type="primary" shape="round" onClick={() => submit(false)} loading={saving}>
+                  Save
+                </Button>
+                )}
           </div>
         </div>
       </div>

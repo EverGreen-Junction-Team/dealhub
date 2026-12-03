@@ -130,6 +130,21 @@ export function Chips({ options, value, onChange }) {
 
 export const Empty = ({ children }) => <p className="empty">{children}</p>
 
+/**
+ * A switch between two or three VIEWS of one page (List | Board by stage):
+ * one joined control, the chosen one black, the same height as the buttons
+ * beside it — so it reads as "which view", apart from actions like Export.
+ */
+export function ViewSwitch({ options, value, onChange, ariaLabel = 'View' }) {
+  return (
+    <div className="seg" role="group" aria-label={ariaLabel}>
+      {options.map((o) => (
+        <button key={o.value} type="button" className={value === o.value ? 'on' : ''} aria-pressed={value === o.value} onClick={() => onChange(o.value)}>{o.label}</button>
+      ))}
+    </div>
+  )
+}
+
 export { filterChoices } from './opsFilters'
 
 // ── Dropdowns: Deal Hub's own, not the browser's ─────────────────────

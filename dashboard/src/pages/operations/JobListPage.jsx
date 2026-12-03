@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { opsAPI } from '../../api/operations'
-import { Card, Chips, Tone, Empty, Payments, fmtDM, datesIn, errText, OpsSelect, filterChoices } from './opsKit'
+import { Card, Chips, Tone, Empty, Payments, fmtDM, datesIn, errText, OpsSelect, filterChoices, ViewSwitch } from './opsKit'
 import { NewProjectDialog, LogRemedialDialog } from './OpsDialogs'
 import BoardPage from './BoardPage'
 import { GROUPINGS, groupRemedials, countBy, remedialBadge } from './remedialGroups'
@@ -55,13 +55,35 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
   }, [all, mine, filters, search])
   const live = rows.filter((j) => !j.closed)
 
+  const VIEWS = [{ value: 'list', label: 'List' }, { value: 'board', label: 'Board by stage' }]
+  // Export is an action, not a view: it never stays highlighted, so it says
+  // what it did instead.
+  const exportProjects = () => {
+    downloadCsv('projects.csv', [
+      ['Job', 'Address', 'Postcode', 'Client', 'Stage', 'PM', 'Workshop', '1st fix', 'Deliveries confirmed', 'Deliveries total', 'Deposit', 'Order invoice', 'Final invoice', 'Status'],
+      ...rows.map((j) => [j.number, j.address, j.postcode, j.client?.name, j.stage?.label, j.pm, j.workshop, j.visits?.firstFix?.slice(0, 10), j.deliveries?.confirmed, j.deliveries?.total, ...(j.payments || []).map((p) => p.label || 'Not raised'), j.status])
+    ])
+    say?.(`Exported ${rows.length} project${rows.length === 1 ? '' : 's'} to projects.csv`, 'done')
+  }
+  const projectActions = (
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+      <button className="btn" onClick={exportProjects}>Export</button>
+      <ViewSwitch options={VIEWS} value={view} onChange={setView} ariaLabel="Projects view" />
+      <button className="btn p" onClick={() => setCreating(true)}>New project</button>
+    </div>
+  )
+
   if (view === 'board' && kind === 'project') {
     return (
       <>
-        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <Chips value="board" onChange={setView} options={[{ value: 'list', label: 'List' }, { value: 'board', label: 'Board by stage' }]} />
-        </div>
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>{projectActions}</div>
         <BoardPage meta={meta} onOpenJob={onOpenJob} />
+        <NewProjectDialog open={creating} meta={meta} onClose={() => setCreating(false)}
+          onCreated={(r) => {
+            setCreating(false)
+            say(r.warnings?.length ? `${r.number} created. ${r.warnings.join(' ')}` : `${r.number} created`, r.warnings?.length ? 'error' : 'done')
+            onOpenJob({ id: r.id, kind: 'project' })
+          }} />
       </>
     )
   }
@@ -74,16 +96,7 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
         <h1 className="h1">{isProject ? 'Projects' : 'Remedials'}</h1>
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        {isProject ? (
-          <>
-            <button className="btn" onClick={() => downloadCsv('projects.csv', [
-              ['Job', 'Address', 'Postcode', 'Client', 'Stage', 'PM', 'Workshop', '1st fix', 'Deliveries confirmed', 'Deliveries total', 'Deposit', 'Order invoice', 'Final invoice', 'Status'],
-              ...rows.map((j) => [j.number, j.address, j.postcode, j.client?.name, j.stage?.label, j.pm, j.workshop, j.visits?.firstFix?.slice(0, 10), j.deliveries?.confirmed, j.deliveries?.total, ...(j.payments || []).map((p) => p.label || 'Not raised'), j.status])
-            ])}>Export</button>
-            <Chips value="list" onChange={setView} options={[{ value: 'list', label: 'List' }, { value: 'board', label: 'Board by stage' }]} />
-            <button className="btn p" onClick={() => setCreating(true)}>New project</button>
-          </>
-        ) : (
+        {isProject ? projectActions : (
           <>
             <button className="btn" onClick={() => window.print()}>Print job sheets</button>
             <button className="btn p" onClick={() => setLogging(true)}>Log remedial</button>

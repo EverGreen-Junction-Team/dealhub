@@ -29,6 +29,10 @@ export const OPS2_CSS = `
 .ops2 .ib{font:inherit;font-size:12px;font-weight:600;padding:5px 10px;border-radius:6px;border:1px solid #D5D9E0;background:#FFFFFF;color:#24543F;cursor:pointer;min-height:30px;white-space:nowrap}
 .ops2 .ib:disabled{opacity:.55;cursor:default}
 .ops2 .chip{font:inherit;font-size:13px;font-weight:600;padding:7px 12px;border-radius:999px;border:1px solid #D5D9E0;background:#FFFFFF;color:#1B1F24;cursor:pointer;min-height:36px;display:inline-flex;align-items:center}
+.ops2 .seg{display:inline-flex;gap:2px;padding:3px;border:1px solid #D5D9E0;border-radius:8px;background:#FFFFFF;box-sizing:border-box;min-height:40px;align-items:stretch}
+.ops2 .seg button{font:inherit;font-size:13px;font-weight:600;padding:0 12px;border:none;border-radius:6px;background:none;color:#3B4048;cursor:pointer;white-space:nowrap}
+.ops2 .seg button:hover{background:#F3F5F7}
+.ops2 .seg button.on{background:#1B1F24;color:#FFFFFF}
 .ops2 .chip.on{background:#1B1F24;border-color:#1B1F24;color:#FFFFFF}
 .ops2 .chip .n{font-weight:500;opacity:.7;margin-left:5px}
 .ops2 .inp,.ops2 .sel{font:inherit;font-size:14px;padding:9px 10px;border:1px solid #C9CED6;border-radius:8px;background:#FFFFFF;min-height:40px;box-sizing:border-box;color:#1B1F24;max-width:100%}

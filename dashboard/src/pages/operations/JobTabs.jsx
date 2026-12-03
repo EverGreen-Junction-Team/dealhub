@@ -513,15 +513,26 @@ export function AddTimeTab({ d, job, kind, meta, after, say }) {
   const [error, setError] = useState(null)
   const [who, setWho] = useState('')
   const [editing, setEditing] = useState(null)
-  const set = (k) => (v) => setForm((p) => ({ ...p, [k]: v }))
+  // What was just saved, said in the card itself and marked in the list
+  // below: a toast at the top of the page went unseen, and the new row
+  // appearing further down did not say it was the one just added.
+  const [justSaved, setJustSaved] = useState(null)
+  const set = (k) => (v) => { setJustSaved(null); setForm((p) => ({ ...p, [k]: v })) }
   const save = async () => {
-    setSaving(true); setError(null)
+    setSaving(true); setError(null); setJustSaved(null)
     try {
-      await opsAPI.addChild(job.id, 'time', form)
+      const r = await opsAPI.addChild(job.id, 'time', form)
+      const label = (f, key) => f?.options?.find((o) => o.key === key)?.label || null
+      const h = Number(form.hours)
+      setJustSaved({
+        id: r?.id || null,
+        text: [`${fmtHours(h)} ${h === 1 ? 'hr' : 'hrs'} on ${fmtDay(form.entry_date)}`, label(actF, form.activity_type), label(personF, form.person)].filter(Boolean).join(' · ')
+      })
       setForm({ entry_date: todayIso(), hours: '1', person: form.person })
       await after('Time saved')()
     } catch (e) { setError(errText(e)) } finally { setSaving(false) }
   }
+  const showSaved = () => document.getElementById(`time-${justSaved?.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   // Hours as a person would log them: more than nothing, no more than a
   // day, in quarter hours (the chips' smallest step).
   const hoursN = Number(form.hours)
@@ -562,7 +573,14 @@ export function AddTimeTab({ d, job, kind, meta, after, say }) {
           <Label text="Notes" span><input className="inp" value={form.entry_description || ''} onChange={(e) => set('entry_description')(e.target.value)} placeholder="e.g. Rebooked appliances after the client moved 1st fix" /></Label>
         </div>
         {error && <div className="err">{error}</div>}
-        <div><button className="btn p" disabled={saving || Boolean(hoursBad)} onClick={save}>{saving ? 'Saving…' : 'Save time'}</button></div>
+        {justSaved && (
+          <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', background: '#E3F3E8', border: '1px solid #B9DFC6', color: '#146B33', borderRadius: 10, padding: '10px 12px', fontSize: 13.5 }}>
+            <span aria-hidden style={{ fontWeight: 700 }}>✓</span>
+            <span><b>Time saved</b> — {justSaved.text}. It is in Time logged below, marked green.</span>
+            {justSaved.id && <button type="button" className="ib" onClick={showSaved}>Show it</button>}
+          </div>
+        )}
+        <div><button className="btn p" disabled={saving || Boolean(hoursBad)} onClick={save}>{saving ? 'Saving…' : justSaved ? 'Save more time' : 'Save time'}</button></div>
       </Card>
 
       <Card title={`Time logged on this ${kind}`} sub={`Every time entry for this ${kind}, newest first.${kind === 'remedial' ? ' Counts towards the cost of the remedial.' : ''}`}>
@@ -575,7 +593,8 @@ export function AddTimeTab({ d, job, kind, meta, after, say }) {
         </div>
         <div className="row rh" style={{ gridTemplateColumns: COLS_TIME }}><span>Date</span><span>Who</span><span>Activity</span><span>Hours</span><span>Notes</span><span /></div>
         {time.length === 0 ? <Empty>No time logged yet.</Empty> : time.map((t) => (
-          <div key={t.id} className="row" style={{ gridTemplateColumns: COLS_TIME }}>
+          <div key={t.id} id={`time-${t.id}`} className="row"
+            style={{ gridTemplateColumns: COLS_TIME, ...(justSaved?.id === t.id ? { background: '#E3F3E8', boxShadow: '-10px 0 0 #E3F3E8, 10px 0 0 #E3F3E8', borderRadius: 2 } : null) }}>
             <span>{fmtDay(t.date)}</span><span>{t.person || '–'}</span><span>{t.activity || '–'}</span><span>{fmtHours(t.hours)}</span>
             <span>{t.facts.entry_description || ''}</span>
             <span><button className="ib" onClick={() => setEditing(t)}>Edit</button></span>

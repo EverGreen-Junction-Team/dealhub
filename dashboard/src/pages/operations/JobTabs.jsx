@@ -3,7 +3,7 @@ import { Modal } from 'antd'
 import { opsAPI } from '../../api/operations'
 import { businessesAPI } from '../../api/businesses'
 import {
-  Card, Tone, Tick, Empty, Chips, Dialog, Label, FieldInput, fieldOf, showValue,
+  Card, Tone, Tick, confirmDone, Empty, Chips, Dialog, Label, FieldInput, fieldOf, showValue,
   fmtDM, fmtDay, fmtMoney, fmtHours, todayIso, orderTone, orderLineTone, datesIn, errText, OpsSelect
 } from './opsKit'
 import { NewTaskDialog } from './TasksPage'
@@ -40,8 +40,9 @@ const Kv = ({ k, v }) => <div className="kv"><span>{k}</span><span style={{ text
 export function OverviewTab({ d, job, kind, meta, after, say, setTab, edit, show, onOpenJob, onLogRemedial }) {
   const [busy, setBusy] = useState(null)
   const toggle = async (t) => {
+    if (!t.done && !(await confirmDone({ ...t, step: true, job: { kind } }))) return
     setBusy(t.id)
-    try { await after()(await opsAPI.updateChild(t.id, { done: !t.done })) } catch (e) { say(errText(e)) } finally { setBusy(null) }
+    try { await after(t.done ? `"${t.title}" reopened` : `"${t.title}" marked done`)(await opsAPI.updateChild(t.id, { done: !t.done })) } catch (e) { say(errText(e)) } finally { setBusy(null) }
   }
   const remove = (t) => Modal.confirm({
     title: `Remove "${t.title}"?`, content: 'Removes the task in your CRM. A step that does not apply to this job can go.',
@@ -74,7 +75,7 @@ export function OverviewTab({ d, job, kind, meta, after, say, setTab, edit, show
             const st = jobDueLabel(s, todayIso())
             return (
               <div key={s.id} className="row" style={{ gridTemplateColumns: '28px 1fr 120px 90px 110px 30px' }}>
-                <Tick on={s.done} disabled={busy === s.id} onClick={() => toggle(s)} label={s.done ? 'Mark not done' : 'Mark done'} />
+                <Tick on={busy === s.id ? !s.done : s.done} disabled={busy === s.id} onClick={() => toggle(s)} label={s.done ? 'Mark not done' : 'Mark done'} />
                 <span className={s.done ? 'struck' : undefined}>{s.title}</span>
                 <span>{s.assignee || '–'}</span>
                 <span>{s.due ? fmtDM(s.due) : '–'}</span>
@@ -226,8 +227,9 @@ export function TasksTab({ d, job, kind, meta, after, say }) {
   })
   const groups = [['Overdue and due today', (t) => !t.done && t.due && t.due <= today], ['This week', (t) => dueGroup(t, today) === 'This week'], ['Later', (t) => dueGroup(t, today) === 'Later'], ['Done', (t) => t.done]]
   const toggle = async (t) => {
+    if (!t.done && !(await confirmDone({ ...t, job: { kind } }))) return
     setBusy(t.id)
-    try { await after()(await opsAPI.updateChild(t.id, { done: !t.done })) } catch (e) { say(errText(e)) } finally { setBusy(null) }
+    try { await after(t.done ? `"${t.title}" reopened` : `"${t.title}" marked done`)(await opsAPI.updateChild(t.id, { done: !t.done })) } catch (e) { say(errText(e)) } finally { setBusy(null) }
   }
   return (
     <Card title={`Tasks on this ${kind}`} actions={<button className="ib" onClick={() => setAdding(true)}>New task</button>}>
@@ -253,7 +255,7 @@ export function TasksTab({ d, job, kind, meta, after, say }) {
               const st = jobDueLabel(t, today)
               return (
                 <div key={t.id} className="row" style={{ gridTemplateColumns: COLS_T }}>
-                  <Tick on={t.done} disabled={busy === t.id} onClick={() => toggle(t)} label={t.done ? 'Mark not done' : 'Mark done'} />
+                  <Tick on={busy === t.id ? !t.done : t.done} disabled={busy === t.id} onClick={() => toggle(t)} label={t.done ? 'Mark not done' : 'Mark done'} />
                   <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
                     <span className={t.done ? 'struck' : undefined}>{t.title}{t.step && <span className="muted"> · step</span>}</span>
                     <button className="del" onClick={() => removeTask(t)} disabled={busy === t.id} aria-label={`Delete ${t.title}`}>Delete</button>

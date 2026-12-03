@@ -48,8 +48,8 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, backLabel, o
   }
   const saveFacts = (props) => opsAPI.updateJob(job.id, props)
   const after = (msg) => async (r) => {
-    if (r?.advanced) say(`${job.number} moved to ${r.advanced.stage.label}`, 'done')
-    else if (msg) say(msg, 'done')
+    const moved = r?.advanced ? `${job.number} moved to ${r.advanced.stage.label}` : ''
+    if (msg || moved) say([msg, moved].filter(Boolean).join(' · '), 'done')
     await load()
   }
 

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Modal } from 'antd'
 import { opsAPI } from '../../api/operations'
-import { Card, Chips, Empty, Tone, Tick, Dialog, Label, FieldInput, fieldOf, fmtDM, todayIso, errText, OpsSelect, filterChoices } from './opsKit'
+import { Card, Chips, Empty, Tone, Tick, Dialog, Label, FieldInput, fieldOf, fmtDM, todayIso, errText, OpsSelect, filterChoices, confirmDone } from './opsKit'
 import { addDays, dueGroup, dueLabel } from './opsDue'
 
 // s24 · Tasks — every task on every project and remedial.
@@ -86,13 +86,16 @@ export default function TasksPage({ meta, onOpenJob, say }) {
   })
 
   const toggle = async (t) => {
+    if (!t.done && !(await confirmDone(t))) return
     setBusy(t.id)
     try {
       const r = await opsAPI.updateChild(t.id, { done: !t.done })
-      if (r.advanced) say(`${t.job?.number} moved to ${r.advanced.stage.label}`, 'done')
+      const moved = r.advanced ? ` · ${t.job?.number} moved to ${r.advanced.stage.label}` : ''
+      say(t.done ? `"${t.title}" reopened` : `"${t.title}" marked done${scope === 'done' ? '' : ' — it is under Done now'}${moved}`, 'done')
       setTick((x) => x + 1)
     } catch (e) { say(errText(e)) } finally { setBusy(null) }
   }
+
 
   return (
     <>
@@ -138,7 +141,7 @@ export default function TasksPage({ meta, onOpenJob, say }) {
                       const s = dueLabel(t, today)
                       return (
                         <div key={t.id} className="row" style={{ gridTemplateColumns: COLS }}>
-                          <Tick on={t.done} disabled={busy === t.id} onClick={() => toggle(t)} label={t.done ? 'Mark not done' : 'Mark done'} />
+                          <Tick on={busy === t.id ? !t.done : t.done} disabled={busy === t.id} onClick={() => toggle(t)} label={t.done ? 'Mark not done' : 'Mark done'} />
                           <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
                             <span className={t.done ? 'struck' : undefined}>{t.title}{t.step && <span className="muted"> · step</span>}</span>
                             <button className="del" onClick={() => remove(t)} disabled={busy === t.id} aria-label={`Delete ${t.title}`}>Delete</button>

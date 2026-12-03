@@ -116,6 +116,26 @@ export function Tick({ on, onClick, disabled, label }) {
   )
 }
 
+// Ticking a task done asks first: the task leaves open lists (Overdue, My
+// tasks…) the moment it is saved, and the last open step of a stage moves
+// the job on, so neither should happen by a stray click. Resolves true to go
+// ahead. Reopening a done task needs no question.
+export function confirmDone(t) {
+  return new Promise((resolve) => {
+    Modal.confirm({
+      title: `Mark "${t.title}" done?`,
+      content: (
+        <>
+          <p style={{ margin: '0 0 6px' }}>It is saved as done in your CRM and moves to the Done list.</p>
+          {t.step && <p style={{ margin: 0 }}>If it is the last open step of this stage, the {t.job?.kind || 'job'} moves on to the next stage.</p>}
+        </>
+      ),
+      okText: 'Mark done', cancelText: 'Not yet',
+      onOk: () => resolve(true), onCancel: () => resolve(false)
+    })
+  })
+}
+
 export function Chips({ options, value, onChange }) {
   return (
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

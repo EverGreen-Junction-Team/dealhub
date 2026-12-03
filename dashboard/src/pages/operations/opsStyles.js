@@ -89,6 +89,8 @@ export const OPS2_CSS = `
 .ops2 .grp{font-size:12.5px;font-weight:700;color:#3B4048;background:#F4F5F7;border-radius:6px;padding:7px 10px;margin-top:6px}
 .ops2 .del{font:inherit;font-size:12px;font-weight:600;padding:3px 9px;border-radius:6px;border:1px solid #D5D9E0;background:#FFFFFF;color:#8C1D13;cursor:pointer;white-space:nowrap}
 .ops2 .del:disabled{opacity:.55;cursor:default}
+.ops2 .del.ed{color:#1F2937}
+.ops2 .acts{display:flex;gap:6px;flex:none}
 .ops2 .link{background:none;border:none;padding:0;font:inherit;color:#2F6B50;font-weight:600;cursor:pointer;text-align:left}
 .ops2 .link:hover{text-decoration:underline}
 .ops2 .muted{color:#5B6370}

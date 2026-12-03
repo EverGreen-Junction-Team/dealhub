@@ -28,6 +28,7 @@ export default function TasksPage({ meta, onOpenJob, say }) {
   const [groupBy, setGroupBy] = useState('due')
   const [busy, setBusy] = useState(null)
   const [adding, setAdding] = useState(false)
+  const [editing, setEditing] = useState(null)
   const [tick, setTick] = useState(0)
 
   useEffect(() => {
@@ -144,7 +145,10 @@ export default function TasksPage({ meta, onOpenJob, say }) {
                           <Tick on={busy === t.id ? !t.done : t.done} disabled={busy === t.id} onClick={() => toggle(t)} label={t.done ? 'Mark not done' : 'Mark done'} />
                           <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
                             <span className={t.done ? 'struck' : undefined}>{t.title}{t.step && <span className="muted"> · step</span>}</span>
-                            <button className="del" onClick={() => remove(t)} disabled={busy === t.id} aria-label={`Delete ${t.title}`}>Delete</button>
+                            <span className="acts">
+                              <button className="del ed" onClick={() => setEditing(t)} disabled={busy === t.id} aria-label={`Edit ${t.title}`}>Edit</button>
+                              <button className="del" onClick={() => remove(t)} disabled={busy === t.id} aria-label={`Delete ${t.title}`}>Delete</button>
+                            </span>
                           </span>
                           <span>{t.job ? <button className="link" onClick={() => onOpenJob({ id: t.job.id, kind: t.job.kind })}>{[t.job.number, t.job.kind === 'remedial' ? t.job.name : t.job.address].filter(Boolean).join(' · ')}</button> : <span className="muted">No job found</span>}</span>
                           <span>{t.stageLabel || '–'}</span>
@@ -162,6 +166,8 @@ export default function TasksPage({ meta, onOpenJob, say }) {
         <p className="sub">Showing {rows.length} of {all.length}. Every task belongs to one project or one remedial; click the “On” link to open it. New tasks ask which one first.</p>
       </Card>
       <NewTaskDialog open={adding} meta={meta} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); setTick((x) => x + 1); say('Task added', 'done') }} />
+      <EditTaskDialog task={editing} meta={meta} onClose={() => setEditing(null)}
+        onSaved={(r) => { const t = editing; setEditing(null); setTick((x) => x + 1); say(`"${t.title}" saved to your CRM${r?.advanced ? ` · ${t.job?.number} moved to ${r.advanced.stage.label}` : ''}`, 'done') }} />
     </>
   )
 }
@@ -194,6 +200,39 @@ export function NewTaskDialog({ open, meta, job, onClose, onSaved }) {
         </Label>
       )}
       <Label text="Task"><input className="inp" value={props.task_title || ''} onChange={(e) => set('task_title')(e.target.value)} autoFocus /></Label>
+      <div className="form2">
+        {['task_assignee', 'due_date', 'stage'].map((k) => f(k) && <Label key={k} text={f(k).name}><FieldInput field={f(k)} value={props[k]} onChange={set(k)} /></Label>)}
+      </div>
+      {f('task_description') && <Label text="Description"><FieldInput field={f('task_description')} value={props.task_description} onChange={set('task_description')} /></Label>}
+    </Dialog>
+  )
+}
+
+const TASK_FIELDS = ['task_title', 'task_assignee', 'due_date', 'stage', 'task_description']
+
+/**
+ * Edit a task: its name, who, due date, stage and description, as they are
+ * now. Only what changed is sent, and it is saved to the CRM first.
+ * Done or not is the tick on the row, not a field here.
+ */
+export function EditTaskDialog({ task, meta, onClose, onSaved }) {
+  const [props, setProps] = useState({})
+  const was = useMemo(() => {
+    const f = task?.facts || {}
+    return Object.fromEntries(TASK_FIELDS.map((k) => [k, k === 'task_title' ? (f.task_title ?? task?.title ?? '') : (f[k] ?? '')]))
+  }, [task])
+  useEffect(() => { if (task) setProps(was) }, [task, was])
+  const f = (k) => fieldOf(meta, 'task', k)
+  const set = (k) => (v) => setProps((p) => ({ ...p, [k]: v }))
+  const changed = Object.fromEntries(Object.entries(props).filter(([k, v]) => String(v ?? '') !== String(was[k] ?? '')))
+  return (
+    <Dialog open={Boolean(task)} title="Edit task" saveLabel="Save" onClose={onClose}
+      canSave={Boolean(String(props.task_title || '').trim()) && Object.keys(changed).length > 0}
+      onSave={async () => {
+        try { onSaved(await opsAPI.updateChild(task.id, { props: changed })) } catch (e) { throw new Error(errText(e)) }
+      }}>
+      {task?.job && <p className="sub" style={{ margin: 0 }}>On {[task.job.number, task.job.kind === 'remedial' ? task.job.name : task.job.address].filter(Boolean).join(' · ')}</p>}
+      <Label text="Task"><input className="inp" value={props.task_title || ''} onChange={(e) => set('task_title')(e.target.value)} autoFocus aria-label="Task" /></Label>
       <div className="form2">
         {['task_assignee', 'due_date', 'stage'].map((k) => f(k) && <Label key={k} text={f(k).name}><FieldInput field={f(k)} value={props[k]} onChange={set(k)} /></Label>)}
       </div>

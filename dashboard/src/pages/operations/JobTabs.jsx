@@ -6,7 +6,7 @@ import {
   Card, Tone, Tick, confirmDone, Empty, Chips, Dialog, Label, FieldInput, fieldOf, showValue,
   fmtDM, fmtDay, fmtMoney, fmtHours, todayIso, orderTone, orderLineTone, datesIn, errText, OpsSelect
 } from './opsKit'
-import { NewTaskDialog } from './TasksPage'
+import { NewTaskDialog, EditTaskDialog } from './TasksPage'
 import ContactPicker from '../shared/ContactPicker'
 import Timeline from '../dealhub/Timeline'
 import OrdersImport from './OrdersImport'
@@ -209,6 +209,7 @@ export function TasksTab({ d, job, kind, meta, after, say }) {
   const [stage, setStage] = useState('')
   const [busy, setBusy] = useState(null)
   const [adding, setAdding] = useState(false)
+  const [editing, setEditing] = useState(null)
   const today = todayIso()
   const tasks = d.tasks.filter((t) => !stage || t.stage === stage)
   const scopes = {
@@ -258,7 +259,10 @@ export function TasksTab({ d, job, kind, meta, after, say }) {
                   <Tick on={busy === t.id ? !t.done : t.done} disabled={busy === t.id} onClick={() => toggle(t)} label={t.done ? 'Mark not done' : 'Mark done'} />
                   <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
                     <span className={t.done ? 'struck' : undefined}>{t.title}{t.step && <span className="muted"> · step</span>}</span>
-                    <button className="del" onClick={() => removeTask(t)} disabled={busy === t.id} aria-label={`Delete ${t.title}`}>Delete</button>
+                    <span className="acts">
+                      <button className="del ed" onClick={() => setEditing(t)} disabled={busy === t.id} aria-label={`Edit ${t.title}`}>Edit</button>
+                      <button className="del" onClick={() => removeTask(t)} disabled={busy === t.id} aria-label={`Delete ${t.title}`}>Delete</button>
+                    </span>
                   </span>
                   <span>{t.stageLabel || '–'}</span><span>{t.assignee || '–'}</span><span>{t.due ? fmtDM(t.due) : '–'}</span>
                   <Tone tone={st.tone}>{st.text}</Tone>
@@ -269,6 +273,8 @@ export function TasksTab({ d, job, kind, meta, after, say }) {
         )
       })}
       <NewTaskDialog open={adding} meta={meta} job={job} onClose={() => setAdding(false)} onSaved={async () => { setAdding(false); await after('Task added')() }} />
+      <EditTaskDialog task={editing} meta={meta} onClose={() => setEditing(null)}
+        onSaved={async (r) => { const t = editing; setEditing(null); await after(`"${t.title}" saved to your CRM`)(r) }} />
     </Card>
   )
 }

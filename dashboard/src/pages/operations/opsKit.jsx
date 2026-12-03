@@ -242,6 +242,22 @@ function toDay(v) {
 
 export const fieldOf = (meta, kind, key) => (meta?.fields?.[kind] || []).find((f) => f.key === key) || null
 
+// ONE NAME PER FIELD. The add forms and the tables use the hub's words
+// ("Who", "Notes"); the edit dialogs used GHL's field names ("Person",
+// "Description"), so the same box was called two things a click apart.
+// Every form, table and dialog for these records takes its label here.
+// Fields not listed keep their GHL name (projects' and remedials' own).
+export const FIELD_LABELS = {
+  time: { person: 'Who', entry_date: 'Date', hours: 'Hours', activity_type: 'Activity', entry_description: 'Notes' },
+  task: { task_title: 'Task', task_assignee: 'Who', due_date: 'Due', stage: 'Stage', task_description: 'Notes' },
+  note: { note_title: 'Title', note_type: 'Type', written_by: 'Written by', note_date: 'Date', note_body: 'Note' },
+  order: {
+    item: 'Item', order_status: 'Status', po_number: 'PO', needed_by_date: 'Needed by', order_by_date: 'Order by',
+    delivery_date: 'Delivery date', deliver_to: 'Deliver to', confirmation_ref: 'Confirmation', cost: 'Cost', line_description: 'Notes'
+  }
+}
+export const fieldLabel = (meta, kind, key) => FIELD_LABELS[kind]?.[key] || fieldOf(meta, kind, key)?.name || key
+
 /** One input for one GHL field. value: as the server's `facts` hold it. */
 export function FieldInput({ field, value, onChange, autoFocus }) {
   if (!field) return null

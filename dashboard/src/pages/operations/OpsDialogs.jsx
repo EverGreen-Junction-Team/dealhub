@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { opsAPI } from '../../api/operations'
-import { Dialog, Label, FieldInput, fieldOf, fmtMoney, fmtDM, errText, OpsSelect } from './opsKit'
+import { Dialog, Label, FieldInput, fieldOf, fieldLabel, fmtMoney, fmtDM, errText, OpsSelect } from './opsKit'
 
 // New project (from a won deal, or blank) and Log remedial.
 
@@ -109,7 +109,7 @@ export function EditFactsDialog({ open, meta, kind, facts, fields, title = 'Edit
           const f = fieldOf(meta, kind, k)
           if (!f) return null
           return (
-            <Label key={k} text={f.name} span={f.dataType === 'LARGE_TEXT'}>
+            <Label key={k} text={fieldLabel(meta, kind, k)} span={f.dataType === 'LARGE_TEXT'}>
               <FieldInput field={f} value={values[k]} onChange={(v) => setValues((p) => ({ ...p, [k]: v }))} />
             </Label>
           )

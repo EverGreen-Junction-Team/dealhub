@@ -144,13 +144,18 @@ export default function OperationsTab({ view = 'opsOverview', onNavigate, onOpen
       </div>
       )}
       {toast && (
-        <div role="status" style={{
-          position: 'fixed', bottom: 20, right: 20, zIndex: 1000, maxWidth: 440,
-          padding: '10px 14px', borderRadius: 10, background: '#fff',
-          border: `1px solid ${toast.tone === 'done' ? '#3D7B5E' : '#C0392B'}`,
-          boxShadow: '0 4px 16px rgba(16,24,40,.16)', fontSize: 14, color: '#1B1F24'
+        // Solid green (saved) or red (failed) with white text and a mark:
+        // a white box with a thin coloured edge was easy to miss.
+        <div role={toast.tone === 'done' ? 'status' : 'alert'} style={{
+          position: 'fixed', bottom: 20, right: 20, zIndex: 1000, maxWidth: 460,
+          display: 'flex', alignItems: 'flex-start', gap: 10,
+          padding: '12px 16px', borderRadius: 10,
+          background: toast.tone === 'done' ? '#24543F' : '#B42318',
+          boxShadow: '0 6px 20px rgba(16,24,40,.24)', fontSize: 14, fontWeight: 600, color: '#FFFFFF', lineHeight: 1.4
         }}>
-          {toast.text}
+          <span aria-hidden style={{ flex: 'none', width: 20, height: 20, borderRadius: '50%', background: 'rgba(255,255,255,.2)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12 }}>{toast.tone === 'done' ? '✓' : '!'}</span>
+          <span>{toast.text}</span>
+          <button type="button" aria-label="Close" onClick={() => setToast(null)} style={{ flex: 'none', marginLeft: 4, background: 'none', border: 0, color: 'rgba(255,255,255,.8)', cursor: 'pointer', fontSize: 16, lineHeight: 1, padding: 0 }}>×</button>
         </div>
       )}
     </div>

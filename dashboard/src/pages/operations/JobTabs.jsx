@@ -4,7 +4,7 @@ import { opsAPI } from '../../api/operations'
 import { businessesAPI } from '../../api/businesses'
 import {
   Card, Tone, Tick, confirmDone, Empty, Chips, Dialog, Label, FieldInput, fieldOf, showValue,
-  fmtDM, fmtDay, fmtMoney, fmtHours, todayIso, orderTone, orderLineTone, datesIn, errText, OpsSelect, OpsDate
+  fmtDM, fmtDay, fmtMoney, fmtHours, todayIso, orderTone, orderLineTone, datesIn, errText, OpsSelect, OpsDate, fieldLabel
 } from './opsKit'
 import { NewTaskDialog, EditTaskDialog } from './TasksPage'
 import ContactPicker from '../shared/ContactPicker'
@@ -315,7 +315,7 @@ export function OrdersTab({ d, job, kind, meta, after, say }) {
                 <span>{o.facts.needed_by_date ? fmtDM(o.facts.needed_by_date) : '–'}</span>
                 <span>{o.deliverTo || '–'}</span>
                 <span>{o.facts.confirmation_ref || '–'}</span>
-                <span><button className="ib" onClick={() => setEditing(o)}>{o.state === 'waiting' ? 'Chase' : o.state === 'to_order' ? 'Order' : o.state === 'to_book' ? 'Book' : 'Edit'}</button></span>
+                <span className="acts"><button className="ib" onClick={() => setEditing(o)}>{o.state === 'waiting' ? 'Chase' : o.state === 'to_order' ? 'Order' : o.state === 'to_book' ? 'Book' : 'Edit'}</button><button className="del" aria-label={`Delete ${o.item}`} onClick={() => askDelete(o, `"${o.item}"`, after, say)}>Delete</button></span>
               </div>
             ))}
           </div>
@@ -330,7 +330,7 @@ export function OrdersTab({ d, job, kind, meta, after, say }) {
     </>
   )
 }
-const COLS_O = 'minmax(0,1.5fr) minmax(0,1fr) 100px 150px 90px 100px 110px 80px'
+const COLS_O = 'minmax(0,1.5fr) minmax(0,1fr) 100px 150px 90px 100px 110px 140px'
 
 // ── Milestones / Schedule (s9 / s18) ─────────────────────────────────
 
@@ -431,7 +431,13 @@ export function FilesTab({ d, job, kind, meta, edit, after, say }) {
       <Card title="Notes" style={{ gridColumn: 'span 7' }} actions={<button className="ib" onClick={() => setNoteOpen({})}>New note</button>}>
         {d.notes.length === 0 ? <Empty>No notes yet.</Empty> : d.notes.map((n) => (
           <div key={n.id} className="note" style={{ cursor: 'pointer' }} onClick={() => setNoteOpen(n)}>
-            <p>{[n.type, n.by, n.date ? fmtDM(n.date) : null].filter(Boolean).join(' · ')}</p>
+            <p style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+              <span>{[n.type, n.by, n.date ? fmtDM(n.date) : null].filter(Boolean).join(' · ')}</span>
+              <span className="acts" onClick={(e) => e.stopPropagation()}>
+                <button className="del ed" onClick={() => setNoteOpen(n)}>Edit</button>
+                <button className="del" aria-label={`Delete ${n.title}`} onClick={() => askDelete(n, 'this note', after, say)}>Delete</button>
+              </span>
+            </p>
             <b>{n.title}</b>
             {n.facts.note_body && <div style={{ whiteSpace: 'pre-wrap', marginTop: 3 }}>{n.facts.note_body}</div>}
           </div>
@@ -551,7 +557,7 @@ export function AddTimeTab({ d, job, kind, meta, after, say }) {
     <>
       <Card title="Add time" sub={`Log time against ${[job.number, job.address].filter(Boolean).join(' · ')}`}>
         <div className="form2">
-          <Label text="Who did the work">
+          <Label text={fieldLabel(meta, 'time', 'person')}>
             {personF?.options?.length
               ? <Chips value={form.person} onChange={set('person')} options={personF.options.map((o) => ({ value: o.key, label: o.label }))} />
               : <span className="muted">Add people to the Time entry "Person" dropdown in GHL.</span>}
@@ -565,12 +571,12 @@ export function AddTimeTab({ d, job, kind, meta, after, say }) {
               <span className="muted" style={{ fontSize: 12.5, color: hoursBad ? '#8C1D13' : undefined }}>{hoursBad || 'or type any amount, e.g. 9 or 1.75'}</span>
             </div>
           </Label>
-          <Label text="Activity">
+          <Label text={fieldLabel(meta, 'time', 'activity_type')}>
             {actF?.options?.length
               ? <Chips value={form.activity_type} onChange={set('activity_type')} options={actF.options.map((o) => ({ value: o.key, label: o.label }))} />
               : <span className="muted">No activities in GHL yet.</span>}
           </Label>
-          <Label text="Notes" span><input className="inp" value={form.entry_description || ''} onChange={(e) => set('entry_description')(e.target.value)} placeholder="e.g. Rebooked appliances after the client moved 1st fix" /></Label>
+          <Label text={fieldLabel(meta, 'time', 'entry_description')} span><input className="inp" value={form.entry_description || ''} onChange={(e) => set('entry_description')(e.target.value)} placeholder="e.g. Rebooked appliances after the client moved 1st fix" /></Label>
         </div>
         {error && <div className="err">{error}</div>}
         {justSaved && (
@@ -597,7 +603,7 @@ export function AddTimeTab({ d, job, kind, meta, after, say }) {
             style={{ gridTemplateColumns: COLS_TIME, ...(justSaved?.id === t.id ? { background: '#E3F3E8', boxShadow: '-10px 0 0 #E3F3E8, 10px 0 0 #E3F3E8', borderRadius: 2 } : null) }}>
             <span>{fmtDay(t.date)}</span><span>{t.person || '–'}</span><span>{t.activity || '–'}</span><span>{fmtHours(t.hours)}</span>
             <span>{t.facts.entry_description || ''}</span>
-            <span><button className="ib" onClick={() => setEditing(t)}>Edit</button></span>
+            <span className="acts"><button className="del ed" onClick={() => setEditing(t)}>Edit</button><button className="del" aria-label="Delete this time entry" onClick={() => askDelete(t, 'this time entry', after, say)}>Delete</button></span>
           </div>
         ))}
         {time.length > 0 && <div className="row" style={{ gridTemplateColumns: COLS_TIME, fontWeight: 700, borderTop: '2px solid #D5D9E0' }}><span>Total</span><span /><span /><span>{fmtHours(total)}</span><span /><span /></div>}
@@ -608,9 +614,19 @@ export function AddTimeTab({ d, job, kind, meta, after, say }) {
     </>
   )
 }
-const COLS_TIME = '110px minmax(0,0.9fr) minmax(0,1.1fr) 60px minmax(0,1.6fr) 60px'
+const COLS_TIME = '110px minmax(0,0.9fr) minmax(0,1.1fr) 60px minmax(0,1.6fr) 120px'
 
 // ── Add / edit / remove one child record ─────────────────────────────
+
+// Delete sits on the row beside Edit, as on the task rows — not inside the
+// edit dialog, where it was a red link under the form.
+function askDelete(item, what, after, say) {
+  Modal.confirm({
+    title: `Delete ${what}?`, content: 'It is deleted in your CRM. This cannot be undone here.',
+    okText: 'Delete', okButtonProps: { danger: true }, cancelText: 'Keep it',
+    onOk: async () => { try { await opsAPI.deleteChild(item.id); await after(`${what[0].toUpperCase()}${what.slice(1)} deleted`)() } catch (e) { say(errText(e)) } }
+  })
+}
 
 const PATHS = { order: 'orders', note: 'notes', time: 'time', task: 'tasks' }
 
@@ -625,10 +641,6 @@ function ChildDialog({ open, kind, meta, job, item, fields, title, onClose, onDo
     setSupplierId(item?.supplierId || '')
     if (!suppliers) businessesAPI.list({ limit: 100 }).then((r) => setSuppliers(r?.businesses || [])).catch(() => setSuppliers([]))
   }, [open, kind, item, suppliers])
-  const remove = () => Modal.confirm({
-    title: 'Remove this?', content: 'It is deleted in your CRM.', okText: 'Remove', okButtonProps: { danger: true },
-    onOk: async () => { await opsAPI.deleteChild(item.id); onDone('Removed') }
-  })
   return (
     <Dialog open={open} title={title} onClose={onClose} saveLabel={item ? 'Save' : 'Add'}
       onSave={async () => {
@@ -656,13 +668,12 @@ function ChildDialog({ open, kind, meta, job, item, fields, title, onClose, onDo
           const f = fieldOf(meta, kind, k)
           if (!f) return null
           return (
-            <Label key={k} text={f.name} span={f.dataType === 'LARGE_TEXT'}>
+            <Label key={k} text={fieldLabel(meta, kind, k)} span={f.dataType === 'LARGE_TEXT'}>
               <FieldInput field={f} value={values[k]} onChange={(v) => setValues((p) => ({ ...p, [k]: v }))} />
             </Label>
           )
         })}
       </div>
-      {item && <div><button type="button" className="link" style={{ color: '#8C1D13' }} onClick={remove}>Remove</button></div>}
     </Dialog>
   )
 }

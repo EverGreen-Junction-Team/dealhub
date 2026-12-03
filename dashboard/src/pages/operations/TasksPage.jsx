@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Modal } from 'antd'
 import { opsAPI } from '../../api/operations'
-import { Card, Chips, Empty, Tone, Tick, Dialog, Label, FieldInput, fieldOf, fmtDM, todayIso, errText, OpsSelect, filterChoices, confirmDone } from './opsKit'
+import { Card, Chips, Empty, Tone, Tick, Dialog, Label, FieldInput, fieldOf, fieldLabel, fmtDM, todayIso, errText, OpsSelect, filterChoices, confirmDone } from './opsKit'
 import { addDays, dueGroup, dueLabel } from './opsDue'
 
 // s24 · Tasks — every task on every project and remedial.
@@ -201,9 +201,9 @@ export function NewTaskDialog({ open, meta, job, onClose, onSaved }) {
       )}
       <Label text="Task"><input className="inp" value={props.task_title || ''} onChange={(e) => set('task_title')(e.target.value)} autoFocus /></Label>
       <div className="form2">
-        {['task_assignee', 'due_date', 'stage'].map((k) => f(k) && <Label key={k} text={f(k).name}><FieldInput field={f(k)} value={props[k]} onChange={set(k)} /></Label>)}
+        {['task_assignee', 'due_date', 'stage'].map((k) => f(k) && <Label key={k} text={fieldLabel(meta, 'task', k)}><FieldInput field={f(k)} value={props[k]} onChange={set(k)} /></Label>)}
       </div>
-      {f('task_description') && <Label text="Description"><FieldInput field={f('task_description')} value={props.task_description} onChange={set('task_description')} /></Label>}
+      {f('task_description') && <Label text={fieldLabel(meta, 'task', 'task_description')}><FieldInput field={f('task_description')} value={props.task_description} onChange={set('task_description')} /></Label>}
     </Dialog>
   )
 }
@@ -234,9 +234,9 @@ export function EditTaskDialog({ task, meta, onClose, onSaved }) {
       {task?.job && <p className="sub" style={{ margin: 0 }}>On {[task.job.number, task.job.kind === 'remedial' ? task.job.name : task.job.address].filter(Boolean).join(' · ')}</p>}
       <Label text="Task"><input className="inp" value={props.task_title || ''} onChange={(e) => set('task_title')(e.target.value)} autoFocus aria-label="Task" /></Label>
       <div className="form2">
-        {['task_assignee', 'due_date', 'stage'].map((k) => f(k) && <Label key={k} text={f(k).name}><FieldInput field={f(k)} value={props[k]} onChange={set(k)} /></Label>)}
+        {['task_assignee', 'due_date', 'stage'].map((k) => f(k) && <Label key={k} text={fieldLabel(meta, 'task', k)}><FieldInput field={f(k)} value={props[k]} onChange={set(k)} /></Label>)}
       </div>
-      {f('task_description') && <Label text="Description"><FieldInput field={f('task_description')} value={props.task_description} onChange={set('task_description')} /></Label>}
+      {f('task_description') && <Label text={fieldLabel(meta, 'task', 'task_description')}><FieldInput field={f('task_description')} value={props.task_description} onChange={set('task_description')} /></Label>}
     </Dialog>
   )
 }

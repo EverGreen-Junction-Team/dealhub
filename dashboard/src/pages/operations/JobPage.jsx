@@ -153,7 +153,20 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, backLabel, o
 // schedule › J000007"), so it reads as the way back to it.
 function Crumb({ kind, label, number, onBack }) {
   return (
-    <p className="crumb">
+    <p className="crumb" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      {/* A plain back arrow first: the crumb alone did not read as a way
+          back. Same target as the crumb. */}
+      <button
+        type="button"
+        aria-label={`Back to ${label || (kind === 'remedial' ? 'Remedials' : 'Projects')}`}
+        title="Back"
+        onClick={onBack}
+        style={{
+          display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 30, height: 30,
+          borderRadius: 8, border: '1px solid #E3E5EA', background: '#FFFFFF', color: '#1F2937',
+          cursor: 'pointer', fontSize: 16, lineHeight: 1, padding: 0
+        }}
+      >←</button>
       <button className="link" style={{ fontWeight: 400 }} onClick={onBack}>{label || (kind === 'remedial' ? 'Remedials' : 'Projects')}{number && <> › {number}</>}</button>
     </p>
   )

@@ -1,10 +1,12 @@
-import React from 'react'
+import React, { useContext } from 'react'
 import {
   ClockCircleOutlined, UserOutlined, EnvironmentOutlined,
   DollarOutlined, FileTextOutlined, GlobalOutlined, MessageOutlined
 } from '@ant-design/icons'
 import { clockTime, durationMinutes, inZone, zoneNote } from '../../utils/calendarTime'
 import { formatMoney } from '../../utils/money'
+import { CalendarJobsContext } from './CalendarJobsContext'
+import { visitTypeOf } from './calendarJobs'
 
 // What you see when you point at a booking.
 //
@@ -92,6 +94,11 @@ export default function AppointmentDetail({
   const multiDay = end && !end.isSame(start, 'day')
   const mins = a.endsAt ? durationMinutes(a.startsAt, a.endsAt) : null
   const otherZone = zoneNote(a.timezone, zone)
+  // The install schedule: say in words which visit this is and which job,
+  // rather than leave the reader to match a colour against the key.
+  const jobsCtx = useContext(CalendarJobsContext)
+  const job = !isBlocked && jobsCtx?.install ? jobsCtx.jobOf(a) : null
+  const visit = !isBlocked && jobsCtx?.install ? visitTypeOf(a.title, job) : null
 
   return (
     <div style={{ width: DETAIL_WIDTH, maxWidth: '80vw', display: 'grid', gap: 'var(--space-3)' }}>
@@ -142,6 +149,16 @@ export default function AppointmentDetail({
       </div>
 
       <div style={{ display: 'grid', gap: 'var(--space-2)' }}>
+        {visit && (
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, fontSize: 'var(--text-sm)', color: 'var(--text-body)' }}>
+            <span style={{ fontSize: 'var(--text-xs)', fontWeight: 600, padding: '1px 8px', borderRadius: 6, background: visit.bar.fill, color: visit.bar.text, border: visit.bar.border || `1px solid ${visit.bar.fill}` }}>
+              {visit.label}
+            </span>
+            {job
+              ? <span>for <b>{job.number}</b>{job.kind === 'remedial' ? ' (remedial)' : ''}</span>
+              : <Muted>Put the job number in the title to link it, e.g. J000123 · 1st fix</Muted>}
+          </div>
+        )}
         {!isBlocked && status && (
           <Fact icon={<ClockCircleOutlined />}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>

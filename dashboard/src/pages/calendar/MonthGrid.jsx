@@ -1,7 +1,8 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useContext, useMemo, useRef, useState } from 'react'
 import { Popover } from 'antd'
 import { CloseOutlined } from '@ant-design/icons'
 import AppointmentDetail from './AppointmentDetail'
+import { CalendarJobsContext } from './CalendarJobsContext'
 import { monthWeeks, groupByDay, movePatch, isLong, longSpan, longDayLabel } from './boardLayout'
 import { colourOfAppointment, BLOCKED_HATCH, hasCalendarColour } from './calendarColours'
 import {
@@ -382,10 +383,16 @@ function MonthChip({ appointment: a, day, zone, busy, onOpenDeal, onDragStart, a
   const isBlocked = a.kind === 'blocked'
   const status = (a.status || '').toLowerCase()
   const cancelled = status === 'cancelled'
+  // On the install schedule the title IS the visit ("J000123 · Survey"),
+  // so it leads, as on the day and people cards, and a click opens the job.
+  // Showing the customer's name alone left a month of bookings with nothing
+  // to say which was a survey and which a 1st fix but the dot's colour.
+  const jobsCtx = useContext(CalendarJobsContext)
+  const install = Boolean(jobsCtx?.install)
+  const job = !isBlocked && jobsCtx ? jobsCtx.jobOf(a) : null
   const label = isBlocked
     ? (a.title || 'Blocked')
-    : (a.contactName || a.title || 'Appointment')
-
+    : (install ? (a.title || a.contactName || 'Appointment') : (a.contactName || a.title || 'Appointment'))
 
   return (
     <Popover
@@ -407,7 +414,8 @@ function MonthChip({ appointment: a, day, zone, busy, onOpenDeal, onDragStart, a
         }}
         onClick={(e) => {
           e.stopPropagation()
-          if (!isBlocked && a.dealId) onOpenDeal?.(a.dealId)
+          if (install && job) jobsCtx.onOpenJob?.(job)
+          else if (!isBlocked && a.dealId) onOpenDeal?.(a.dealId)
         }}
         style={{
           display: 'flex', alignItems: 'center', gap: 4,

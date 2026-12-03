@@ -22,7 +22,11 @@ function downloadCsv(name, rows) {
 export default function JobListPage({ kind, meta, onOpenJob, say }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
-  const [mine, setMine] = useState(false)
+  // Which jobs: mine, all live, or closed — closed jobs are still there to
+  // open, check, or move back to an earlier stage.
+  const [show, setShow] = useState('all')
+  const mine = show === 'mine'
+  const closedView = show === 'closed'
   const [view, setView] = useState('list')
   const [filters, setFilters] = useState({})
   // Remedials (prototype s14): search, and how the list is grouped, inside
@@ -42,7 +46,7 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
     opsAPI.jobs(kind).then((d) => { if (live) setData(d) }).catch((e) => { if (live) setError(errText(e)) })
     return () => { live = false }
   }, [kind, tick])
-  useEffect(() => { setFilters({}); setMine(false); setView('list'); setSearch(''); setGroupBy('postcode'); setByWorkshop(false) }, [kind])
+  useEffect(() => { setFilters({}); setShow('all'); setView('list'); setSearch(''); setGroupBy('postcode'); setByWorkshop(false) }, [kind])
   useEffect(() => {
     if (logging && !projects) opsAPI.jobs('project').then((d) => setProjects(d.jobs.filter((j) => !j.closed))).catch(() => setProjects([]))
   }, [logging, projects])
@@ -55,7 +59,8 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
       && Object.entries(filters).every(([k, v]) => !v || (k === 'stage' ? j.stage?.key === v : j[k] === v))
       && (!q || [j.number, j.name, j.address, j.postcode, j.client?.name].some((x) => String(x || '').toLowerCase().includes(q))))
   }, [all, mine, filters, search])
-  const live = rows.filter((j) => !j.closed)
+  const live = rows.filter((j) => (closedView ? j.closed : !j.closed))
+  const closedN = all.filter((j) => j.closed).length
 
   const VIEWS = [{ value: 'list', label: 'List' }, { value: 'board', label: 'Board by stage' }]
   // Export is an action, not a view: it never stays highlighted, so it says
@@ -101,7 +106,7 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
         {printing && <JobSheetsPrint ids={printing} meta={meta} onDone={(msg, failed) => { setPrinting(null); say(msg, failed ? 'error' : 'done') }} />}
         {isProject ? projectActions : (
           <>
-            <button className="btn" disabled={Boolean(printing) || !live.length} onClick={() => setPrinting(live.map((j) => j.id))}
+            <button className="btn" disabled={Boolean(printing) || !live.length || closedView} onClick={() => setPrinting(live.map((j) => j.id))}
               title={`One A4 sheet for each of the ${live.length} open remedial${live.length === 1 ? '' : 's'} shown`}>{printing ? 'Preparing sheets…' : 'Print job sheets'}</button>
             <button className="btn p" onClick={() => setLogging(true)}>Log remedial</button>
           </>
@@ -113,9 +118,10 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
   const mineN = all.filter((j) => j.mine && !j.closed).length
   const filtersBar = (
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-      <Chips value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[
+      <Chips value={show} onChange={setShow} options={[
         { value: 'mine', label: isProject ? 'My projects' : 'Mine', n: mineN },
-        { value: 'all', label: 'All', n: all.filter((j) => !j.closed).length }
+        { value: 'all', label: 'All', n: all.filter((j) => !j.closed).length },
+        { value: 'closed', label: 'Closed', n: closedN }
       ]} />
       <span style={{ flex: 1 }} />
     </div>
@@ -164,7 +170,7 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
               </div>
               {live.length === 0 && <Empty>{!all.length ? 'No projects yet — make the first with New project.'
                 : mine && !mineN ? 'No project names you yet. "My projects" are the ones where you are the project manager, lead designer or technical designer — set those on each project (Edit), from the options your CRM\'s dropdowns offer.'
-                : 'No live projects match these filters.'}</Empty>}
+                : closedView ? (closedN ? 'No closed projects match these filters.' : 'No closed projects yet.') : 'No live projects match these filters.'}</Empty>}
               {[...live].sort((a, b) => String(a.visits?.firstFix || '9999').localeCompare(String(b.visits?.firstFix || '9999'))).map((j) => (
                 <div key={j.id} className="row" style={{ gridTemplateColumns: COLS_P }}>
                   <span><button className="link" style={{ fontWeight: 400 }} onClick={() => onOpenJob({ id: j.id, kind: 'project' })}><strong>{j.number}</strong> · {[j.address, j.postcode].filter(Boolean).join(' · ') || '–'}</button></span>
@@ -179,7 +185,7 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
               ))}
             </div>
           </div>
-          <p className="sub">Showing {live.length} of {all.filter((j) => !j.closed).length} live · sorted by 1st fix date · Payments: green paid, amber raised and unpaid, grey not raised</p>
+          <p className="sub">Showing {live.length} of {closedView ? `${closedN} closed — open one to check it or move it back to an earlier stage` : `${all.filter((j) => !j.closed).length} live`} · sorted by 1st fix date · Payments: green paid, amber raised and unpaid, grey not raised</p>
         </Card>
       ) : (
         <div className="g12">
@@ -188,10 +194,10 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
             <div className="scroll">
               <div style={{ minWidth: 760 }}>
                 <div className="row rh" style={{ gridTemplateColumns: COLS_R }}><span>Ref</span><span>Issue</span><span>Reason</span><span>Assigned to</span><span>Visit</span><span>Status</span></div>
-                {live.length === 0 && <Empty>{all.length ? 'No open remedials match these filters.' : 'No remedials yet.'}</Empty>}
+                {live.length === 0 && <Empty>{!all.length ? 'No remedials yet.' : closedView ? (closedN ? 'No closed remedials match these filters.' : 'No closed remedials yet.') : 'No open remedials match these filters.'}</Empty>}
                 {groupRemedials(live, groupBy).map(([name, list]) => (
                   <React.Fragment key={name || 'all'}>
-                    {name != null && <div className="grp">{name} · {list.length} open</div>}
+                    {name != null && <div className="grp">{name} · {list.length}{closedView ? ' closed' : ' open'}</div>}
                     {list.map((j) => (
                       <div key={j.id} className="row" style={{ gridTemplateColumns: COLS_R }}>
                         <button className="link" onClick={() => onOpenJob({ id: j.id, kind: 'remedial' })}>{j.number}</button>
@@ -206,7 +212,7 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
                 ))}
               </div>
             </div>
-            <p className="sub">Showing {live.length} of {all.filter((j) => !j.closed).length} open{GROUPINGS.find((g) => g.value === groupBy)?.note || ''}</p>
+            <p className="sub">Showing {live.length} of {closedView ? `${closedN} closed — open one to check it or move it back` : `${all.filter((j) => !j.closed).length} open`}{GROUPINGS.find((g) => g.value === groupBy)?.note || ''}</p>
           </Card>
           <Card title="Where issues come from" sub={`Last 90 days · ${byWorkshop ? 'by workshop' : 'furniture and other remedials together'}`} style={{ gridColumn: 'span 4' }}
             actions={<button className="ib" aria-pressed={byWorkshop} onClick={() => setByWorkshop((b) => !b)}>{byWorkshop ? 'By reason' : 'By workshop'}</button>}>

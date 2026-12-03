@@ -60,10 +60,12 @@ export default function BoardPage({ meta, onOpenJob }) {
               return (
                 <div key={s.key} className="kc">
                   <h3>{s.label} · {col.length}</h3>
-                  {closed && kind === 'project'
-                    ? <p className="sub" style={{ padding: '0 2px' }}>Finished jobs leave the live counts</p>
-                    : col.map((j) => <JobCard key={j.id} j={j} onOpen={() => onOpenJob({ id: j.id, kind: j.kind })} />)}
-                  {!closed && col.length === 0 && <p className="sub" style={{ padding: '0 2px' }}>None</p>}
+                  {/* Closed jobs are cards too, so one closed by mistake can be
+                      opened and moved back. The first few; the rest are
+                      under Projects / Remedials › Closed. */}
+                  {(closed ? col.slice(0, CLOSED_SHOWN) : col).map((j) => <JobCard key={j.id} j={j} onOpen={() => onOpenJob({ id: j.id, kind: j.kind })} />)}
+                  {closed && col.length > CLOSED_SHOWN && <p className="sub" style={{ padding: '0 2px' }}>{col.length - CLOSED_SHOWN} more under {kind === 'project' ? 'Projects' : 'Remedials'} › Closed</p>}
+                  {col.length === 0 && <p className="sub" style={{ padding: '0 2px' }}>None</p>}
                 </div>
               )
             })}
@@ -77,6 +79,8 @@ export default function BoardPage({ meta, onOpenJob }) {
     </>
   )
 }
+
+const CLOSED_SHOWN = 8
 
 function JobCard({ j, onOpen }) {
   const who = j.kind === 'remedial' ? [j.assignedTo, j.fitter].filter(Boolean).join(' · ') : j.pm

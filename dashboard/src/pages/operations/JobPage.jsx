@@ -34,9 +34,11 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, backLabel, o
   const moveTo = (stage) => {
     if (!job || stage.key === job.stage?.key) return
     Modal.confirm({
-      title: `Move ${job.number} to ${stage.label}?`,
-      content: 'This changes the stage in your CRM. Any steps for that stage are added as tasks.',
-      okText: 'Move', cancelText: 'Cancel',
+      title: job.closed ? `Reopen ${job.number} at ${stage.label}?` : `Move ${job.number} to ${stage.label}?`,
+      content: job.closed
+        ? `It leaves Closed and is live again in the lists, at ${stage.label}. This changes the stage in your CRM; any steps for that stage are added as tasks.`
+        : 'This changes the stage in your CRM. Any steps for that stage are added as tasks.',
+      okText: job.closed ? 'Reopen' : 'Move', cancelText: 'Cancel',
       onOk: async () => {
         try {
           const r = await opsAPI.moveStage(job.id, stage.key)

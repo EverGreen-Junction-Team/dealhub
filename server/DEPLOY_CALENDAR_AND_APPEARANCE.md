@@ -48,6 +48,7 @@ attempt, but 144 cannot be.
 | 145 | `appointments.opportunity_pinned` | One column. True when someone linked a deal to a booking (or chose none) from the calendar; the webhook writer and the sweep then leave `opportunity_id` alone. Default false, so every existing row behaves exactly as before. |
 | 148 | `calendar_colours` | New table. The colour each calendar's bookings are drawn in, per sub-account, chosen from the swatch beside the calendar in the sidebar. No row = a default colour by position, so nothing needs setting after deploy. Stored in Deal Hub only; GHL's calendar settings are untouched. |
 | 150 | `audit_log` | New table. Every change made through Deal Hub (create, edit, delete under /api) with the signed-in user, what it targeted and what was sent (secrets removed, long text cut). Read with `GET /api/audit` or `node src/scripts/auditLog.js <locationId> [from] [to]`. Nothing to set up; rows start appearing after the deploy. |
+| 152 | `tasks.ghl_rejected_at` | One column. Set when GHL refuses a task as an unknown id; the nightly task sync then leaves that task gone unless GHL shows it changed since. Stops deleted tasks coming back as overdue every morning (Bespoke Glazing, 2–3 Dec 2026). The migration marks tasks already hidden after a refused write. |
 
 Both are `location_id`-scoped with the usual `tenant_iso` RLS policy.
 

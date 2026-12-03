@@ -68,8 +68,12 @@ export { buildTaskPatch, TaskWriteError };
  * contact, since the write is scoped to the contact we have on file. Then
  * the task still exists and we would be hiding it.
  *
- * That is self-correcting: tasksSync's upsert clears deleted_at on anything
- * GHL returns, so it comes back on the next run with its new contact. A
+ * That is self-correcting: a moved task's dateUpdated moves on, and
+ * tasksSync brings back a refused task whose dateUpdated is later than the
+ * refusal (ghl_rejected_at, migration 152), with its new contact. A task
+ * GHL merely still LISTS in its search, unchanged, stays gone — that is the
+ * Bespoke Glazing case of 2–3 Dec 2026, where deleted tasks came back as
+ * overdue every morning. A
  * wrong soft-delete costs a day of visibility; the phantom costs a row
  * nobody can ever act on, indefinitely. Logged at warn either way, so the
  * pattern is visible rather than silently tidied away.
@@ -86,7 +90,10 @@ async function forgetUnknownTask(install, taskId, err) {
   try {
     const { rowCount } = await rawQuery(
       `UPDATE tasks
-          SET status = 'deleted', deleted_at = now(), updated_at = now()
+          SET status = 'deleted', deleted_at = now(), updated_at = now(),
+              -- Remembered, so the nightly sync does not bring it back while
+              -- GHL's search still lists it (migration 152).
+              ghl_rejected_at = now()
         WHERE location_id = $1 AND task_id = $2 AND deleted_at IS NULL`,
       [install.location_id, taskId]
     );
@@ -94,8 +101,8 @@ async function forgetUnknownTask(install, taskId, err) {
       logger.warn(
         { locationId: install.location_id, taskId, detail },
         'ghlTaskWrite: the CRM does not recognise this task — removing it '
-        + 'from the list. If it still exists there, the nightly sync brings '
-        + 'it back.'
+        + 'from the list. The nightly sync brings it back only if the CRM '
+        + 'shows it changed since.'
       );
     }
   } catch (dbErr) {

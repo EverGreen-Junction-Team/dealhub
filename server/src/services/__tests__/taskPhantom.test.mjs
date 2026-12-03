@@ -118,8 +118,8 @@ t('it only fires on this signal, not on any rejection', () => {
 t('it soft-deletes, so the nightly sync can undo it', () => {
   // The one case this gets wrong is a task MOVED to another contact, which
   // also answers "invalid" because the write is contact-scoped. A soft
-  // delete is recoverable: tasksSync's upsert clears deleted_at on anything
-  // GHL returns, so it reappears within a day. A hard delete would not.
+  // delete is recoverable: a moved task's dateUpdated moves on, and the
+  // sync brings it back (see the next block). A hard delete would not.
   const fn = write.slice(write.indexOf('async function forgetUnknownTask'));
   const body = fn.slice(0, fn.indexOf('\n}\n'));
   assert.match(body, /SET status = 'deleted', deleted_at = now\(\)/);
@@ -137,6 +137,37 @@ t('it never throws over the error it is reporting', () => {
   const body = fn.slice(0, fn.indexOf('\n}\n'));
   assert.match(body, /try \{/);
   assert.match(body, /catch \(dbErr\)/);
+});
+
+console.log('\na refused task stays gone (Bespoke Glazing, 2–3 Dec 2026)');
+
+const sync = readFileSync(join(here, '..', 'tasksSync.js'), 'utf8');
+const mig = readFileSync(join(here, '..', '..', '..', 'migrations', '152_task_ghl_rejected.sql'), 'utf8');
+
+t('the refusal is remembered', () => {
+  // GHL's search went on listing tasks it had deleted. Without a record of
+  // the refusal, the nightly sync put them back as overdue every morning and
+  // the rep completed the same three tasks two days running.
+  const fn = write.slice(write.indexOf('async function forgetUnknownTask'));
+  const body = fn.slice(0, fn.indexOf('\n}\n'));
+  assert.match(body, /ghl_rejected_at = now\(\)/);
+});
+
+t('the nightly sync does not bring a refused task back unless GHL changed it since', () => {
+  const up = sync.slice(sync.indexOf('async function upsertTask'));
+  const body = up.slice(0, up.indexOf('\n}\n'));
+  assert.match(body, /AND NOT \(\s*tasks\.ghl_rejected_at IS NOT NULL\s*AND \(EXCLUDED\.updated_at_ghl IS NULL OR EXCLUDED\.updated_at_ghl <= tasks\.ghl_rejected_at\)\s*\)/);
+  // The existing "something changed" test is bracketed, so the guard applies to all of it.
+  assert.match(body, /\(tasks\.title\s+IS DISTINCT FROM EXCLUDED\.title/);
+  assert.match(body, /OR tasks\.deleted_at IS NOT NULL\)/);
+  // A task that DOES come back is no longer marked refused.
+  assert.match(body, /ghl_rejected_at = NULL/);
+});
+
+t('migration 152 marks the ones already hidden after a refusal, and only those', () => {
+  assert.match(mig, /ADD COLUMN IF NOT EXISTS ghl_rejected_at TIMESTAMPTZ/);
+  assert.match(mig, /WHERE t\.status = 'deleted'/);
+  assert.match(mig, /a\.status IN \(400, 422\)/);
 });
 
 console.log(`\n${n} passed, 0 failed`);

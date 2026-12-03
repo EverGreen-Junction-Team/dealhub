@@ -283,17 +283,27 @@ async function upsertTask(locationId, t) {
        updated_at_ghl = COALESCE(EXCLUDED.updated_at_ghl, tasks.updated_at_ghl),
        updated_at   = now(),
        -- A task that reappears in GHL after being soft-deleted comes back.
-       deleted_at   = NULL
+       deleted_at   = NULL,
+       ghl_rejected_at = NULL
      WHERE
        -- Skip the write when nothing changed. Without this every run rewrites
        -- every row and bumps updated_at, which makes "what changed last night"
        -- unanswerable from the table.
-       tasks.title       IS DISTINCT FROM EXCLUDED.title
+       (tasks.title       IS DISTINCT FROM EXCLUDED.title
        OR tasks.body     IS DISTINCT FROM EXCLUDED.body
        OR tasks.due_at   IS DISTINCT FROM EXCLUDED.due_at
        OR tasks.status   IS DISTINCT FROM EXCLUDED.status
        OR tasks.assigned_to IS DISTINCT FROM EXCLUDED.assigned_to
-       OR tasks.deleted_at IS NOT NULL`,
+       OR tasks.deleted_at IS NOT NULL)
+       -- EXCEPT a task GHL refused as unknown (ghlTaskWrite, migration 152).
+       -- GHL's search can go on listing a task it has deleted; bringing it
+       -- back put it in the rep's overdue list every morning. It returns
+       -- only if GHL shows it changed after the refusal (a task moved to
+       -- another contact does).
+       AND NOT (
+         tasks.ghl_rejected_at IS NOT NULL
+         AND (EXCLUDED.updated_at_ghl IS NULL OR EXCLUDED.updated_at_ghl <= tasks.ghl_rejected_at)
+       )`,
     [
       locationId, taskId, t.contactId || null,
       t.assignedTo || null,

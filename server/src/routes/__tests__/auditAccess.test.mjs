@@ -35,6 +35,12 @@ test('type filters: each record type, the Operations hub, and everything else', 
   assert.match(typeClause('operations'), /= 'operations'/);
   assert.match(typeClause('other'), /NOT IN \('deal', 'contact', 'task', 'note', 'business', 'appointment'\)/);
   assert.equal(typeClause("deal' OR 1=1 --"), null, 'unknown values never reach SQL');
+  // One Operations record type, under the hub.
+  assert.match(typeClause('ops:project'), /a\.entity_type = 'project' AND [\s\S]*= 'operations'/);
+  assert.match(typeClause('ops:ops_task'), /a\.entity_type = 'ops_task'/);
+  assert.match(typeClause('ops:other'), /NOT IN \('project', 'remedial', 'ops_task', 'ops_note', 'order_line', 'time_entry'\) AND [\s\S]*= 'operations'/);
+  assert.equal(typeClause('ops:deal'), null, 'only the hub\'s own types');
+  assert.equal(typeClause("ops:project' OR 1=1 --"), null);
 });
 
 test('action filters: created, changed, deleted, refused', () => {

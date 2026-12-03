@@ -18,6 +18,41 @@ export const TYPE_OPTIONS = [
   { value: 'other', label: 'Settings & other', icon: 'tune' }
 ]
 
+// The Operations hub's own record types, each under the hub. `value` is the
+// server's `ops:<entity type>` filter.
+export const OPS_TYPE_OPTIONS = [
+  { value: 'ops:project', label: 'Projects' },
+  { value: 'ops:remedial', label: 'Remedials' },
+  { value: 'ops:ops_task', label: 'Ops tasks' },
+  { value: 'ops:ops_note', label: 'Ops notes' },
+  { value: 'ops:order_line', label: 'Order lines' },
+  { value: 'ops:time_entry', label: 'Time entries' },
+  { value: 'ops:other', label: 'AI questions, syncs & settings' }
+]
+
+// What the Type filter shows: two main types, Deal Hub and the Operations
+// hub, each with its own record types under it.
+export const TYPE_GROUPS = [
+  { value: '', label: 'All types' },
+  {
+    label: 'Deal Hub',
+    options: TYPE_OPTIONS.filter((t) => t.value && t.value !== 'operations').map(({ value, label }) => ({ value, label }))
+  },
+  {
+    label: 'Operations hub',
+    options: [{ value: 'operations', label: 'Everything in the Operations hub' }, ...OPS_TYPE_OPTIONS]
+  }
+]
+
+/** The Type filter's closed label: "Operations hub · Projects", so a sub-type says whose it is. */
+export function typeFilterLabel(value) {
+  if (!value) return 'All types'
+  if (value === 'operations') return 'Operations hub'
+  const ops = OPS_TYPE_OPTIONS.find((t) => t.value === value)
+  if (ops) return `Operations hub · ${ops.label}`
+  return (TYPE_OPTIONS.find((t) => t.value === value) || {}).label || value
+}
+
 export const KIND_OPTIONS = [
   { value: '', label: 'All actions' },
   { value: 'create', label: 'Created' },

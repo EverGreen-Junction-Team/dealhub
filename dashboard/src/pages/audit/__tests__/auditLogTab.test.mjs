@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
-  TYPE_OPTIONS, KIND_OPTIONS, fromFor, kindOf, actionLabel, changesOf, typeName, words
+  TYPE_OPTIONS, TYPE_GROUPS, typeFilterLabel, KIND_OPTIONS, fromFor, kindOf, actionLabel, changesOf, typeName, words
 } from '../auditFormat.js'
 
 const shell = readFileSync(new URL('../../DealHubShell.jsx', import.meta.url), 'utf8')
@@ -30,6 +30,13 @@ test('the type filter lists deals, contacts, tasks, notes and the rest', () => {
   for (const v of ['', 'deal', 'contact', 'task', 'note', 'business', 'appointment', 'operations', 'other']) {
     assert.ok(values.includes(v), v)
   }
+  // Two main types, each with its own record types under it.
+  assert.deepEqual(TYPE_GROUPS.slice(1).map((g) => g.label), ['Deal Hub', 'Operations hub'])
+  assert.ok(TYPE_GROUPS[1].options.some((o) => o.value === 'deal'))
+  assert.deepEqual(TYPE_GROUPS[2].options.map((o) => o.value),
+    ['operations', 'ops:project', 'ops:remedial', 'ops:ops_task', 'ops:ops_note', 'ops:order_line', 'ops:time_entry', 'ops:other'])
+  assert.equal(typeFilterLabel('ops:project'), 'Operations hub · Projects')
+  assert.equal(typeFilterLabel('deal'), 'Deals')
   assert.deepEqual(KIND_OPTIONS.map((k) => k.value), ['', 'create', 'update', 'delete', 'refused'])
   for (const label of ['"Type"', '"Action"', '"Person"', '"When"', '"Record ID"']) assert.ok(tab.includes(`label=${label}`), label)
 })

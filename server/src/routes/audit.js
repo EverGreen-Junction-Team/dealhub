@@ -2,8 +2,11 @@
 //
 // GET /api/audit?type=&kind=&userId=&hub=&entityId=&from=&to=&limit=&cursor=
 //
-//   type     deal | contact | task | note | business | appointment |
-//            operations | other — comma-separated for several
+//   type     deal | contact | task | note | business | appointment | other
+//            (Deal Hub), operations (all of the Operations hub), or one
+//            Operations record type: ops:project | ops:remedial |
+//            ops:ops_task | ops:ops_note | ops:order_line | ops:time_entry |
+//            ops:other (AI questions, syncs, settings) — comma-separated
 //   kind     create | update | delete | refused
 //   userId   a GHL user id, or 'none' for rows with no user (system)
 //   hub      'operations' or 'deal_hub' — every entry says which it is (`hub`)
@@ -43,11 +46,17 @@ const MAX_LIMIT = 200;
 // views, AI, calls…) is 'other'; the Operations hub's records are one type.
 export const RECORD_TYPES = ['deal', 'contact', 'task', 'note', 'business', 'appointment'];
 const TYPE_LIST_SQL = RECORD_TYPES.map((t) => `'${t}'`).join(', ');
+// The Operations hub's records, each its own type under the hub.
+export const OPS_RECORD_TYPES = ['project', 'remedial', 'ops_task', 'ops_note', 'order_line', 'time_entry'];
+const OPS_LIST_SQL = OPS_RECORD_TYPES.map((t) => `'${t}'`).join(', ');
 
 /** SQL for one `type` value, or null for an unknown one. Pure. */
 export function typeClause(type) {
   if (RECORD_TYPES.includes(type)) return `(a.entity_type = '${type}' AND (${HUB_SQL}) = 'deal_hub')`;
   if (type === 'operations') return `(${HUB_SQL}) = 'operations'`;
+  const ops = type.startsWith('ops:') ? type.slice(4) : null;
+  if (ops && OPS_RECORD_TYPES.includes(ops)) return `(a.entity_type = '${ops}' AND (${HUB_SQL}) = 'operations')`;
+  if (ops === 'other') return `(coalesce(a.entity_type, '') NOT IN (${OPS_LIST_SQL}) AND (${HUB_SQL}) = 'operations')`;
   if (type === 'other') return `(coalesce(a.entity_type, '') NOT IN (${TYPE_LIST_SQL}) AND (${HUB_SQL}) = 'deal_hub')`;
   return null;
 }

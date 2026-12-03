@@ -6,7 +6,7 @@ import { OwnerFilter, ALL, UNASSIGNED, useUsers } from '../shared/ListFilters'
 import { Shell, LabelledControl, StateMessage, LoadMore, relativeTime } from '../shared/ListChrome'
 import { auditAPI } from '../../api/audit'
 import {
-  TYPE_OPTIONS, KIND_OPTIONS, WHEN_OPTIONS, KIND_STYLE,
+  TYPE_GROUPS, typeFilterLabel, KIND_OPTIONS, WHEN_OPTIONS, KIND_STYLE,
   fromFor, kindOf, actionLabel, typeName, typeIcon, changesOf
 } from '../audit/auditFormat'
 
@@ -22,7 +22,6 @@ const ukTime = (iso) => new Date(iso).toLocaleString('en-GB', {
   hour: '2-digit', minute: '2-digit'
 })
 
-const selectStyle = { width: 190 }
 const selectProps = { popupClassName: 'pp-menu', styles: { root: { height: 34 } } }
 
 export default function AuditLogTab({ onOpenDeal, onOpenContact, onOpenBusiness }) {
@@ -76,7 +75,7 @@ export default function AuditLogTab({ onOpenDeal, onOpenContact, onOpenBusiness 
           background: 'var(--gray-100)', borderBottom: '1px solid var(--border-default)'
         }}>
           <LabelledControl label="Type">
-            <Select aria-label="Type" value={type} onChange={setType} options={TYPE_OPTIONS.map(({ value, label }) => ({ value, label }))} style={selectStyle} {...selectProps} />
+            <Select aria-label="Type" value={type} onChange={setType} options={TYPE_GROUPS} labelRender={(o) => typeFilterLabel(o?.value)} popupMatchSelectWidth={false} style={{ width: 250 }} {...selectProps} />
           </LabelledControl>
           <LabelledControl label="Action">
             <Select aria-label="Action" value={kind} onChange={setKind} options={KIND_OPTIONS} style={{ width: 180 }} {...selectProps} />

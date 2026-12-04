@@ -88,3 +88,14 @@ test('a user not in this sub-account still gets a name', async () => {
   const broken = await namesFor('LOC1', ['u1'], { install, lookup: async () => { throw new Error('down'); } });
   assert.equal(broken.size, 0);
 });
+
+test('the people inside a row are found by their keys, not every id', async () => {
+  const { userIdsIn } = await import('../audit.js');
+  const body = {
+    to: { enabled: true, userIds: ['H7VOmtm31IkdEUUu3HqP', 'h07KvFvGuKUVRExims8y'] },
+    from: { enabled: true, userIds: ['H7VOmtm31IkdEUUu3HqP'] },
+    sent: { assignedTo: 'gk3fa7VztAC2KvRaXk7I', contactId: 'abcdefghijklmnopqrst' }
+  };
+  assert.deepEqual(userIdsIn(body), ['H7VOmtm31IkdEUUu3HqP', 'h07KvFvGuKUVRExims8y', 'gk3fa7VztAC2KvRaXk7I']);
+  assert.deepEqual(userIdsIn(null), []);
+});

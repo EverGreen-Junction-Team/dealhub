@@ -150,12 +150,19 @@ auditRouter.get('/', async (req, res, next) => {
     const nextCursor = hasMore ? String(page[page.length - 1].id) : null;
     // A NAME FOR EVERYONE. The join finds this sub-account's own users only;
     // an agency user, or one from another sub-account, came back as a bare
-    // id ("H7VOmtm31IkdEUUu3HqP"). Those are asked of GHL (cached), once per
-    // person per page. A failed lookup leaves the id, as before.
-    const missing = [...new Set(page.filter((r) => r.user_id && !r.user_name).map((r) => r.user_id))];
-    if (missing.length) {
-      const names = await namesFor(locationId, missing);
-      for (const r of page) if (!r.user_name && names.has(r.user_id)) r.user_name = names.get(r.user_id);
+    // id ("H7VOmtm31IkdEUUu3HqP"). Those, and the people named inside a
+    // row's details (a feature switch's user list, an assignee), are asked
+    // of GHL (cached). A failed lookup leaves the id, as before.
+    const wanted = new Set();
+    for (const r of page) {
+      if (r.user_id && !r.user_name) wanted.add(r.user_id);
+      for (const id of userIdsIn(r.body)) wanted.add(id);
+    }
+    const names = wanted.size ? await namesFor(locationId, [...wanted]) : new Map();
+    for (const r of page) {
+      if (!r.user_name && names.has(r.user_id)) r.user_name = names.get(r.user_id);
+      const own = userIdsIn(r.body).filter((id) => names.has(id));
+      r.names = own.length ? Object.fromEntries(own.map((id) => [id, names.get(id)])) : null;
     }
     res.json({
       entries: page.map((r) => ({
@@ -174,7 +181,9 @@ auditRouter.get('/', async (req, res, next) => {
         action: r.action,
         status: r.status,
         durationMs: r.duration_ms,
-        body: r.body
+        body: r.body,
+        // Names for the user ids inside `body`, so the page can show people.
+        names: r.names || null
       })),
       hasMore,
       nextCursor,
@@ -185,14 +194,30 @@ auditRouter.get('/', async (req, res, next) => {
   }
 });
 
-/** user id → name for ids the local users table does not hold. Never throws. */
+// Keys whose values are GHL user ids (a single id or a list).
+const USER_KEYS = /^(assigned_?to|assignedTo|owner(Id)?|userIds?|user_ids?|authorId|assignedUserId|followers)$/i;
+const ID_SHAPE = /^[A-Za-z0-9]{15,32}$/;
+
+/** Pure: every user id held under a user key anywhere in an audit body. */
+export function userIdsIn(body, out = new Set()) {
+  if (!body || typeof body !== 'object') return [...out];
+  for (const [k, v] of Object.entries(body)) {
+    if (USER_KEYS.test(k)) {
+      for (const id of Array.isArray(v) ? v : [v]) if (typeof id === 'string' && ID_SHAPE.test(id)) out.add(id);
+    } else if (v && typeof v === 'object') userIdsIn(v, out);
+  }
+  return [...out];
+}
+
+/** user id → name, from this sub-account's users or GHL (cached). Never throws. */
 export async function namesFor(locationId, ids, { install = null, lookup = getUserName } = {}) {
   const out = new Map();
   try {
     const inst = install || await getActiveInstall(locationId);
     if (!inst) return out;
-    const names = await Promise.all(ids.slice(0, 20).map((id) => lookup(inst, id).catch(() => null)));
-    ids.slice(0, 20).forEach((id, i) => { if (names[i] && names[i] !== id) out.set(id, names[i]); });
+    const some = ids.slice(0, 40);
+    const names = await Promise.all(some.map((id) => lookup(inst, id).catch(() => null)));
+    some.forEach((id, i) => { if (names[i] && names[i] !== id) out.set(id, names[i]); });
   } catch (_) { /* the ids stay as they are */ }
   return out;
 }

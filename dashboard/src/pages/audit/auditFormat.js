@@ -119,8 +119,13 @@ export function actionLabel(entry) {
   return kind === 'refused' ? `${base} — refused` : base
 }
 
+// Field names that read better as something else.
+const LABELS = { userids: 'People', user_ids: 'People', userid: 'Person', user_id: 'Person' }
+
 /** 'assignedTo' → 'Assigned to', 'monetary_value' → 'Monetary value'. */
 export function words(key) {
+  const own = LABELS[String(key || '').toLowerCase()]
+  if (own) return own
   const s = String(key || '')
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .replace(/[_-]+/g, ' ')

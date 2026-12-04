@@ -81,7 +81,7 @@ test('the fields changed, with user ids shown as names', () => {
   assert.deepEqual(changesOf({ body: null }), [])
   // A switch's before/after reads as words, ids as names.
   assert.deepEqual(changesOf({ body: { to: { enabled: true, userIds: ['h07KvFvGuKUVRExims8y'] } } }, userName),
-    [{ label: 'To', value: 'Enabled: yes; User ids: James Bond' }])
+    [{ label: 'To', value: 'Enabled: yes; People: James Bond' }])
   // Dates read as UK dates.
   assert.deepEqual(changesOf({ body: { dueDate: '2026-12-03T10:00:00Z', closeDate: '2026-07-01' } }), [
     { label: 'Due date', value: '3 Dec 2026, 10:00' },

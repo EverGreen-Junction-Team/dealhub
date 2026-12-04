@@ -142,7 +142,10 @@ function AuditRow({ entry: e, nameOf, onOpenDeal, onOpenContact, onOpenBusiness 
   const [open, setOpen] = useState(false)
   const kind = kindOf(e)
   const tone = KIND_STYLE[kind]
-  const changes = changesOf(e, nameOf)
+  // The server names the people inside this row (agency users and others
+  // the sub-account's own list does not hold).
+  const nameIn = (id) => nameOf(id) || e.names?.[id] || null
+  const changes = changesOf(e, nameIn)
   const who = e.userName || nameOf(e.userId) || (e.userId ? e.userId : 'System')
   const opener = !e.recordGone && e.entityId && e.hub !== 'operations'
     ? ({ deal: onOpenDeal, contact: onOpenContact, business: onOpenBusiness })[e.entityType]
@@ -206,6 +209,7 @@ function AuditRow({ entry: e, nameOf, onOpenDeal, onOpenContact, onOpenBusiness 
         {open && (
           <span style={{ display: 'block', marginTop: 4, fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
             {e.entityId && <span style={{ display: 'block' }}>ID: <code>{e.entityId}</code></span>}
+            {e.userId && who !== e.userId && <span style={{ display: 'block' }}>User ID: <code>{e.userId}</code></span>}
             <span style={{ display: 'block' }}>{e.method} {e.path} · {e.status}{e.hub === 'operations' ? ' · Operations hub' : ''}</span>
           </span>
         )}

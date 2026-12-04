@@ -300,3 +300,15 @@ test('Home: +N more opens the other problems; a booked remedial says so', async 
   assert.deepEqual(remedialBoardBadge({ stageKey: 'ready_to_book', stageLabel: 'Ready to book', visit: '2026-12-07T13:00:00Z' }), { tone: 'ok', text: 'Booked 7 Dec' })
   assert.deepEqual(remedialBadge({ stageKey: 'ready_to_book', stageLabel: 'Ready to book' }), { tone: 'wa', text: 'Ready to book' })
 })
+
+test('Set up connects a Google account for the Orders calendar, never the main calendar', () => {
+  const setup = read('../SetUpPage.jsx')
+  const card = read('../OrdersCalendarCard.jsx')
+  assert.match(setup, /<OrdersCalendarCard say=\{say\} \/>/)
+  assert.match(card, /filter\(\(c\) => !c\.primary\)/, 'the main calendar is not offered')
+  // The pop-up is opened inside the click, before any await.
+  assert.ok(card.indexOf("window.open('', 'pp-google-calendar'") < card.indexOf('await opsAPI.googleConnectUrl()'))
+  for (const call of ['google', 'googleConnectUrl', 'googleCalendars', 'googleSetCalendar', 'googleSync', 'googleDisconnect']) {
+    assert.match(card, new RegExp(`opsAPI\\.${call}\\(`), call)
+  }
+})

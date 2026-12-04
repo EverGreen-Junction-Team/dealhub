@@ -55,6 +55,11 @@ import {
 import { createRecord, updateRecord, deleteRecord, createRelation, deleteRelation, addFieldOption } from '../services/opsGhl.js';
 import { namesFor } from './audit.js';
 import {
+  isConfigured as googleConfigured, authUrl as googleAuthUrl, getConnection as getGoogleConnection,
+  setConnectionState as setGoogleConnection, listOwnedCalendars, disconnect as disconnectGoogle, GoogleError
+} from '../services/googleCalendar.js';
+import { queueOrderCalendar, runOrderCalendar } from '../services/orderCalendar.js';
+import {
   listRecords, getRow, upsertRecord, markDeleted, relationsOf, upsertRelation, deleteRelationRow, findByNumber
 } from '../services/opsStore.js';
 
@@ -325,6 +330,85 @@ operationsRouter.post('/sync', async (req, res, next) => {
     describeAudit(res, { entityType: 'ops', action: 'ops.sync', detail: r });
     res.json({ ok: true, ...r, sync: await syncState(req.locationId) });
   } catch (err) { sendError(res, next, err, 'POST /api/ops/sync', { locationId: req.locationId }); }
+});
+
+// ── Orders calendar in Google (services/orderCalendar.js) ────────────
+//
+// Set up connects one Google account per sub-account and picks the calendar
+// ("Orders", which the client creates). From then on every order line's date
+// is an all-day event there.
+
+function googleSend(res, next, err, what, ctx) {
+  if (err instanceof GoogleError) return res.status(err.status || 502).json({ error: err.message, reason: err.reason || null });
+  return sendError(res, next, err, what, ctx);
+}
+
+async function googleStatus(locationId) {
+  if (!googleConfigured()) return { configured: false, connected: false };
+  const c = await getGoogleConnection(locationId);
+  const events = await withTenant(locationId, async (client) => {
+    const { rows: [r] } = await client.query('SELECT count(*)::int AS n FROM ops_calendar_events WHERE location_id = $1', [locationId]);
+    return r?.n || 0;
+  });
+  return {
+    configured: true,
+    connected: Boolean(c?.refresh_token_secret_id),
+    email: c?.google_email || null,
+    calendarId: c?.calendar_id || null,
+    calendarName: c?.calendar_name || null,
+    needsReconnect: Boolean(c?.needs_reconnect),
+    lastSyncAt: c?.last_sync_at || null,
+    error: c?.last_error || null,
+    events
+  };
+}
+
+operationsRouter.get('/google', async (req, res, next) => {
+  try { res.json(await googleStatus(req.locationId)); } catch (err) { googleSend(res, next, err, 'GET /api/ops/google', { locationId: req.locationId }); }
+});
+
+// The URL the browser opens in a pop-up; Google sends it back to /oauth/google/callback.
+operationsRouter.get('/google/connect', async (req, res, next) => {
+  try {
+    if (!googleConfigured()) throw new OpsError('Google sign-in is not set up on the server yet', 409, null, 'google_not_configured');
+    res.json({ url: googleAuthUrl({ locationId: req.locationId, userId: req.session?.userId }) });
+  } catch (err) { googleSend(res, next, err, 'GET /api/ops/google/connect', { locationId: req.locationId }); }
+});
+
+operationsRouter.get('/google/calendars', async (req, res, next) => {
+  try { res.json({ calendars: await listOwnedCalendars(req.locationId) }); } catch (err) { googleSend(res, next, err, 'GET /api/ops/google/calendars', { locationId: req.locationId }); }
+});
+
+// Pick the calendar. The main calendar is refused: the client's rule is
+// that order dates never go there.
+operationsRouter.put('/google/calendar', async (req, res, next) => {
+  describeAudit(res, { entityType: 'ops', action: 'ops.orders_calendar', detail: { calendarId: req.body?.calendarId || null } });
+  try {
+    const id = String(req.body?.calendarId || '');
+    if (!id) throw new OpsError('Pick a calendar', 400, 'calendarId');
+    const cal = (await listOwnedCalendars(req.locationId)).find((c) => c.id === id);
+    if (!cal) throw new OpsError('That calendar is not one this Google account owns', 400, 'calendarId');
+    if (cal.primary) throw new OpsError('Order dates go in a separate calendar, not the main one. Create one called "Orders" in Google Calendar and pick it here.', 400, 'calendarId');
+    await setGoogleConnection(req.locationId, { calendar_id: cal.id, calendar_name: cal.name, last_error: null });
+    describeAudit(res, { entityType: 'ops', action: 'ops.orders_calendar', detail: { calendar: cal.name } });
+    const r = await runOrderCalendar(req.locationId);
+    res.json({ ok: true, ...r, status: await googleStatus(req.locationId) });
+  } catch (err) { googleSend(res, next, err, 'PUT /api/ops/google/calendar', { locationId: req.locationId }); }
+});
+
+operationsRouter.post('/google/sync', async (req, res, next) => {
+  try {
+    const r = await runOrderCalendar(req.locationId);
+    res.json({ ok: true, ...r, status: await googleStatus(req.locationId) });
+  } catch (err) { googleSend(res, next, err, 'POST /api/ops/google/sync', { locationId: req.locationId }); }
+});
+
+operationsRouter.delete('/google', async (req, res, next) => {
+  describeAudit(res, { entityType: 'ops', action: 'ops.orders_calendar_disconnect' });
+  try {
+    await disconnectGoogle(req.locationId);
+    res.json({ ok: true, status: await googleStatus(req.locationId) });
+  } catch (err) { googleSend(res, next, err, 'DELETE /api/ops/google', { locationId: req.locationId }); }
 });
 
 // ── Overview (s2) ────────────────────────────────────────────────────
@@ -1302,6 +1386,7 @@ operationsRouter.post('/jobs/:id/:childPath(tasks|notes|orders|time)', async (re
       try { await setSupplier(req.locationId, install, schemas, row, String(req.body.supplierId)); } catch (err) { logger.warn({ err }, 'ops: supplier link failed'); }
     }
     describeAudit(res, { entityType: auditType(kind), entityId: row.record_id, action: `${auditType(kind)}.create`, detail: { job: job.number, sent: props, supplierId: req.body?.supplierId || null } });
+    if (kind === 'order') queueOrderCalendar(req.locationId, [row.record_id]);
     res.status(201).json({ id: row.record_id });
   } catch (err) { sendError(res, next, err, `POST /api/ops/jobs/:id/${req.params.childPath}`, { locationId: req.locationId }); }
 });
@@ -1387,6 +1472,7 @@ operationsRouter.patch('/children/:childId', async (req, res, next) => {
     if (row.kind === 'task' && isStepFor(updated, updated.stage) && taskIsDone(schemas.task, updated.props)) {
       advanced = await advanceIfComplete(req.locationId, install, schemas, await parentOf(req.locationId, updated), updated.stage);
     }
+    if (row.kind === 'order') queueOrderCalendar(req.locationId, [row.record_id]);
     res.json({ ok: true, advanced });
   } catch (err) { sendError(res, next, err, 'PATCH /api/ops/children/:childId', { locationId: req.locationId, id: req.params.childId }); }
 });
@@ -1406,6 +1492,7 @@ operationsRouter.delete('/children/:childId', async (req, res, next) => {
     if (row.kind === 'task' && isStepFor(row, row.stage)) {
       advanced = await advanceIfComplete(req.locationId, install, schemas, await parentOf(req.locationId, row), row.stage);
     }
+    if (row.kind === 'order') queueOrderCalendar(req.locationId, [row.record_id]);
     res.json({ ok: true, advanced });
   } catch (err) { sendError(res, next, err, 'DELETE /api/ops/children/:childId', { locationId: req.locationId, id: req.params.childId }); }
 });
@@ -1505,6 +1592,7 @@ operationsRouter.post('/jobs/:id/orders/import', async (req, res, next) => {
     const done = { add: results.filter((r) => r.action === 'add').length, update: results.filter((r) => r.action === 'update').length, skip: results.filter((r) => r.action === 'skip').length, failed: results.filter((r) => r.action === 'failed').length };
     describeAudit(res, { entityType: auditType(job.kind), entityId: job.record_id, action: 'order_line.import', detail: { job: job.number, ...done } });
     logger.notice({ locationId: req.locationId, job: job.number, ...done }, 'ops: order lines imported');
+    queueOrderCalendar(req.locationId, results.map((r) => r.id).filter(Boolean));
     res.json({ job: job.number, results, counts: done });
   } catch (err) { sendError(res, next, err, 'POST /api/ops/jobs/:id/orders/import', { locationId: req.locationId, id: req.params.id }); }
 });

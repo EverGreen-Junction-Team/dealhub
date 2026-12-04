@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react'
 import { opsAPI } from '../../api/operations'
 import { Card, Empty, Tone, errText, fmtLong, fmtTime } from './opsKit'
+import OrdersCalendarCard from './OrdersCalendarCard'
 
 // Set up — what Deal Hub found in this sub-account's CRM, and the sync.
 // Nothing here changes GHL: the six objects are set up in GHL itself
-// (Settings → Objects).
+// (Settings → Objects). The Orders calendar card connects a Google account.
 
 export default function SetUpPage({ say }) {
   const [data, setData] = useState(null)
@@ -47,6 +48,7 @@ export default function SetUpPage({ say }) {
           </p>
         )}
       </Card>
+      <OrdersCalendarCard say={say} />
       <Card title="Custom objects in your CRM" sub="The Operations Hub reads and writes these six objects. A missing field is hidden on the screens until it is added in GHL.">
         <div className="row rh" style={{ gridTemplateColumns: COLS }}><span>Object</span><span>Found</span><span>Fields</span><span>Links</span><span>Records</span><span>Missing fields</span></div>
         {!data ? <Empty>Loading…</Empty> : data.objects.map((o) => (

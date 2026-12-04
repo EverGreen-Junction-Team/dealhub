@@ -101,3 +101,9 @@ test('each hub has its own audit log', () => {
   assert.match(shell, /hub=\{opsMenu \? 'operations' : 'deal_hub'\}/)
   assert.match(shell, /key=\{opsMenu \? 'operations' : 'deal_hub'\}/)
 })
+
+test('a reload on a shared page keeps the hub you were in', () => {
+  // The saved position carries the hub, and the menu starts from it.
+  assert.match(shell, /JSON\.stringify\(\{ \.\.\.here, inOps \}\)/)
+  assert.match(shell, /useState\(\(\) => OPS_IDS\.has\(activeTab\) \|\| restored\?\.inOps === true\)/)
+})

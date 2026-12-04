@@ -238,7 +238,9 @@ export default function DealHubShell() {
   // booking on the Deal Hub calendar whose title carries a job number.
   const [opsOpenRequest, setOpsOpenRequest] = useState(null)
   const clearOpsOpenRequest = useCallback(() => setOpsOpenRequest(null), [])
-  const [inOps, setInOps] = useState(() => OPS_IDS.has(activeTab))
+  // Restored too: on a reload the shared pages (Audit log, Control panel)
+  // fell back to the Deal Hub menu, as only the page was remembered.
+  const [inOps, setInOps] = useState(() => OPS_IDS.has(activeTab) || restored?.inOps === true)
   // Control panel and the Audit log belong to both hubs: they keep the menu
   // they were opened from.
   const SHARED_TABS = ['control', 'audit']
@@ -337,14 +339,15 @@ export default function DealHubShell() {
   // enough that there is no reason to batch it.
   useEffect(() => {
     try {
-      localStorage.setItem(POSITION_KEY(location?.id), JSON.stringify(here))
+      // Which hub's menu too, so a reload on a shared page keeps it.
+      localStorage.setItem(POSITION_KEY(location?.id), JSON.stringify({ ...here, inOps }))
     } catch {
       // Storage disabled or full. Losing the position is a small cost; an
       // exception here would take the whole shell down.
     }
     // `here` is rebuilt every render, so depend on its fields, not the object.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, selectedDealId, openContactId, openBusinessId, location?.id])
+  }, [activeTab, selectedDealId, openContactId, openBusinessId, inOps, location?.id])
 
   // The single way to move. Records where we were, then goes.
   const navigate = (next) => {

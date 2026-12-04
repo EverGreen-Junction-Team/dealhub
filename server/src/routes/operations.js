@@ -861,10 +861,14 @@ async function moveStage(locationId, install, schemas, row, stageKey, { auto = f
   const updated = await writeThrough(locationId, install, schemas, row, { [KINDS[kind].stage]: target.key });
   const warnings = [];
   const closed = await closeOtherStageSteps(locationId, install, schemas, updated, target.key, warnings);
+  // Moved BACK (James, 4 Dec): the steps of the stage it returns to open
+  // again, so they are there to do. Moving forward leaves them as they are.
+  const back = stages.findIndex((st) => st.key === target.key) < stages.findIndex((st) => st.key === row.stage);
+  const reopened = back ? await reopenStageSteps(locationId, install, schemas, updated, target.key, warnings) : 0;
   const made = await makeStepTasksSafely(locationId, install, schemas, updated, target.key, warnings);
   if (auto) noteAudit({ entityType: auditType(kind), entityId: row.record_id, action: `${auditType(kind)}.auto_advance`, detail: { number: row.number, from: row.stage || null, to: target.key, why: 'every step in the stage was done' } });
-  logger.notice({ locationId, id: row.record_id, kind, stage: target.key, steps: made.length, closed }, 'ops: stage moved');
-  return { stage: target, stepsMade: made.length, stepsClosed: closed, warnings };
+  logger.notice({ locationId, id: row.record_id, kind, stage: target.key, steps: made.length, closed, reopened }, 'ops: stage moved');
+  return { stage: target, stepsMade: made.length, stepsClosed: closed, stepsReopened: reopened, warnings };
 }
 
 /** The open stage steps a move to `stageKey` leaves behind: any other stage's. Pure. */
@@ -896,6 +900,31 @@ async function closeOtherStageSteps(locationId, install, schemas, jobRow, stageK
   }
   if (closed < open.length) warnings.push(`${open.length - closed} earlier step${open.length - closed === 1 ? ' was' : 's were'} not closed — your CRM refused.`);
   return closed;
+}
+
+/** The done stage steps of `stageKey`, to open again when a job moves back to it. Pure. */
+export function stepsToReopen(tasks, taskSchema, stageKey) {
+  return tasks.filter((t) => isTicked(t.props?.stage_step) && t.stage === stageKey && taskIsDone(taskSchema, t.props));
+}
+
+async function reopenStageSteps(locationId, install, schemas, jobRow, stageKey, warnings) {
+  const todo = todoStatusKey(schemas.task);
+  if (!todo) return 0;
+  const list = stepsToReopen(await tasksOfJob(locationId, jobRow), schemas.task, stageKey);
+  let reopened = 0;
+  for (const t of list) {
+    try {
+      const props = { status: todo };
+      if (fieldMap(schemas.task).has('completed_date')) props.completed_date = null;
+      await writeThrough(locationId, install, schemas, t, props);
+      reopened += 1;
+      noteAudit({ entityType: 'ops_task', entityId: t.record_id, action: 'ops_task.reopen', detail: { job: jobRow.number, title: t.props?.task_title || null, stage: t.stage, why: `job moved back to ${stageKey}` } });
+    } catch (err) {
+      logger.warn({ err, task: t.record_id }, 'ops: a step was not reopened');
+    }
+  }
+  if (reopened < list.length) warnings.push(`${list.length - reopened} step${list.length - reopened === 1 ? ' was' : 's were'} not reopened — your CRM refused.`);
+  return reopened;
 }
 
 operationsRouter.put('/jobs/:id/stage', async (req, res, next) => {
@@ -1120,6 +1149,24 @@ operationsRouter.post('/jobs/:id/contacts', async (req, res, next) => {
     describeAudit(res, { entityType: auditType(row.kind), entityId: row.record_id, action: `${auditType(row.kind)}.add_contact`, detail: { number: row.number, contactId } });
     res.status(201).json({ ok: true });
   } catch (err) { sendError(res, next, err, 'POST /api/ops/jobs/:id/contacts', { locationId: req.locationId }); }
+});
+
+// The companies already used as a supplier on an order line, so the order
+// form can list them first (a company has no "supplier" type of its own).
+operationsRouter.get('/suppliers', async (req, res, next) => {
+  try {
+    const rows = await withTenant(req.locationId, async (client) => (await client.query(
+      `SELECT b.business_id AS id, b.name, count(DISTINCT o.record_id)::int AS lines
+         FROM ops_relations r
+         JOIN ops_records o ON o.location_id = r.location_id AND o.kind = 'order' AND o.deleted_at IS NULL
+                           AND o.record_id IN (r.first_id, r.second_id)
+         JOIN businesses b ON b.location_id = r.location_id AND b.business_id IN (r.first_id, r.second_id)
+        WHERE r.location_id = $1
+        GROUP BY b.business_id, b.name
+        ORDER BY b.name`, [req.locationId]
+    )).rows);
+    res.json({ suppliers: rows });
+  } catch (err) { sendError(res, next, err, 'GET /api/ops/suppliers', { locationId: req.locationId }); }
 });
 
 // The job's company: { businessId } sets it (replacing any other), null removes it.

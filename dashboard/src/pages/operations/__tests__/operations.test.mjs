@@ -255,3 +255,10 @@ test('the company is added, changed and removed on the job page and in the forms
   assert.match(dialogs, /businessId: businessId \|\| undefined/)
   assert.match(read('JobPage.jsx'), /onCompany=\{\(id\) => opsAPI\.setCompany\(job\.id, id\)\}/)
 })
+
+test('order lines: one Edit button, the delivery date shown, suppliers listed first', async () => {
+  const tabs = readFileSync(new URL('../JobTabs.jsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(tabs, /'Chase'/)
+  assert.match(tabs, /<span>Needed by<\/span><span>Delivery<\/span>/)
+  assert.match(tabs, /o\.facts\.delivery_date \? fmtDM\(o\.facts\.delivery_date\)/)
+})

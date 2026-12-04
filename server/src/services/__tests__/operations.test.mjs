@@ -537,3 +537,17 @@ test('a project or remedial can have a company: set, change, remove, and on crea
   assert.match(src, /if \(body\.businessId\) \{\n\s+try \{ await setJobCompany\(locationId, install, schemas, row, String\(body\.businessId\)\)/);
   assert.match(src, /const companyId = body\.businessId \? String\(body\.businessId\) : await withTenant/);
 });
+
+test('moving a job back reopens the steps of the stage it returns to', async () => {
+  const { stepsToReopen, stepsLeftBehind } = await import('../../routes/operations.js');
+  const taskSchema = { fields: [{ key: 'status', dataType: 'SINGLE_OPTIONS', options: [{ key: 'todo', label: 'To do' }, { key: 'done', label: 'Done' }] }] };
+  const step = (id, stage, status) => ({ record_id: id, stage, props: { stage_step: ['yes'], status } });
+  const tasks = [step('a', 'planning', 'done'), step('b', 'planning', 'todo'), step('c', 'sign_off', 'done'), { record_id: 'd', stage: 'planning', props: { status: 'done' } }];
+  // Only planning's done STEPS (not a plain task, not another stage's).
+  assert.deepEqual(stepsToReopen(tasks, taskSchema, 'planning').map((t) => t.record_id), ['a']);
+  // Moving forward still closes the open steps left behind.
+  assert.deepEqual(stepsLeftBehind(tasks, taskSchema, 'sign_off').map((t) => t.record_id), ['b']);
+  const src = readFileSync(new URL('../../routes/operations.js', import.meta.url), 'utf8');
+  assert.match(src, /const reopened = back \? await reopenStageSteps\(/);
+  assert.match(src, /operationsRouter\.get\('\/suppliers'/);
+});

@@ -166,7 +166,7 @@ export function moveJobStage(job, stage, { complete = false } = {}) {
 
 /** What to say once a stage move is saved. */
 export function stageMovedText(job, stage, r) {
-  return `${job.number} moved to ${stage.label}${r?.stepsMade ? ` · ${r.stepsMade} steps added` : ''}${r?.stepsClosed ? ` · ${r.stepsClosed} earlier step${r.stepsClosed === 1 ? '' : 's'} closed` : ''}${r?.warnings?.length ? `. ${r.warnings.join(' ')}` : ''}`
+  return `${job.number} moved to ${stage.label}${r?.stepsMade ? ` · ${r.stepsMade} steps added` : ''}${r?.stepsClosed ? ` · ${r.stepsClosed} earlier step${r.stepsClosed === 1 ? '' : 's'} closed` : ''}${r?.stepsReopened ? ` · ${r.stepsReopened} step${r.stepsReopened === 1 ? '' : 's'} reopened` : ''}${r?.warnings?.length ? `. ${r.warnings.join(' ')}` : ''}`
 }
 
 export function confirmDone(t) {

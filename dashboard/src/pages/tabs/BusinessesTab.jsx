@@ -312,7 +312,10 @@ export default function BusinessesTab({
           emptyText={
             q
               ? 'No businesses match that search — try a company name, city, email or website.'
-              : 'No businesses yet. Businesses sync once a day, so a newly added one appears after the next sync.'
+              // Added here: written through, so it shows at once. Added in GHL
+              // itself: GHL sends no business webhooks, so the nightly sync
+              // brings it. The old text said only the second.
+              : 'No businesses yet. One added here with + Add business shows straight away; one added in GHL itself shows after the nightly sync.'
           }
         />
 

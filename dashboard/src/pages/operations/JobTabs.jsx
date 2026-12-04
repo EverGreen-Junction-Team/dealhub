@@ -342,7 +342,7 @@ export function OrdersTab({ d, job, kind, meta, after, say }) {
           : 'One list for every purchase order and booking on this job, in date order. Marking a line delivered tells the PM and finance the bill can be booked.'}</p>
         <div className="scroll">
           <div style={{ minWidth: 900 }}>
-            <div className="row rh" style={{ gridTemplateColumns: COLS_O }}><span>Item</span><span>Supplier</span><span>PO</span><span>Status</span><span>Needed by</span><span>Deliver to</span><span>Confirmation</span><span /></div>
+            <div className="row rh" style={{ gridTemplateColumns: COLS_O }}><span>Item</span><span>Supplier</span><span>PO</span><span>Status</span><span>Needed by</span><span>Delivery</span><span>Deliver to</span><span>Confirmation</span><span /></div>
             {d.orders.length === 0 ? <Empty>No lines yet.</Empty> : d.orders.map((o) => (
               <div key={o.id} className="row" style={{ gridTemplateColumns: COLS_O }}>
                 <span><b>{o.item}</b>{o.facts.line_description && <span className="muted"> · {o.facts.line_description}</span>}</span>
@@ -350,9 +350,10 @@ export function OrdersTab({ d, job, kind, meta, after, say }) {
                 <span>{o.facts.po_number || '–'}</span>
                 <Tone tone={orderLineTone(o.state)}>{o.status || '–'}</Tone>
                 <span>{o.facts.needed_by_date ? fmtDM(o.facts.needed_by_date) : '–'}</span>
+                <span>{o.facts.delivery_date ? fmtDM(o.facts.delivery_date) : '–'}</span>
                 <span>{o.deliverTo || '–'}</span>
                 <span>{o.facts.confirmation_ref || '–'}</span>
-                <span className="acts"><button className="ib" onClick={() => setEditing(o)}>{o.state === 'waiting' ? 'Chase' : o.state === 'to_order' ? 'Order' : o.state === 'to_book' ? 'Book' : 'Edit'}</button><button className="del" aria-label={`Delete ${o.item}`} onClick={() => askDelete(o, `"${o.item}"`, after, say)}>Delete</button></span>
+                <span className="acts"><button className="ib" onClick={() => setEditing(o)}>Edit</button><button className="del" aria-label={`Delete ${o.item}`} onClick={() => askDelete(o, `"${o.item}"`, after, say)}>Delete</button></span>
               </div>
             ))}
           </div>
@@ -367,7 +368,25 @@ export function OrdersTab({ d, job, kind, meta, after, say }) {
     </>
   )
 }
-const COLS_O = 'minmax(0,1.5fr) minmax(0,1fr) 100px 150px 90px 100px 110px 140px'
+// Needed by and the delivery date both show: the confirmed delivery date was
+// only in the form. One Edit per line — Order/Chase/Book all opened it.
+/** The Supplier choices: suppliers used before, then other companies. Pure. */
+export function supplierOptions(suppliers, item) {
+  if (!suppliers) return [{ value: '', label: 'Loading companies…' }]
+  const used = suppliers.used || []
+  const usedIds = new Set(used.map((b) => b.id))
+  const others = (suppliers.all || []).filter((b) => !usedIds.has(b.id))
+  // The line's own supplier stays choosable even if outside the first page.
+  if (item?.supplierId && !usedIds.has(item.supplierId) && !others.some((b) => b.id === item.supplierId)) others.unshift({ id: item.supplierId, name: item.supplier || 'Current supplier' })
+  const opt = (b) => ({ value: b.id, label: b.name || 'Unnamed company' })
+  return [
+    { value: '', label: 'No supplier' },
+    ...(used.length ? [{ label: 'Suppliers', options: used.map(opt) }] : []),
+    ...(others.length ? [{ label: used.length ? 'Other companies' : 'Companies', options: others.map(opt) }] : [])
+  ]
+}
+
+const COLS_O = 'minmax(0,1.5fr) minmax(0,1fr) 100px 150px 90px 90px 100px 110px 120px'
 
 // ── Milestones / Schedule (s9 / s18) ─────────────────────────────────
 
@@ -693,7 +712,15 @@ function ChildDialog({ open, kind, meta, job, item, fields, title, onClose, onDo
   useEffect(() => {
     if (!open || kind !== 'order') return
     setSupplierId(item?.supplierId || '')
-    if (!suppliers) businessesAPI.list({ limit: 100 }).then((r) => setSuppliers(r?.businesses || [])).catch(() => setSuppliers([]))
+    // Companies already used as a supplier first, then every other company:
+    // a company has no "supplier" type, so clients' companies are in the
+    // list too — kept apart, under Other companies.
+    if (!suppliers) {
+      Promise.all([
+        opsAPI.suppliers().then((r) => r?.suppliers || []).catch(() => []),
+        businessesAPI.list({ limit: 100 }).then((r) => r?.businesses || []).catch(() => [])
+      ]).then(([used, all]) => setSuppliers({ used, all }))
+    }
   }, [open, kind, item, suppliers])
   return (
     <Dialog open={open} title={title} onClose={onClose} saveLabel={item ? 'Save' : 'Add'}
@@ -719,7 +746,7 @@ function ChildDialog({ open, kind, meta, job, item, fields, title, onClose, onDo
         {kind === 'order' && (
           <Label text="Supplier">
             <OpsSelect value={supplierId} onChange={setSupplierId} width="100%" ariaLabel="Supplier"
-              options={[{ value: '', label: suppliers ? 'No supplier' : 'Loading companies…' }, ...(suppliers || []).map((b) => ({ value: b.id, label: b.name }))]} />
+              options={supplierOptions(suppliers, item)} />
           </Label>
         )}
         {fields.map((k) => {

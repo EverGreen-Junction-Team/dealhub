@@ -274,3 +274,11 @@ test('a contact can be opened and removed from the job; no Draft client update',
   assert.doesNotMatch(tabs, />Draft client update</)
   assert.doesNotMatch(tabs, /contact's own type in Deal Hub/)
 })
+
+test('closing a remedial says what is left; both designers are on its edit form', () => {
+  const kit = readFileSync(new URL('../opsKit.jsx', import.meta.url), 'utf8')
+  const tabs = readFileSync(new URL('../JobTabs.jsx', import.meta.url), 'utf8')
+  assert.match(kit, /export function closingCautions\(job, extra = \[\]\) \{\n  if \(job\?\.kind !== 'remedial'\) return \[\]/)
+  assert.match(readFileSync(new URL('../JobPage.jsx', import.meta.url), 'utf8'), /'No visit was booked\.'/)
+  assert.match(tabs, /strip: \['remedial_name', 'person_in_charge', 'assigned_fitter', 'reason', 'cost_borne_by', 'project_manager', 'lead_designer', 'technical_designer'/)
+})

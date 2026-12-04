@@ -38,10 +38,12 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, backLabel, o
   const f = (k) => fieldOf(meta, kind, k)
   const show = (k) => showValue(f(k), d?.facts?.[k], d?.labels?.[k])
 
-  const moveTo = async (stage, { complete = false } = {}) => {
+  const moveTo = async (stage, { complete = false, cautions } = {}) => {
     if (!job || stage.key === job.stage?.key) return
+    // The stage bar's Closed, like Mark complete: say if no visit was booked.
+    const noVisit = kind === 'remedial' && !(d?.appointments || []).length ? ['No visit was booked.'] : []
     try {
-      const r = await moveJobStage(job, stage, { complete })
+      const r = await moveJobStage(job, stage, { complete, cautions: cautions || noVisit })
       if (!r) return
       say(stageMovedText(job, stage, r), r.warnings?.length ? 'error' : 'done')
       await load()
@@ -95,7 +97,8 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, backLabel, o
               <>
                 <button className="btn" onClick={() => {
                   const last = d.stages[d.stages.length - 1]
-                  if (last) moveTo(last, { complete: true })
+                  // Said in the confirm, not blocking: no visit was ever booked.
+                  if (last) moveTo(last, { complete: true, cautions: (d.appointments || []).length ? [] : ['No visit was booked.'] })
                 }} disabled={job.closed}>Mark complete</button>
                 <button className="btn p" onClick={() => onBook?.({ ...job, client: d.people.contacts[0] || null }, 'Fitter visit')}>Book visit</button>
               </>

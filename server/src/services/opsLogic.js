@@ -143,8 +143,31 @@ export function needsAttention({ kind, props, schema, orders = [], orderSchema, 
       if (pay.state === 'raised') out.push({ type: 'payment', problem: `${pay.name === 'Dep' ? 'Deposit' : `${pay.name} invoice`} raised, unpaid`, deadline: pay.date, deadlineLabel: pay.date ? `Raised ${pay.date}` : '', action: 'Ask finance', late: false, severe: true });
     }
   }
+  if (kind === 'remedial') {
+    const owed = additionalOwed(props, schema);
+    if (owed) out.push({ type: 'payment', problem: `Additional payment${owed.amount != null ? ` £${owed.amount.toLocaleString('en-GB')}` : ''} not received`, deadline: null, deadlineLabel: '', action: 'Ask finance', late: false, severe: true });
+  }
   out.sort((a, b) => (a.deadline || '9999').localeCompare(b.deadline || '9999'));
   return out;
+}
+
+const YES = /^(yes|y|true|1|ticked)$/i;
+/** A yes/no field as GHL holds it (dropdown label, checkbox, boolean) → true when yes. */
+export function isYes(schema, field, raw) {
+  if (raw === true) return true;
+  if (Array.isArray(raw)) return raw.some((v) => YES.test(String(labelOf(schema, field, v) || v)));
+  return raw != null && raw !== '' && YES.test(String(labelOf(schema, field, raw) || raw).trim());
+}
+
+/**
+ * A remedial's additional payment still owed: required yes, received not
+ * yes → { amount }. Otherwise null. Projects flag an unpaid invoice the
+ * same way (tester, 4 Dec).
+ */
+export function additionalOwed(props, schema) {
+  if (!isYes(schema, 'additional_payment_required', props?.additional_payment_required)) return null;
+  if (isYes(schema, 'additional_payment_received', props?.additional_payment_received)) return null;
+  return { amount: fromGhl({ dataType: 'MONETORY' }, props?.additional_payment_amount) };
 }
 
 // ── One job, as lists and boards show it ─────────────────────────────

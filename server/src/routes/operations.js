@@ -645,6 +645,14 @@ export function opsTaskRows(t) {
   return rows;
 }
 
+/** When the job was made, as the timeline's first row. Pure. */
+export function createdRow(job) {
+  if (!job?.createdAt) return [];
+  return [{ id: `opscreated-${job.id}`, channel: 'ACTIVITY', channelIcon: 'add_circle', ts: job.createdAt, event: true,
+    eventLabel: job.kind === 'remedial' ? 'Remedial logged' : 'Project created', body: [job.number, job.name].filter(Boolean).join(' · '),
+    attachments: [], readable: true, included: true }];
+}
+
 /** A stage move from the audit log as a timeline row. Pure. */
 export function stageMoveRow(a, stages, nameOf = () => null) {
   const b = a.body || {};
@@ -683,7 +691,8 @@ operationsRouter.get('/jobs/:id/activity', async (req, res, next) => {
       ...d.notes.map(opsNoteRow),
       ...d.time.map(opsTimeRow),
       ...d.tasks.flatMap(opsTaskRows),
-      ...stageRows
+      ...stageRows,
+      ...createdRow(d.job)
     ]
       .map((r) => ({ ...r, group: timelineGroup(r) }))
       .sort((a, b) => String(b.ts || '').localeCompare(String(a.ts || '')));

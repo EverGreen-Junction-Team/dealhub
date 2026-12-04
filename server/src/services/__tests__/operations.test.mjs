@@ -568,3 +568,22 @@ test('the job timeline has tasks and stage moves too', async () => {
   const src = readFileSync(new URL('../../routes/operations.js', import.meta.url), 'utf8');
   assert.match(src, /operationsRouter\.delete\('\/jobs\/:id\/contacts\/:contactId'/);
 });
+
+test('remedials: an unpaid additional payment needs attention; the timeline starts with the job', async () => {
+  const { additionalOwed, needsAttention } = await import('../opsLogic.js');
+  const { createdRow } = await import('../../routes/operations.js');
+  const schema = { fields: [
+    { key: 'additional_payment_required', dataType: 'SINGLE_OPTIONS', options: [{ key: 'yes', label: 'Yes' }, { key: 'no', label: 'No' }] },
+    { key: 'additional_payment_received', dataType: 'SINGLE_OPTIONS', options: [{ key: 'yes', label: 'Yes' }, { key: 'no', label: 'No' }] }
+  ] };
+  const owed = { additional_payment_required: 'yes', additional_payment_amount: { value: 350, currency: 'default' }, additional_payment_received: 'no' };
+  assert.deepEqual(additionalOwed(owed, schema), { amount: 350 });
+  assert.equal(additionalOwed({ ...owed, additional_payment_received: 'yes' }, schema), null);
+  assert.equal(additionalOwed({ additional_payment_required: 'no' }, schema), null);
+  const att = needsAttention({ kind: 'remedial', props: owed, schema, today: '2026-12-04' });
+  assert.equal(att[0].problem, 'Additional payment £350 not received');
+  assert.equal(att[0].severe, true);
+  assert.equal(needsAttention({ kind: 'project', props: owed, schema, today: '2026-12-04' }).length, 0);
+  assert.equal(createdRow({ id: 'r1', kind: 'remedial', number: 'R-J000008-01', name: 'Door', createdAt: '2026-12-04T10:00:00Z' })[0].eventLabel, 'Remedial logged');
+  assert.deepEqual(createdRow({ id: 'r1' }), []);
+});

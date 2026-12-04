@@ -26,7 +26,8 @@ export const FIELD_SETS = {
     files: ['drawings_url', 'quote_and_contract_url', 'site_photos_url', 'handover_documents_url']
   },
   remedial: {
-    strip: ['remedial_name', 'person_in_charge', 'assigned_fitter', 'reason', 'cost_borne_by', 'project_manager', 'workshop', 'site_address', 'postcode'],
+    // Both designers stay on remedials (28 Nov decisions); they were missing here.
+    strip: ['remedial_name', 'person_in_charge', 'assigned_fitter', 'reason', 'cost_borne_by', 'project_manager', 'lead_designer', 'technical_designer', 'workshop', 'site_address', 'postcode'],
     dates: ['reported_date', 'materials_delivery_date', 'first_fix_date', 'sign_off_target_date', 'completed_date', 'last_client_update_sent', 'next_client_update_due'],
     money: ['additional_payment_required', 'additional_payment_amount', 'additional_payment_received', 'cost_borne_by'],
     spec: ['remedial_description', 'specification_notes'],
@@ -146,6 +147,10 @@ export function OverviewTab({ d, job, kind, meta, after, say, setTab, edit, show
               <Kv k={fieldLabel(meta, kind, 'cost_borne_by')} v={show('cost_borne_by')} />
               <Kv k={fieldLabel(meta, kind, 'additional_payment_required')} v={show('additional_payment_required')} />
               <Kv k={fieldLabel(meta, kind, 'additional_payment_amount')} v={d.facts.additional_payment_amount != null ? fmtMoney(d.facts.additional_payment_amount) : '–'} />
+              {/* Received too, red while it is owed (as Needs attention says). */}
+              <Kv k={fieldLabel(meta, kind, 'additional_payment_received')} v={job.attention?.some((a) => a.type === 'payment')
+                ? <Tone tone="bad">{show('additional_payment_received') === '–' ? 'Not received' : show('additional_payment_received')}</Tone>
+                : show('additional_payment_received')} />
               <Kv k="Staff time" v={`${fmtHours(d.timeTotal)} hrs`} />
             </div>
           </Card>

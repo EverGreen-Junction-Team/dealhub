@@ -144,17 +144,27 @@ export function opsConfirm(opts) {
  * Mark complete and the Pipeline board), then write it to the CRM. Resolves
  * to the server's answer, or null if they said no. Throws if GHL refused.
  */
-export function moveJobStage(job, stage, { complete = false } = {}) {
+export function moveJobStage(job, stage, { complete = false, cautions = [] } = {}) {
   const kindName = job.kind === 'remedial' ? 'Remedials' : 'Projects'
   const toClosed = /closed/i.test(`${stage.key} ${stage.label}`)
+  const text = job.closed
+    ? `It leaves Closed and is live again in the lists, at ${stage.label}. This changes the stage in your CRM; any steps for that stage are added as tasks.`
+    : complete || toClosed
+      ? `It moves to ${stage.label} in your CRM and leaves the open lists. You can reopen it from ${kindName} › Closed.`
+      : 'This changes the stage in your CRM. Any steps for that stage are added as tasks.'
+  // Closing a remedial with something left: said first, still allowed.
+  const warn = !job.closed && (complete || toClosed) ? closingCautions(job, cautions) : []
   return new Promise((resolve, reject) => {
     opsConfirm({
       title: job.closed ? `Reopen ${job.number} at ${stage.label}?` : complete ? `Mark ${job.number} complete?` : `Move ${job.number} to ${stage.label}?`,
-      content: job.closed
-        ? `It leaves Closed and is live again in the lists, at ${stage.label}. This changes the stage in your CRM; any steps for that stage are added as tasks.`
-        : complete || toClosed
-          ? `It moves to ${stage.label} in your CRM and leaves the open lists. You can reopen it from ${kindName} › Closed.`
-          : 'This changes the stage in your CRM. Any steps for that stage are added as tasks.',
+      content: warn.length ? (
+        <>
+          <div style={{ margin: '0 0 10px', padding: '8px 10px', borderRadius: 8, background: '#FDF1EF', color: '#8C1D13', fontWeight: 600 }}>
+            {warn.map((w) => <p key={w} style={{ margin: 0 }}>! {w}</p>)}
+          </div>
+          <p style={{ margin: 0 }}>{text}</p>
+        </>
+      ) : text,
       okText: job.closed ? 'Reopen' : complete ? 'Mark complete' : 'Move', cancelText: 'Cancel',
       onOk: async () => {
         try { resolve(await opsAPI.moveStage(job.id, stage.key)) } catch (e) { reject(e) }
@@ -162,6 +172,17 @@ export function moveJobStage(job, stage, { complete = false } = {}) {
       onCancel: () => resolve(null)
     })
   })
+}
+
+/**
+ * What is left on a remedial being closed: money owed (from Needs
+ * attention) and anything the caller knows (no visit booked). Projects: none
+ * for now (James, 4 Dec). Pure.
+ */
+export function closingCautions(job, extra = []) {
+  if (job?.kind !== 'remedial') return []
+  const owed = (job.attention || []).filter((a) => a.type === 'payment').map((a) => a.problem)
+  return [...extra, ...owed]
 }
 
 /** What to say once a stage move is saved. */

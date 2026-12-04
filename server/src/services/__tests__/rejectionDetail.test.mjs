@@ -198,3 +198,7 @@ test('the calendar-team refusal is said in plain words', () => {
   assert.match(m.message, /isn't on this calendar's team/);
   assert.equal(translateKnown('something else entirely'), null);
 });
+
+test('a calendar slot length refusing a long install can be overridden', () => {
+  assert.equal(isSlotUnavailable('Selected slot duration is not a valid duration option for this calendar'), true);
+});

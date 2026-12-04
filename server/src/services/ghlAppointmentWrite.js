@@ -295,8 +295,12 @@ export async function updateGhlAppointment(install, appointmentId, patch = {}) {
   for (const key of ['startTime', 'endTime', 'assignedUserId', 'appointmentStatus', 'title', 'address']) {
     if (key in patch && patch[key] !== undefined) body[key] = patch[key];
   }
+  // Context, not a change: which calendar it is on (see the PATCH route).
+  // Not counted below, so it never turns "nothing changed" into a write.
+  const changed = Object.keys(body).filter((k) => !(k === 'assignedUserId' && patch.assignedUserIdIsContext));
+  if (patch.calendarId) body.calendarId = patch.calendarId;
 
-  if (Object.keys(body).length === 0) {
+  if (changed.length === 0) {
     throw new AppointmentWriteError('Nothing was changed', { status: 400 });
   }
 

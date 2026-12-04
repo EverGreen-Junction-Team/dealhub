@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Segmented, Button } from 'antd'
+import { Segmented, Button, Modal } from 'antd'
 import dayjs from 'dayjs'
 import { LeftOutlined, RightOutlined } from '@ant-design/icons'
 import ResourceBoard from '../calendar/ResourceBoard'
@@ -514,6 +514,19 @@ export default function CalendarTab({
       // GHL's own reason, which usually names the rule that was broken —
       // far more useful than anything we could invent. "Outside the
       // calendar's available hours" tells a rep what to do next.
+      //
+      // A refusal the calendar's own rules made (its hours, its 30-minute
+      // slots against a 2-hour install) can be overridden, as booking's
+      // "Book anyway" can: asked here, never done silently.
+      if (err?.data?.canOverride === true && !patch.ignoreAvailability) {
+        Modal.confirm({
+          title: 'Move it anyway?',
+          content: `${err.message || 'The calendar refused that time.'} You can still move it there: the calendar's hours and slot length are skipped for this booking.`,
+          okText: 'Move anyway', cancelText: 'Leave it', okButtonProps: { danger: true },
+          onOk: () => { handleMoveRef.current?.(appointment, { ...patch, ignoreAvailability: true }) }
+        })
+        return
+      }
       say(err.message || 'That move was refused — the card has been put back.')
     } finally {
       setBusyIds((s) => {
@@ -523,6 +536,9 @@ export default function CalendarTab({
       })
     }
   }, [load, say])
+  // The retry above calls the latest handleMove without depending on itself.
+  const handleMoveRef = useRef(null)
+  handleMoveRef.current = handleMove
 
   // Cancel, reinstate, or record an outcome.
   //

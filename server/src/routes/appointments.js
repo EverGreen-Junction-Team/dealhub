@@ -795,7 +795,7 @@ appointmentsRouter.patch('/:id', async (req, res, next) => {
     // 404 that reads like the record is missing.
     const own = await withTenant(locationId, async (client) => {
       const { rows } = await client.query(
-        `SELECT event_kind FROM appointments
+        `SELECT event_kind, calendar_id, assigned_user_id FROM appointments
           WHERE location_id = $1 AND appointment_id = $2 AND deleted_at IS NULL`,
         [locationId, appointmentId]
       );
@@ -811,8 +811,17 @@ appointmentsRouter.patch('/:id', async (req, res, next) => {
       });
     }
 
+    // THE BOOKING'S CALENDAR AND PERSON GO WITH EVERY CHANGE (Blakes, 4 Dec).
+    // A drag sent only the new times; GHL's Google sync then took the event
+    // OFF the installer's Google Calendar (the customer got "Event
+    // cancelled") and made no new one — the visit was left in the CRM only.
+    // GHL works out where the Google event lives from these two, so they are
+    // sent as they are now unless this change is reassigning it.
     const echoed = await updateGhlAppointment(install, appointmentId, {
-      startTime, endTime, assignedUserId, appointmentStatus, title, address,
+      startTime, endTime, appointmentStatus, title, address,
+      calendarId: own.calendar_id || undefined,
+      assignedUserId: assignedUserId !== undefined ? assignedUserId : (own.assigned_user_id || undefined),
+      assignedUserIdIsContext: assignedUserId === undefined,
       // Passed through explicitly, never defaulted here — ghlAppointmentWrite
       // owns that decision and documents why it is off.
       notifyCustomer, ignoreAvailability
@@ -821,7 +830,8 @@ appointmentsRouter.patch('/:id', async (req, res, next) => {
     res.json({ appointment: echoed });
   } catch (err) {
     if (err instanceof AppointmentWriteError) {
-      return res.status(err.status).json({ error: err.message });
+      // canOverride: the board offers "Move anyway", as booking offers "Book anyway".
+      return res.status(err.status).json({ error: err.message, canOverride: err.canOverride === true });
     }
     logger.error({ err, locationId, appointmentId }, 'PATCH /api/appointments/:id failed');
     next(err);

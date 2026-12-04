@@ -324,3 +324,9 @@ test('a daily-window booking is a card at its window on every day it covers', as
   const rb = readFileSync(new URL('../ResourceBoard.jsx', import.meta.url), 'utf8')
   assert.match(rb, /i\._edge === 'daily'/, 'a daily card does not count as booked')
 })
+
+test('a refused drag offers Move anyway, once, with the override', () => {
+  const tab = readFileSync(new URL('../../tabs/CalendarTab.jsx', import.meta.url), 'utf8')
+  assert.match(tab, /if \(err\?\.data\?\.canOverride === true && !patch\.ignoreAvailability\)/)
+  assert.match(tab, /handleMoveRef\.current\?\.\(appointment, \{ \.\.\.patch, ignoreAvailability: true \}\)/)
+})

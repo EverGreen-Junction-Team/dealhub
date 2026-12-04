@@ -178,4 +178,14 @@ t('blocked time is refused by the route, not passed to the appointment API', () 
   assert.ok(route.includes("event_kind === 'blocked'"))
 })
 
+console.log('moving keeps the Google event')
+
+t('every change carries the booking\'s calendar and person (a drag dropped the Google event)', () => {
+  assert.ok(route.includes('calendarId: own.calendar_id || undefined'))
+  assert.ok(route.includes("assignedUserId: assignedUserId !== undefined ? assignedUserId : (own.assigned_user_id || undefined)"))
+  assert.ok(src.includes('if (patch.calendarId) body.calendarId = patch.calendarId'))
+  // The unchanged person is context: on its own it is still "nothing changed".
+  assert.ok(src.includes("patch.assignedUserIdIsContext"))
+})
+
 console.log(`\n${n} passed, 0 failed`)

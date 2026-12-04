@@ -241,7 +241,11 @@ const OVERRIDABLE = [
   // availability rules, and both are what the override exists for.
   'outside the working hours',
   'outside working hours',
-  'minimum scheduling notice'
+  'minimum scheduling notice',
+  // The calendar's slot length (Installs: 30 min) refusing a longer visit:
+  // "Selected slot duration is not a valid duration option for this
+  // calendar" (Blakes, 4 Dec). Installs run for hours, so it can be overridden.
+  'not a valid duration option'
 ];
 
 export function isSlotUnavailable(detail) {

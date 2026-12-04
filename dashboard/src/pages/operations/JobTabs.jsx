@@ -57,12 +57,13 @@ export function OverviewTab({ d, job, kind, meta, after, say, setTab, edit, show
     <div className="g12">
       <div className="col" style={{ gridColumn: 'span 8' }}>
         <Card title="Needs attention" className={job.attention.length ? 'alert' : ''}>
-          <div className="row rh" style={{ gridTemplateColumns: '1fr 140px 110px' }}><span>Problem</span><span>Deadline</span><span /></div>
+          {/* No action buttons for now (Chase, Draft update…): they only
+              opened another tab, which read as if they did the thing. */}
+          <div className="row rh" style={{ gridTemplateColumns: '1fr 160px' }}><span>Problem</span><span>Deadline</span></div>
           {job.attention.length === 0 ? <Empty>Nothing needs attention.</Empty> : job.attention.map((a, i) => (
-            <div key={i} className="row" style={{ gridTemplateColumns: '1fr 140px 110px' }}>
+            <div key={i} className="row" style={{ gridTemplateColumns: '1fr 160px' }}>
               <span>{datesIn(a.problem)}</span>
               <span>{datesIn(a.deadlineLabel)}</span>
-              <span><button className="ib" onClick={() => setTab(a.type === 'order' ? 'orders' : a.type === 'task' ? 'tasks' : a.type === 'update' ? 'activity' : 'money')}>{a.action}</button></span>
             </div>
           ))}
         </Card>

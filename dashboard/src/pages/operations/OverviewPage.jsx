@@ -51,14 +51,13 @@ export default function OverviewPage({ meName, onOpenJob, onNavigate, onBook }) 
       <div className="g12">
         <Card title="1 · Needs attention now" style={{ gridColumn: 'span 8', borderColor: '#E7A8A1' }}
           actions={<button className="link" onClick={() => onNavigate('opsProjects')}>Projects with problems →</button>}>
-          <div className="row rh" style={{ gridTemplateColumns: '150px 1fr 150px 110px' }}><span>Job</span><span>Problem</span><span>Deadline</span><span /></div>
+          <div className="row rh" style={{ gridTemplateColumns: '150px 1fr 160px' }}><span>Job</span><span>Problem</span><span>Deadline</span></div>
           {!data ? <Empty>Loading…</Empty> : data.needsAttention.length === 0 ? <Empty>Nothing needs attention right now.</Empty>
             : data.needsAttention.map((a, i) => (
-              <div key={i} className="row" style={{ gridTemplateColumns: '150px 1fr 150px 110px' }}>
-                <button className="link" onClick={() => open(a.job)}>{a.job.number}</button>
+              <div key={i} className="row" style={{ gridTemplateColumns: '150px 1fr 160px' }}>
+                <button className="link" onClick={() => open(a.job, tabFor(a.type))}>{a.job.number}</button>
                 <span>{datesIn(a.problem)}{a.more > 0 && <span className="muted"> · +{a.more} more</span>}</span>
                 <span>{datesIn(a.deadlineLabel)}</span>
-                <span><button className="ib" onClick={() => open(a.job, tabFor(a.type))}>{a.action}</button></span>
               </div>
             ))}
         </Card>
@@ -91,12 +90,11 @@ export default function OverviewPage({ meName, onOpenJob, onNavigate, onBook }) 
         </Card>
 
         <Card title="4 · Client updates due" style={{ gridColumn: 'span 4' }}>
-          <div className="row rh" style={{ gridTemplateColumns: '1fr 110px' }}><span>Who is waiting</span><span /></div>
+          <div className="row rh" style={{ gridTemplateColumns: '1fr' }}><span>Who is waiting</span></div>
           {!data ? <Empty>Loading…</Empty> : data.clientUpdates.length === 0 ? <Empty>No client updates due.</Empty>
             : data.clientUpdates.map((u, i) => (
-              <div key={i} className="row" style={{ gridTemplateColumns: '1fr 110px' }}>
+              <div key={i} className="row" style={{ gridTemplateColumns: '1fr' }}>
                 <span>{jobLink(u.job)} · {u.last ? `last update ${fmtDM(u.last)}` : `due ${fmtDM(u.due)}`}</span>
-                <span><button className="ib" onClick={() => open(u.job, 'activity')}>Draft update</button></span>
               </div>
             ))}
         </Card>

@@ -116,7 +116,7 @@ export default function OperationsTab({ view = 'opsOverview', onNavigate, onOpen
   } else if (view === 'opsSetup') {
     body = <SetUpPage say={say} />
   } else if (view === 'opsPipeline') {
-    body = <BoardPage meta={meta} onOpenJob={openJob} />
+    body = <BoardPage meta={meta} onOpenJob={openJob} say={say} />
   } else if (view === 'opsProjects') {
     body = <JobListPage kind="project" meta={meta} onOpenJob={openJob} say={say} />
   } else if (view === 'opsRemedials') {

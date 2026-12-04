@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { DatePicker, Modal, Select } from 'antd'
 import dayjs from 'dayjs'
+import { opsAPI } from '../../api/operations'
 import { OPS2_CSS, OPS_PORTAL_CSS } from './opsStyles'
 
 // Shared pieces for the Operations Hub screens (prototype s1–s24).
@@ -136,6 +137,36 @@ export function opsConfirm(opts) {
     ...opts,
     className: `ops-confirm${danger ? ' danger' : ''}${opts.className ? ` ${opts.className}` : ''}`
   })
+}
+
+/**
+ * Move a job to another stage: ask (the same words from the job's stage bar,
+ * Mark complete and the Pipeline board), then write it to the CRM. Resolves
+ * to the server's answer, or null if they said no. Throws if GHL refused.
+ */
+export function moveJobStage(job, stage, { complete = false } = {}) {
+  const kindName = job.kind === 'remedial' ? 'Remedials' : 'Projects'
+  const toClosed = /closed/i.test(`${stage.key} ${stage.label}`)
+  return new Promise((resolve, reject) => {
+    opsConfirm({
+      title: job.closed ? `Reopen ${job.number} at ${stage.label}?` : complete ? `Mark ${job.number} complete?` : `Move ${job.number} to ${stage.label}?`,
+      content: job.closed
+        ? `It leaves Closed and is live again in the lists, at ${stage.label}. This changes the stage in your CRM; any steps for that stage are added as tasks.`
+        : complete || toClosed
+          ? `It moves to ${stage.label} in your CRM and leaves the open lists. You can reopen it from ${kindName} › Closed.`
+          : 'This changes the stage in your CRM. Any steps for that stage are added as tasks.',
+      okText: job.closed ? 'Reopen' : complete ? 'Mark complete' : 'Move', cancelText: 'Cancel',
+      onOk: async () => {
+        try { resolve(await opsAPI.moveStage(job.id, stage.key)) } catch (e) { reject(e) }
+      },
+      onCancel: () => resolve(null)
+    })
+  })
+}
+
+/** What to say once a stage move is saved. */
+export function stageMovedText(job, stage, r) {
+  return `${job.number} moved to ${stage.label}${r?.stepsMade ? ` · ${r.stepsMade} steps added` : ''}${r?.stepsClosed ? ` · ${r.stepsClosed} earlier step${r.stepsClosed === 1 ? '' : 's'} closed` : ''}${r?.warnings?.length ? `. ${r.warnings.join(' ')}` : ''}`
 }
 
 export function confirmDone(t) {

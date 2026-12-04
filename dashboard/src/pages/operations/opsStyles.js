@@ -67,6 +67,11 @@ export const OPS2_CSS = `
 .ops2 .kc h3{margin:0;font-size:12px;font-weight:700;color:#3B4048;padding:2px 2px 0 2px}
 .ops2 .kd{background:#FFFFFF;border:1px solid #E3E5EA;border-radius:8px;padding:9px 10px;font-size:12.5px;display:flex;flex-direction:column;gap:4px;align-items:flex-start;color:#1B1F24;cursor:pointer;text-align:left;font-family:inherit}
 .ops2 .kd:hover{border-color:#3D7B5E}
+.ops2 .kd[draggable=true]{cursor:grab}
+.ops2 .kd.dragging{opacity:.45}
+.ops2 .kd:disabled{opacity:.6;cursor:progress}
+.ops2 .kc.target{outline:1px dashed #A9C9B8;outline-offset:-1px}
+.ops2 .kc.over{background:#E2EFE8;outline:2px dashed #3D7B5E;outline-offset:-2px}
 .ops2 .kd strong{font-size:13px}
 .ops2 .kd span.m{color:#5B6370;font-size:11.5px}
 .ops2 .scroll{overflow-x:auto;margin:0 -10px;padding:0 10px;scrollbar-width:thin;scrollbar-color:#C9CED6 transparent}

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { opsAPI } from '../../api/operations'
 import { useTabState } from '../../hooks/useTabState'
-import { Tone, StageBar, Empty, fieldOf, showValue, fmtDM, fmtMoney, errText, opsConfirm } from './opsKit'
+import { Tone, StageBar, Empty, fieldOf, showValue, fmtDM, fmtMoney, errText, moveJobStage, stageMovedText } from './opsKit'
 import { EditFactsDialog, LogRemedialDialog } from './OpsDialogs'
 import {
   OverviewTab, TasksTab, OrdersTab, ScheduleTab, MoneyTab, FilesTab, ActivityTab, AddTimeTab, FIELD_SETS
@@ -38,24 +38,14 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, backLabel, o
   const f = (k) => fieldOf(meta, kind, k)
   const show = (k) => showValue(f(k), d?.facts?.[k], d?.labels?.[k])
 
-  const moveTo = (stage, { complete = false } = {}) => {
+  const moveTo = async (stage, { complete = false } = {}) => {
     if (!job || stage.key === job.stage?.key) return
-    opsConfirm({
-      title: job.closed ? `Reopen ${job.number} at ${stage.label}?` : complete ? `Mark ${job.number} complete?` : `Move ${job.number} to ${stage.label}?`,
-      content: job.closed
-        ? `It leaves Closed and is live again in the lists, at ${stage.label}. This changes the stage in your CRM; any steps for that stage are added as tasks.`
-        : complete
-          ? `It moves to ${stage.label} in your CRM and leaves the open lists. You can reopen it from Remedials › Closed.`
-          : 'This changes the stage in your CRM. Any steps for that stage are added as tasks.',
-      okText: job.closed ? 'Reopen' : complete ? 'Mark complete' : 'Move', cancelText: 'Cancel',
-      onOk: async () => {
-        try {
-          const r = await opsAPI.moveStage(job.id, stage.key)
-          say(`${job.number} moved to ${stage.label}${r.stepsMade ? ` · ${r.stepsMade} steps added` : ''}${r.stepsClosed ? ` · ${r.stepsClosed} earlier step${r.stepsClosed === 1 ? '' : 's'} closed` : ''}${r.warnings?.length ? `. ${r.warnings.join(' ')}` : ''}`, r.warnings?.length ? 'error' : 'done')
-          await load()
-        } catch (e) { say(errText(e)) }
-      }
-    })
+    try {
+      const r = await moveJobStage(job, stage, { complete })
+      if (!r) return
+      say(stageMovedText(job, stage, r), r.warnings?.length ? 'error' : 'done')
+      await load()
+    } catch (e) { say(errText(e)) }
   }
   const saveFacts = (props) => opsAPI.updateJob(job.id, props)
   const after = (msg) => async (r) => {

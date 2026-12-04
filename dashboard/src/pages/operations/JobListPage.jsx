@@ -84,7 +84,7 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
     return (
       <>
         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>{projectActions}</div>
-        <BoardPage meta={meta} onOpenJob={onOpenJob} />
+        <BoardPage meta={meta} onOpenJob={onOpenJob} say={say} />
         <NewProjectDialog open={creating} meta={meta} onClose={() => setCreating(false)}
           onCreated={(r) => {
             setCreating(false)

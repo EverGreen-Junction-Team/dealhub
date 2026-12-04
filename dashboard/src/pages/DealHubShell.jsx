@@ -524,7 +524,10 @@ export default function DealHubShell() {
         ref={headerRef}
         style={{
           position: 'sticky', top: 0, zIndex: 20,
-          display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap',
+          // The chips wrap inside their own box and Refresh keeps the first
+          // row's right end: with the whole header wrapping, a full Deal Hub
+          // menu pushed Refresh onto a row of its own.
+          display: 'flex', alignItems: 'flex-start', gap: 6, flexWrap: 'nowrap',
           minHeight: 60, padding: '10px 20px',
           borderBottom: '1px solid var(--border-default)',
           background: '#fff',
@@ -544,7 +547,7 @@ export default function DealHubShell() {
             position and useTabState's location check — but nothing reads the
             NAME any more, so the binding went with the markup. */}
         {/* Tab chips */}
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', flex: '1 1 auto', minWidth: 0 }}>
           {withAudit(opsMenu ? OPS_MENU : (opsOn ? SALES_MENU_WITH_OPS : VISIBLE_TABS), auditOn).map((t) => {
             const active = activeTab === t.id
             // TWO LEVELS. The hub you are in (Operations hub on Projects,

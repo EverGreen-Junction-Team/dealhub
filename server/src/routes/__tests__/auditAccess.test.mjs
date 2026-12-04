@@ -76,3 +76,15 @@ test('the switch takes ids, emails or full names, and refuses a guess', () => {
   assert.match(agency.warnings[0], /agency user/);
   assert.match(resolveUsers(['vara@agency.com'], users).problems[0], /matches nobody/);
 });
+
+test('a user not in this sub-account still gets a name', async () => {
+  const { namesFor } = await import('../audit.js');
+  const install = { location_id: 'LOC1' };
+  const lookup = async (_inst, id) => ({ u1: 'James Stevens', u2: 'u2' })[id] ?? null;
+  const names = await namesFor('LOC1', ['u1', 'u2', 'u3'], { install, lookup });
+  // u2's "name" is its own id and u3 has none: both stay as ids.
+  assert.deepEqual([...names], [['u1', 'James Stevens']]);
+  // A failing lookup never breaks the page.
+  const broken = await namesFor('LOC1', ['u1'], { install, lookup: async () => { throw new Error('down'); } });
+  assert.equal(broken.size, 0);
+});

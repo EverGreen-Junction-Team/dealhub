@@ -25,6 +25,8 @@ import { withTenant } from '../db.js';
 import { requireSession } from './auth.js';
 import { HUB_SQL } from '../services/auditLog.js';
 import { hasFeature } from '../services/locationFeatures.js';
+import { getActiveInstall } from '../services/ghlClient.js';
+import { getUserName } from '../services/ghlEnrichment.js';
 
 export const auditRouter = express.Router();
 auditRouter.use(requireSession);
@@ -146,6 +148,15 @@ auditRouter.get('/', async (req, res, next) => {
     const hasMore = rows.length > limit;
     const page = rows.slice(0, limit);
     const nextCursor = hasMore ? String(page[page.length - 1].id) : null;
+    // A NAME FOR EVERYONE. The join finds this sub-account's own users only;
+    // an agency user, or one from another sub-account, came back as a bare
+    // id ("H7VOmtm31IkdEUUu3HqP"). Those are asked of GHL (cached), once per
+    // person per page. A failed lookup leaves the id, as before.
+    const missing = [...new Set(page.filter((r) => r.user_id && !r.user_name).map((r) => r.user_id))];
+    if (missing.length) {
+      const names = await namesFor(locationId, missing);
+      for (const r of page) if (!r.user_name && names.has(r.user_id)) r.user_name = names.get(r.user_id);
+    }
     res.json({
       entries: page.map((r) => ({
         id: String(r.id),
@@ -173,3 +184,15 @@ auditRouter.get('/', async (req, res, next) => {
     next(err);
   }
 });
+
+/** user id → name for ids the local users table does not hold. Never throws. */
+export async function namesFor(locationId, ids, { install = null, lookup = getUserName } = {}) {
+  const out = new Map();
+  try {
+    const inst = install || await getActiveInstall(locationId);
+    if (!inst) return out;
+    const names = await Promise.all(ids.slice(0, 20).map((id) => lookup(inst, id).catch(() => null)));
+    ids.slice(0, 20).forEach((id, i) => { if (names[i] && names[i] !== id) out.set(id, names[i]); });
+  } catch (_) { /* the ids stay as they are */ }
+  return out;
+}

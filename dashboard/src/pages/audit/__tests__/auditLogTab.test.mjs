@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
-  TYPE_OPTIONS, typeOptionsFor, HUBS, KIND_OPTIONS, fromFor, kindOf, actionLabel, changesOf, typeName, words
+  TYPE_OPTIONS, typeOptionsFor, HUBS, plain, KIND_OPTIONS, fromFor, kindOf, actionLabel, changesOf, typeName, words
 } from '../auditFormat.js'
 
 const shell = readFileSync(new URL('../../DealHubShell.jsx', import.meta.url), 'utf8')
@@ -64,7 +64,20 @@ test('the fields changed, with user ids shown as names', () => {
     { label: 'Name', value: '(cleared)' }
   ])
   const ops = changesOf({ action: 'project.stage', body: { sent: { stage: 'Ordering' }, outcome: { from: 'production', to: 'ordering' } } })
-  assert.deepEqual(ops, [{ label: 'Stage', value: 'Ordering' }, { label: 'Result: From', value: 'production' }, { label: 'Result: To', value: 'ordering' }])
+  // A stage move is one line, the stored keys read as words.
+  assert.deepEqual(ops, [{ label: 'Stage', value: 'Production → Ordering' }])
+  // Operations rows: fields inside `props`, option keys and money as words,
+  // and only what changed when the server says so.
+  assert.deepEqual(changesOf({ hub: 'operations', body: { sent: { props: { reason: 'design_error', cost_borne_by: 'client', additional_payment_amount: { value: 350, currency: 'default' } } } } }), [
+    { label: 'Reason', value: 'Design error' },
+    { label: 'Cost borne by', value: 'Client' },
+    { label: 'Additional payment amount', value: '£350' }
+  ])
+  assert.deepEqual(changesOf({ hub: 'operations', body: { sent: { props: { remedial_name: 'B' } }, outcome: { number: 'R-1', changed: 'Remedial name: A → B; Amount: (cleared) → Value: 350; Currency: default' } } }),
+    [{ label: 'Changed', value: 'Remedial name: A → B; Amount: (cleared) → £350' }])
+  assert.deepEqual(changesOf({ hub: 'operations', body: { outcome: { why: 'job moved to fixed_and_closed', stage: 'reported' } } }),
+    [{ label: 'Why', value: 'job moved to fixed and closed' }, { label: 'Stage', value: 'Reported' }])
+  assert.equal(plain('james@x.co_uk'), 'james@x.co_uk')
   assert.deepEqual(changesOf({ body: null }), [])
   // A switch's before/after reads as words, ids as names.
   assert.deepEqual(changesOf({ body: { to: { enabled: true, userIds: ['h07KvFvGuKUVRExims8y'] } } }, userName),

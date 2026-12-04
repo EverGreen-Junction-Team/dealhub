@@ -142,12 +142,35 @@ export function ukDate(iso) {
   })
 }
 
-function show(value, userName) {
+// A stored option key ('fixed_and_closed', 'design_error') reads as words.
+const SNAKE = /\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g
+const LOWER_WORD = /^[a-z][a-z]+$/
+// Fields whose value is a stage or option, so 'reported' reads 'Reported'.
+const OPTION_KEY = /stage|status|reason|borne|^to$|^from$|type|activity/i
+
+/** Readable text: option keys as words, a lone option word capitalised. */
+export function plain(text, key = '') {
+  const t = String(text)
+  if (t.includes('@') || t.includes('://')) return t
+  if (/^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/.test(t)) return words(t)
+  // A money value written out by the server: 'Value: 350; Currency: default'.
+  const money = (x) => x.replace(/Value: (-?[\d.,]+); Currency: (?:default|GBP)/gi, '£$1')
+  if (LOWER_WORD.test(t) && OPTION_KEY.test(key) && t !== 'yes' && t !== 'no') return words(t)
+  return money(t).replace(SNAKE, (w) => words(w).toLowerCase())
+}
+
+function show(value, userName, key = '') {
   if (value === null || value === undefined || value === '') return '(cleared)'
-  if (Array.isArray(value)) return value.length ? value.map((v) => show(v, userName)).join(', ') : '(none)'
+  if (Array.isArray(value)) return value.length ? value.map((v) => show(v, userName, key)).join(', ') : '(none)'
   if (typeof value === 'object') {
-    if ('from' in value || 'to' in value) return `${show(value.from, userName)} → ${show(value.to, userName)}`
-    const text = Object.entries(value).map(([k, v]) => `${words(k)}: ${show(v, userName)}`).join('; ')
+    if ('from' in value || 'to' in value) return `${show(value.from, userName, key)} → ${show(value.to, userName, key)}`
+    // A money field: { value: 350, currency: 'default' } → '£350'.
+    if ('value' in value && 'currency' in value && Object.keys(value).length === 2) {
+      const n = Number(value.value)
+      const gbp = !value.currency || /^(default|gbp)$/i.test(String(value.currency))
+      return Number.isFinite(n) ? `${gbp ? '£' : ''}${n.toLocaleString('en-GB')}${gbp ? '' : ` ${value.currency}`}` : show(value.value, userName, key)
+    }
+    const text = Object.entries(value).map(([k, v]) => `${words(k)}: ${show(v, userName, k)}`).join('; ')
     return text.length > 160 ? `${text.slice(0, 157)}…` : text
   }
   if (typeof value === 'boolean') return value ? 'yes' : 'no'
@@ -156,7 +179,8 @@ function show(value, userName) {
   if (ISO_DATE.test(text) && !Number.isNaN(Date.parse(text))) return ukDate(text)
   const named = userName(text)
   if (named) return named
-  return text.length > 120 ? `${text.slice(0, 117)}…` : text
+  const readable = plain(text, key)
+  return readable.length > 120 ? `${readable.slice(0, 117)}…` : readable
 }
 
 /**
@@ -167,17 +191,33 @@ export function changesOf(entry, userName = () => null) {
   const body = entry?.body
   if (!body || typeof body !== 'object' || Array.isArray(body)) return []
   const out = []
-  const push = (obj, prefix = '') => {
+  const seen = new Set()
+  const push = (obj) => {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return
     for (const [k, v] of Object.entries(obj)) {
       if (k === 'by' || k === 'truncated' || k === 'keys' || k === 'preview') continue
+      // The Operations hub sends its fields inside `props`: show them as fields.
+      if ((k === 'props' || k === 'properties') && v && typeof v === 'object' && !Array.isArray(v)) { push(v); continue }
+      // The record's own number is already the row's title.
+      if (k === 'number' && entry?.hub === 'operations') continue
+      const label = words(k)
+      if (seen.has(label)) continue
+      seen.add(label)
       const name = (id) => (USER_KEY.test(k) || /^[A-Za-z0-9]{18,24}$/.test(id) ? userName(id) : null)
-      out.push({ label: prefix + words(k), value: show(v, name) })
+      out.push({ label, value: show(v, name, k) })
     }
   }
   if ('sent' in body || 'outcome' in body) {
-    push(body.sent)
-    push(body.outcome, 'Result: ')
+    const outcome = body.outcome && typeof body.outcome === 'object' ? body.outcome : null
+    // What changed, from → to, says it all: the request that asked for it
+    // would only repeat the new values.
+    if (outcome?.changed) push(outcome)
+    else if (outcome && 'from' in outcome && 'to' in outcome) {
+      // A stage move: one line, 'Reported → Fixed and closed'.
+      out.push({ label: 'Stage', value: show({ from: outcome.from, to: outcome.to }, () => null, 'stage') })
+      seen.add('Stage'); seen.add('To'); seen.add('From')
+      push(outcome)
+    } else { push(body.sent); push(outcome) }
   } else {
     push(body)
   }

@@ -70,7 +70,12 @@ export function OverviewTab({ d, job, kind, meta, after, say, setTab, edit, show
 
         <Card title={`To do in this stage · ${job.stage?.label || '–'}`} chip={d.steps.length ? `${done} of ${d.steps.length} done` : null}
           actions={<><button className="ib" onClick={() => setTab('tasks')}>All tasks</button></>}>
-          <p className="sub">The stage moves on by itself when every step is done. Remove a step that does not apply.</p>
+          {/* Every step done yet still here: the job was moved back into this
+              stage, or its steps were ticked in the CRM. Moving on happens when a
+              step is ticked here, so say how to move it now. */}
+          <p className="sub">{d.steps.length > 0 && done === d.steps.length && !job.closed
+            ? 'Every step here is done. Click the next stage in the bar above to move it on.'
+            : 'The stage moves on by itself when every step is done. Remove a step that does not apply.'}</p>
           <div className="row rh" style={{ gridTemplateColumns: '28px 1fr 120px 90px 110px 30px' }}><span /><span>Step</span><span>Who</span><span>Due</span><span /><span /></div>
           {d.steps.length === 0 ? <Empty>No steps for this stage.</Empty> : d.steps.map((s) => {
             const st = jobDueLabel(s, todayIso())
@@ -394,7 +399,7 @@ export function MoneyTab({ d, kind, meta, edit, setTab, show }) {
           </div>
         </Card>
       )}
-      <Card title="Time logged" chip={`Total ${fmtHours(d.timeTotal)} hrs`} style={{ gridColumn: 'span 6' }} actions={<button className="ib" onClick={() => setTab('time')}>Add time</button>}>
+      <Card title="Time logged" chip={Number(d.timeTotal) > 0 ? `Total ${fmtHours(d.timeTotal)} hrs` : null} style={{ gridColumn: 'span 6' }} actions={<button className="ib" onClick={() => setTab('time')}>Add time</button>}>
         <div className="row rh" style={{ gridTemplateColumns: '80px 0.8fr 1.4fr 60px' }}><span>Date</span><span>Who</span><span>Activity</span><span>Hours</span></div>
         {d.time.length === 0 ? <Empty>No time logged yet.</Empty> : d.time.slice(0, 8).map((t) => (
           <div key={t.id} className="row" style={{ gridTemplateColumns: '80px 0.8fr 1.4fr 60px' }}>

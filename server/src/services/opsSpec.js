@@ -233,7 +233,9 @@ export function nextJobNumber(existing) {
   let width = 6;
   let prefix = 'J';
   for (const n of existing || []) {
-    const m = /^([A-Za-z]+)(\d+)$/.exec(String(n || '').trim());
+    // A number with a suffix still takes its place: "J000007-smaple" is
+    // number 7, so the next is J000008, not a second J000007.
+    const m = /^([A-Za-z]+)(\d+)(?:[^\d].*)?$/.exec(String(n || '').trim());
     if (!m) continue;
     const v = Number(m[2]);
     if (v > max) { max = v; width = m[2].length; prefix = m[1].toUpperCase(); }

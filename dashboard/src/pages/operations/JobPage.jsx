@@ -1,8 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { Modal } from 'antd'
 import { opsAPI } from '../../api/operations'
 import { useTabState } from '../../hooks/useTabState'
-import { Tone, StageBar, Empty, fieldOf, showValue, fmtDM, fmtMoney, errText } from './opsKit'
+import { Tone, StageBar, Empty, fieldOf, showValue, fmtDM, fmtMoney, errText, opsConfirm } from './opsKit'
 import { EditFactsDialog, LogRemedialDialog } from './OpsDialogs'
 import {
   OverviewTab, TasksTab, OrdersTab, ScheduleTab, MoneyTab, FilesTab, ActivityTab, AddTimeTab, FIELD_SETS
@@ -39,14 +38,16 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, backLabel, o
   const f = (k) => fieldOf(meta, kind, k)
   const show = (k) => showValue(f(k), d?.facts?.[k], d?.labels?.[k])
 
-  const moveTo = (stage) => {
+  const moveTo = (stage, { complete = false } = {}) => {
     if (!job || stage.key === job.stage?.key) return
-    Modal.confirm({
-      title: job.closed ? `Reopen ${job.number} at ${stage.label}?` : `Move ${job.number} to ${stage.label}?`,
+    opsConfirm({
+      title: job.closed ? `Reopen ${job.number} at ${stage.label}?` : complete ? `Mark ${job.number} complete?` : `Move ${job.number} to ${stage.label}?`,
       content: job.closed
         ? `It leaves Closed and is live again in the lists, at ${stage.label}. This changes the stage in your CRM; any steps for that stage are added as tasks.`
-        : 'This changes the stage in your CRM. Any steps for that stage are added as tasks.',
-      okText: job.closed ? 'Reopen' : 'Move', cancelText: 'Cancel',
+        : complete
+          ? `It moves to ${stage.label} in your CRM and leaves the open lists. You can reopen it from Remedials › Closed.`
+          : 'This changes the stage in your CRM. Any steps for that stage are added as tasks.',
+      okText: job.closed ? 'Reopen' : complete ? 'Mark complete' : 'Move', cancelText: 'Cancel',
       onOk: async () => {
         try {
           const r = await opsAPI.moveStage(job.id, stage.key)
@@ -97,14 +98,14 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, backLabel, o
         </h1>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button className="btn" disabled={!client} title={client ? `Open ${client.name}'s conversation` : 'No client contact is linked'} onClick={() => client && onOpenContact?.(client.id)}>Message client</button>
-          {tab !== 'time' && <button className="btn" onClick={() => setTab('time')}>Add time</button>}
+          <button className="btn" onClick={() => setTab('time')}>Add time</button>
           {kind === 'project'
             ? <button className="btn" onClick={() => setLogging(true)}>Log remedial</button>
             : (
               <>
                 <button className="btn" onClick={() => {
                   const last = d.stages[d.stages.length - 1]
-                  if (last) moveTo(last)
+                  if (last) moveTo(last, { complete: true })
                 }} disabled={job.closed}>Mark complete</button>
                 <button className="btn p" onClick={() => onBook?.({ ...job, client: d.people.contacts[0] || null }, 'Fitter visit')}>Book visit</button>
               </>

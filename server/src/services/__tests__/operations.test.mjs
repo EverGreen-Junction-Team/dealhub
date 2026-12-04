@@ -119,6 +119,7 @@ test('values from GHL: money objects, timestamps to dates, checkbox arrays', () 
 test('numbers: next J number, remedial numbers, the project inside a remedial number', () => {
   assert.equal(nextJobNumber(['J000123', 'J000099', 'x', null]), 'J000124');
   assert.equal(nextJobNumber([]), 'J000001');
+  assert.equal(nextJobNumber(['J000006', 'J000007-smaple']), 'J000008', 'a suffixed number still counts');
   assert.equal(nextRemedialNumber('J000123', ['R-J000123-01', 'R-J000123-02', 'R-J000999-07']), 'R-J000123-03');
   assert.equal(nextRemedialNumber('J000123', []), 'R-J000123-01');
   assert.equal(projectNumberOfRemedial('R-J000123-02'), 'J000123');

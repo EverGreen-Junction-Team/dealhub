@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Modal } from 'antd'
 import { opsAPI } from '../../api/operations'
-import { Card, Chips, Empty, Tone, Tick, Dialog, Label, FieldInput, fieldOf, fieldLabel, fmtDM, todayIso, errText, OpsSelect, filterChoices, confirmDone } from './opsKit'
+import { Card, Chips, Empty, Tone, Tick, Dialog, Label, FieldInput, fieldOf, fieldLabel, fmtDM, todayIso, errText, OpsSelect, filterChoices, confirmDone, opsConfirm } from './opsKit'
 import { addDays, dueGroup, dueLabel } from './opsDue'
 
 // s24 · Tasks — every task on every project and remedial.
@@ -73,7 +72,7 @@ export default function TasksPage({ meta, onOpenJob, say }) {
 
   // Delete, as the prototype has on every row. It is gone from the CRM too,
   // so it asks first.
-  const remove = (t) => Modal.confirm({
+  const remove = (t) => opsConfirm({
     title: `Delete "${t.title}"?`,
     content: `It is removed from ${t.job?.number || 'its job'} and from your CRM. This cannot be undone.`,
     okText: 'Delete', okButtonProps: { danger: true }, cancelText: 'Keep it',

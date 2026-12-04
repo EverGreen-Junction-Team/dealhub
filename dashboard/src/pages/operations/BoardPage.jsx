@@ -71,7 +71,7 @@ export default function BoardPage({ meta, onOpenJob }) {
             })}
           </div>
           <p className="sub">
-            Showing {live.length} of {(d.jobs || []).filter((j) => !j.closed).length}{kind === 'project' ? '' : ' open'}.
+            Showing {live.length} of {(d.jobs || []).filter((j) => !j.closed).length} open{jobs.length > live.length ? `, and ${jobs.length - live.length} closed in the Closed column` : ''}.
             {' '}{kind === 'project' ? 'A project moves to the next column by itself when every step in its stage is done.' : 'Furniture and other remedials together.'} Click a card to open it.
           </p>
         </>

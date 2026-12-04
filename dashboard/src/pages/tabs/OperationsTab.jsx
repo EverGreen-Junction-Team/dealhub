@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { opsAPI } from '../../api/operations'
 import { useAuth } from '../../context/AuthContext'
+import { getTabState, setTabState } from '../../hooks/useTabState'
 import { OpsStyles, errText } from '../operations/opsKit'
 import OverviewPage from '../operations/OverviewPage'
 import BoardPage from '../operations/BoardPage'
@@ -57,7 +58,13 @@ export default function OperationsTab({ view = 'opsOverview', onNavigate, onOpen
     opsAPI.meta().then(setMeta).catch((e) => setMetaError(errText(e)))
   }, [])
 
-  const openJob = useCallback((j) => { setOpen({ id: j.id, kind: j.kind }); window.scrollTo?.(0, 0) }, [setOpen])
+  // A tab may come with it ("Chase" → the orders), written where the job
+  // page reads its remembered tab, before it mounts.
+  const openJob = useCallback((j) => {
+    if (j.tab) setTabState('ops', 'jobTabs', { ...(getTabState('ops', 'jobTabs', {}) || {}), [j.id]: j.tab })
+    setOpen({ id: j.id, kind: j.kind })
+    window.scrollTo?.(0, 0)
+  }, [setOpen])
 
   // THE WAYS BACK FROM A JOB. A job opened from a menu item is remembered
   // there, so each needs a way back to that item's list or schedule:

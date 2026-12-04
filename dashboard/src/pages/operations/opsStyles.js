@@ -25,6 +25,7 @@ export const OPS2_CSS = `
 .ops2 .card-h{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .ops2 .row{display:grid;gap:10px;align-items:center;padding:9px 0;border-top:1px solid #ECEEF2;font-size:13.5px}
 .ops2 .row>*{min-width:0}
+.ops2 .row>.ok,.ops2 .row>.wa,.ops2 .row>.bad,.ops2 .row>.gr{justify-self:start;max-width:100%;white-space:normal}
 .ops2 .rh{font-size:11px;color:#5B6370;font-weight:700;text-transform:uppercase;letter-spacing:.05em;border-top:none;background:#F4F5F7;border-radius:8px;padding:7px 10px;margin:0 -10px}
 .ops2 .rh+.row{border-top:none}
 .ops2 .btn{font:inherit;font-size:13px;font-weight:600;padding:9px 14px;border-radius:8px;border:1px solid #D5D9E0;background:#FFFFFF;color:#1B1F24;cursor:pointer;min-height:40px;display:inline-flex;align-items:center;gap:6px;box-sizing:border-box;white-space:nowrap}

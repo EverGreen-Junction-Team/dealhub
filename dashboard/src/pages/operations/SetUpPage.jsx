@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { opsAPI } from '../../api/operations'
-import { Card, Empty, Tone, errText } from './opsKit'
+import { Card, Empty, Tone, errText, fmtLong, fmtTime } from './opsKit'
 
 // Set up — what Deal Hub found in this sub-account's CRM, and the sync.
 // Nothing here changes GHL: the six objects are set up in GHL itself
@@ -41,7 +41,7 @@ export default function SetUpPage({ say }) {
       <Card title="Last sync" sub="Changes made in your CRM arrive within seconds; a full sync also runs every night.">
         {!data ? <Empty>Loading…</Empty> : (
           <p style={{ margin: 0, fontSize: 14 }}>
-            {sync?.lastSyncAt ? new Date(sync.lastSyncAt).toLocaleString('en-GB') : 'Never'}
+            {sync?.lastSyncAt ? `${fmtLong(sync.lastSyncAt)}, ${fmtTime(sync.lastSyncAt)}` : 'Never'}
             {' '}<Tone tone={sync?.status === 'success' ? 'ok' : sync?.status ? 'wa' : 'gr'}>{sync?.status || 'not yet'}</Tone>
             {sync?.error && <span className="muted"> · {sync.error}</span>}
           </p>

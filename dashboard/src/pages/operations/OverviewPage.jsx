@@ -19,7 +19,11 @@ export default function OverviewPage({ meName, onOpenJob, onNavigate, onBook }) 
   }, [mine])
 
   const k = data?.kpis
-  const open = (job) => job && onOpenJob({ id: job.id, kind: job.kind })
+  const open = (job, tab) => job && onOpenJob({ id: job.id, kind: job.kind, tab })
+  // Each action opens the job where that action is done, as on the job's own
+  // Needs attention card — not on Overview, one more click away.
+  const tabFor = (type) => (type === 'order' ? 'orders' : type === 'task' ? 'tasks' : type === 'update' ? 'activity' : type === 'payment' ? 'money' : undefined)
+  const jobLink = (job) => <button className="link" onClick={() => open(job)}><b>{job.number}</b></button>
   const name = firstName(data?.me?.name || meName)
 
   return (
@@ -37,11 +41,11 @@ export default function OverviewPage({ meName, onOpenJob, onNavigate, onBook }) 
 
       <div className="kpis">
         <Kpi label="Live projects" n={k?.liveProjects} sub={k ? `of ${k.totalProjects}` : ''} onClick={() => onNavigate('opsProjects')} />
-        <Kpi label="1st fixes · next 14 days" n={k?.firstFixes} sub={k ? `${k.firstFixesNotReady} not ready` : ''} />
-        <Kpi label="Deliveries at risk" n={k?.deliveriesAtRisk} sub="not confirmed or overdue" color={k?.deliveriesAtRisk ? '#8C1D13' : null} />
-        <Kpi label="Still to book" n={k?.stillToBook} sub="visits and services" />
+        <Kpi label="1st fixes · next 14 days" n={k?.firstFixes} sub={k ? `${k.firstFixesNotReady} not ready` : ''} onClick={() => onNavigate('opsSchedule')} />
+        <Kpi label="Deliveries at risk" n={k?.deliveriesAtRisk} sub="not confirmed or overdue" color={k?.deliveriesAtRisk ? '#8C1D13' : null} onClick={() => onNavigate('opsProjects')} />
+        <Kpi label="Still to book" n={k?.stillToBook} sub="visits and services" onClick={() => onNavigate('opsSchedule')} />
         <Kpi label="Open remedials" n={k?.openRemedials} sub={k ? `${k.readyToBook} ready to book` : ''} onClick={() => onNavigate('opsRemedials')} />
-        <Kpi label="Client updates due" n={k?.clientUpdatesDue} sub="projects and remedials" color={k?.clientUpdatesDue ? '#7A5300' : null} />
+        <Kpi label="Client updates due" n={k?.clientUpdatesDue} sub="projects and remedials" color={k?.clientUpdatesDue ? '#7A5300' : null} onClick={() => onNavigate('opsProjects')} />
       </div>
 
       <div className="g12">
@@ -54,7 +58,7 @@ export default function OverviewPage({ meName, onOpenJob, onNavigate, onBook }) 
                 <button className="link" onClick={() => open(a.job)}>{a.job.number}</button>
                 <span>{datesIn(a.problem)}{a.more > 0 && <span className="muted"> · +{a.more} more</span>}</span>
                 <span>{datesIn(a.deadlineLabel)}</span>
-                <span><button className="ib" onClick={() => open(a.job)}>{a.action}</button></span>
+                <span><button className="ib" onClick={() => open(a.job, tabFor(a.type))}>{a.action}</button></span>
               </div>
             ))}
         </Card>
@@ -64,7 +68,7 @@ export default function OverviewPage({ meName, onOpenJob, onNavigate, onBook }) 
           {!data ? <Empty>Loading…</Empty> : data.stillToBook.length === 0 ? <Empty>Nothing waiting to be booked.</Empty>
             : data.stillToBook.map((b, i) => (
               <div key={i} className="row" style={{ gridTemplateColumns: '1fr 80px' }}>
-                <span>{b.what}</span>
+                <span>{b.job?.number && b.what.startsWith(b.job.number) ? <>{jobLink(b.job)}{b.what.slice(b.job.number.length)}</> : b.what}</span>
                 <span><button className="ib" onClick={() => onBook ? onBook(b.job, b.kind === 'remedial' ? 'Fitter visit' : b.what.replace(`${b.job.number} · `, '')) : open(b.job)}>Book</button></span>
               </div>
             ))}
@@ -91,8 +95,8 @@ export default function OverviewPage({ meName, onOpenJob, onNavigate, onBook }) 
           {!data ? <Empty>Loading…</Empty> : data.clientUpdates.length === 0 ? <Empty>No client updates due.</Empty>
             : data.clientUpdates.map((u, i) => (
               <div key={i} className="row" style={{ gridTemplateColumns: '1fr 110px' }}>
-                <span>{u.job.number} · {u.last ? `last update ${fmtDM(u.last)}` : `due ${fmtDM(u.due)}`}</span>
-                <span><button className="ib" onClick={() => open(u.job)}>Draft update</button></span>
+                <span>{jobLink(u.job)} · {u.last ? `last update ${fmtDM(u.last)}` : `due ${fmtDM(u.due)}`}</span>
+                <span><button className="ib" onClick={() => open(u.job, 'activity')}>Draft update</button></span>
               </div>
             ))}
         </Card>

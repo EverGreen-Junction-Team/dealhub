@@ -119,7 +119,7 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
   const filtersBar = (
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
       <Chips value={show} onChange={setShow} options={[
-        { value: 'mine', label: isProject ? 'My projects' : 'Mine', n: mineN },
+        { value: 'mine', label: isProject ? 'My projects' : 'My remedials', n: mineN },
         { value: 'all', label: 'All', n: all.filter((j) => !j.closed).length },
         { value: 'closed', label: 'Closed', n: closedN }
       ]} />
@@ -173,7 +173,7 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
                 : closedView ? (closedN ? 'No closed projects match these filters.' : 'No closed projects yet.') : 'No live projects match these filters.'}</Empty>}
               {[...live].sort((a, b) => String(a.visits?.firstFix || '9999').localeCompare(String(b.visits?.firstFix || '9999'))).map((j) => (
                 <div key={j.id} className="row" style={{ gridTemplateColumns: COLS_P }}>
-                  <span><button className="link" style={{ fontWeight: 400 }} onClick={() => onOpenJob({ id: j.id, kind: 'project' })}><strong>{j.number}</strong> · {[j.address, j.postcode].filter(Boolean).join(' · ') || '–'}</button></span>
+                  <span><button className="link" style={{ fontWeight: 400 }} onClick={() => onOpenJob({ id: j.id, kind: 'project' })}><strong>{j.number}</strong>{[j.address, j.postcode].filter(Boolean).length ? ` · ${[j.address, j.postcode].filter(Boolean).join(' · ')}` : ''}</button></span>
                   <span>{j.client?.name || '–'}</span>
                   <span>{j.stage ? <StageChip stage={j.stage} closed={j.closed} /> : '–'}</span>
                   <span>{j.workshop || '–'}</span>

@@ -121,9 +121,22 @@ export function Tick({ on, onClick, disabled, label }) {
 // tasks…) the moment it is saved, and the last open step of a stage moves
 // the job on, so neither should happen by a stray click. Resolves true to go
 // ahead. Reopening a done task needs no question.
+/**
+ * Modal.confirm in the hub's colours. antd's static confirm renders outside
+ * the app's theme, so its OK button came out antd blue ("Move", "Mark
+ * done") beside the hub's green Save everywhere else. A delete keeps red.
+ */
+export function opsConfirm(opts) {
+  const danger = Boolean(opts.okButtonProps?.danger)
+  return Modal.confirm({
+    ...opts,
+    okButtonProps: danger ? opts.okButtonProps : { ...(opts.okButtonProps || {}), style: { background: '#3D7B5E', borderColor: '#3D7B5E', ...(opts.okButtonProps?.style || {}) } }
+  })
+}
+
 export function confirmDone(t) {
   return new Promise((resolve) => {
-    Modal.confirm({
+    opsConfirm({
       title: `Mark "${t.title}" done?`,
       content: (
         <>
@@ -250,7 +263,16 @@ export const fieldOf = (meta, kind, key) => (meta?.fields?.[kind] || []).find((f
 const FILE_LINK_LABELS = { drawings_url: 'Drawings', quote_and_contract_url: 'Quote and contract', site_photos_url: 'Site photos', handover_documents_url: 'Handover documents' }
 export const FIELD_LABELS = {
   project: FILE_LINK_LABELS,
-  remedial: FILE_LINK_LABELS,
+  // Remedials: the words the list, Log remedial and the cards already use.
+  remedial: {
+    ...FILE_LINK_LABELS,
+    remedial_name: 'Issue',
+    remedial_description: 'What was reported',
+    additional_payment_required: 'Additional payment required?',
+    additional_payment_amount: 'Amount required',
+    additional_payment_received: 'Payment received?',
+    cost_borne_by: 'Cost borne by'
+  },
   time: { person: 'Who', entry_date: 'Date', hours: 'Hours', activity_type: 'Activity', entry_description: 'Notes' },
   task: { task_title: 'Task', task_assignee: 'Who', due_date: 'Due', stage: 'Stage', task_description: 'Notes' },
   note: { note_title: 'Title', note_type: 'Type', written_by: 'Written by', note_date: 'Date', note_body: 'Note' },

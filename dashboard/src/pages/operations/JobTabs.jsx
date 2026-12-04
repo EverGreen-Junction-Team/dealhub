@@ -1,9 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Modal } from 'antd'
 import { opsAPI } from '../../api/operations'
 import { businessesAPI } from '../../api/businesses'
 import {
-  Card, Tone, Tick, confirmDone, Empty, Chips, Dialog, Label, FieldInput, fieldOf, showValue,
+  Card, Tone, Tick, confirmDone, opsConfirm, Empty, Chips, Dialog, Label, FieldInput, fieldOf, showValue,
   fmtDM, fmtDay, fmtMoney, fmtHours, todayIso, orderTone, orderLineTone, datesIn, errText, OpsSelect, OpsDate, fieldLabel, isLinkField, webLink, checkLinks
 } from './opsKit'
 import { NewTaskDialog, EditTaskDialog } from './TasksPage'
@@ -45,7 +44,7 @@ export function OverviewTab({ d, job, kind, meta, after, say, setTab, edit, show
     setBusy(t.id)
     try { await after(t.done ? `"${t.title}" reopened` : `"${t.title}" marked done`)(await opsAPI.updateChild(t.id, { done: !t.done })) } catch (e) { say(errText(e)) } finally { setBusy(null) }
   }
-  const remove = (t) => Modal.confirm({
+  const remove = (t) => opsConfirm({
     title: `Remove "${t.title}"?`, content: 'Removes the task in your CRM. A step that does not apply to this job can go.',
     okText: 'Remove', okButtonProps: { danger: true },
     onOk: async () => { try { await after('Removed')(await opsAPI.deleteChild(t.id)) } catch (e) { say(errText(e)) } }
@@ -137,9 +136,9 @@ export function OverviewTab({ d, job, kind, meta, after, say, setTab, edit, show
         ) : (
           <Card title="Cost" actions={<><button className="ib" onClick={() => setTab('money')}>Cost & time</button><button className="ib" onClick={() => edit({ title: 'Cost', fields: sets.money })}>Edit</button></>}>
             <div>
-              <Kv k="Cost borne by" v={show('cost_borne_by')} />
-              <Kv k="Additional payment required?" v={show('additional_payment_required')} />
-              <Kv k="Amount required" v={d.facts.additional_payment_amount != null ? fmtMoney(d.facts.additional_payment_amount) : '–'} />
+              <Kv k={fieldLabel(meta, kind, 'cost_borne_by')} v={show('cost_borne_by')} />
+              <Kv k={fieldLabel(meta, kind, 'additional_payment_required')} v={show('additional_payment_required')} />
+              <Kv k={fieldLabel(meta, kind, 'additional_payment_amount')} v={d.facts.additional_payment_amount != null ? fmtMoney(d.facts.additional_payment_amount) : '–'} />
               <Kv k="Staff time" v={`${fmtHours(d.timeTotal)} hrs`} />
             </div>
           </Card>
@@ -221,7 +220,7 @@ export function TasksTab({ d, job, kind, meta, after, say }) {
   }
   const rows = tasks.filter(scopes[scope])
   // Delete on every row, as the prototype's task lists have (s7 / s16).
-  const removeTask = (t) => Modal.confirm({
+  const removeTask = (t) => opsConfirm({
     title: `Delete "${t.title}"?`,
     content: t.step ? 'It is removed from your CRM. A step that does not apply to this job can go; if it was the stage\'s last open step, the job moves on.' : 'It is removed from your CRM. This cannot be undone.',
     okText: 'Delete', okButtonProps: { danger: true }, cancelText: 'Keep it',
@@ -354,7 +353,7 @@ export function ScheduleTab({ d, job, kind, meta, onBook }) {
     return list.sort((a, b) => String(a.date).localeCompare(String(b.date)))
   }, [d, kind, meta]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Card title={`Schedule for this ${kind === 'project' ? 'job' : 'remedial'}`} actions={<button className="ib" onClick={() => onBook?.({ ...job, client: d.people.contacts[0] || null }, kind === 'remedial' ? 'Fitter visit' : null)}>Book a visit</button>}>
+    <Card title={kind === 'project' ? 'Milestones' : 'Schedule for this remedial'} actions={<button className="ib" onClick={() => onBook?.({ ...job, client: d.people.contacts[0] || null }, kind === 'remedial' ? 'Fitter visit' : null)}>Book a visit</button>}>
       <p className="sub">Every visit, delivery and key date in date order. Visits come from calendar bookings whose title carries {d.job.number}.</p>
       <div className="row rh" style={{ gridTemplateColumns: '1.6fr 1fr 130px 150px' }}><span>What</span><span>Who</span><span>Date</span><span>Status</span></div>
       {rows.length === 0 ? <Empty>Nothing scheduled yet.</Empty> : rows.map((r, i) => (
@@ -368,7 +367,7 @@ export function ScheduleTab({ d, job, kind, meta, onBook }) {
 
 // ── Money & time / Cost & time (s10 / s19) ───────────────────────────
 
-export function MoneyTab({ d, kind, edit, setTab, show }) {
+export function MoneyTab({ d, kind, meta, edit, setTab, show }) {
   const sets = FIELD_SETS[kind]
   return (
     <div className="g12">
@@ -388,9 +387,9 @@ export function MoneyTab({ d, kind, edit, setTab, show }) {
           <div>
             <Kv k="Cost borne by" v={show('cost_borne_by')} />
             <Kv k="Additional payment required?" v={show('additional_payment_required')} />
-            <Kv k="Amount required" v={d.facts.additional_payment_amount != null ? fmtMoney(d.facts.additional_payment_amount) : '–'} />
-            <Kv k="Payment received?" v={show('additional_payment_received')} />
-            <Kv k={`Staff time · ${fmtHours(d.timeTotal)} hrs`} v="" />
+            <Kv k={fieldLabel(meta, kind, 'additional_payment_amount')} v={d.facts.additional_payment_amount != null ? fmtMoney(d.facts.additional_payment_amount) : '–'} />
+            <Kv k={fieldLabel(meta, kind, 'additional_payment_received')} v={show('additional_payment_received')} />
+            <Kv k="Staff time" v={`${fmtHours(d.timeTotal)} hrs`} />
           </div>
         </Card>
       )}
@@ -635,7 +634,7 @@ const COLS_TIME = '110px minmax(0,0.9fr) minmax(0,1.1fr) 60px minmax(0,1.6fr) 12
 // Delete sits on the row beside Edit, as on the task rows — not inside the
 // edit dialog, where it was a red link under the form.
 function askDelete(item, what, after, say) {
-  Modal.confirm({
+  opsConfirm({
     title: `Delete ${what}?`, content: 'It is deleted in your CRM. This cannot be undone here.',
     okText: 'Delete', okButtonProps: { danger: true }, cancelText: 'Keep it',
     onOk: async () => { try { await opsAPI.deleteChild(item.id); await after(`${what[0].toUpperCase()}${what.slice(1)} deleted`)() } catch (e) { say(errText(e)) } }

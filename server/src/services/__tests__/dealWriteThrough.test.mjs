@@ -39,7 +39,7 @@ test('runs the webhook handler with a minimal event, flagged as a write-through'
   assert.equal(event.contactId, 'C1');
   assert.equal(event.locationId, 'LOC1');
   assert.ok(!Number.isNaN(new Date(event.timestamp).getTime()), 'a real timestamp, so the stage row is dated now');
-  assert.deepEqual(opts, { writeThrough: true });
+  assert.deepEqual(opts, { writeThrough: true, closeTasksOnLost: true });
 });
 
 test('a dropped event is reported as not mirrored', async () => {
@@ -112,7 +112,7 @@ test('every deal write route mirrors, and says so', () => {
 });
 
 test('the handler skips only the association refresh on a write-through', () => {
-  assert.match(writer, /export async function handleOpportunityEvent\(install, eventType, event, \{ writeThrough = false \} = \{\}\)/);
+  assert.match(writer, /export async function handleOpportunityEvent\(install, eventType, event, \{ writeThrough = false, closeTasksOnLost = false \} = \{\}\)/);
   assert.match(writer, /if \(!writeThrough\) await refreshAssociationsForOpportunity/);
   // and reports whether it wrote, so `mirrored` is honest
   assert.match(writer, /missing contactId — dropping'\);\n    return false;/);

@@ -13,6 +13,7 @@ import { refreshAssociationsForOpportunity } from './associationRefresher.js';
 import { fanoutToDeal } from './tagFanout.js';
 import { recordFieldChanges } from './opportunityFieldHistory.js';
 import { logger } from '../utils/logger.js';
+import { becameLost, completeTasksOfLostDeal } from './lostDealTasks.js';
 
 // Writes the 4 canonical tables (contacts, opportunities, stage_history,
 // messages) per STAGE_HISTORY_WEBHOOK_PLAN Section 5.
@@ -843,7 +844,12 @@ async function enrichEvent(install, event, eventType) {
 // stage_history stays consistent — except the association refresh, which is a
 // handful of GHL calls the user would wait on and which the webhook does
 // anyway when it arrives.
-export async function handleOpportunityEvent(install, eventType, event, { writeThrough = false } = {}) {
+// closeTasksOnLost: set by the webhook route and by Deal Hub's own write-
+// through (dealWriteThrough.js) — the two places a change is seen as it
+// happens. When this event turns the deal Lost, its open tasks are completed
+// (lostDealTasks.js). The nightly sync and the backfill replay old changes
+// and must never do that.
+export async function handleOpportunityEvent(install, eventType, event, { writeThrough = false, closeTasksOnLost = false } = {}) {
   const locationId = install.location_id;
   const now = eventTimestamp(event);
 
@@ -902,6 +908,7 @@ export async function handleOpportunityEvent(install, eventType, event, { writeT
   // as `ingest_event_id` — creates a direct link from every stage row back to
   // the ghl_raw archive row that produced it. Debugging becomes a single JOIN.
   const ingestEventId = event.webhookId || event.eventId || null;
+  let newlyLost = false;
 
   await withTenant(locationId, async (client) => {
     // Serialise per-opportunity to prevent the "two current_stage=true" race
@@ -913,6 +920,16 @@ export async function handleOpportunityEvent(install, eventType, event, { writeT
       `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
       [`${locationId}:${opp.opportunityId}`]
     );
+
+    // The status BEFORE this event, read under the lock, so two events for
+    // the same deal cannot both see it turn Lost.
+    if (closeTasksOnLost && !isDeleted) {
+      const { rows: [prior] } = await client.query(
+        'SELECT status FROM opportunities WHERE location_id = $1 AND opportunity_id = $2',
+        [locationId, opp.opportunityId]
+      );
+      newlyLost = becameLost(prior?.status ?? null, opp.status);
+    }
 
     await upsertContact(client, locationId, contact);
     await upsertOpportunity(client, locationId, opp, {
@@ -985,6 +1002,12 @@ export async function handleOpportunityEvent(install, eventType, event, { writeT
       await persistMessages(client, locationId, opp, stageHistoryId, refreshed);
     }
   });
+
+  // The deal has just become Lost: complete its open tasks. In the
+  // background, so the webhook answers GHL at once; it never throws.
+  if (newlyLost) {
+    void completeTasksOfLostDeal(install, { opportunityId: opp.opportunityId, dealName: opp.name });
+  }
 
   // AFTER the tenant transaction commits: refresh task↔opportunity and
   // note↔opportunity associations. This is the safety net that catches

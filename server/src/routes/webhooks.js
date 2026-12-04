@@ -391,7 +391,7 @@ webhooksRouter.post('/ghl', async (req, res) => {
     }
 
     try {
-      await handleOpportunityEvent(install, eventType, event);
+      await handleOpportunityEvent(install, eventType, event, { closeTasksOnLost: true });
       await markProcessed(eventId, 'success', null);
       logger.info({ locationId, eventType, eventId, opportunityId }, 'webhook: opportunity event applied');
       return res.json({ ok: true });

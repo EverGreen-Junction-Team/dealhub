@@ -12,7 +12,9 @@
 import { withTenant } from '../db.js';
 import { writeAuditRow } from './auditLog.js';
 
-export const FEATURES = ['operations', 'audit'];
+// lost_tasks: complete a deal's open tasks when it is marked Lost
+// (lostDealTasks.js). A sub-account switch: no user list.
+export const FEATURES = ['operations', 'audit', 'lost_tasks'];
 
 // Features that are only ever for NAMED people. The audit log shows who
 // changed what across the whole sub-account, so an empty user list means

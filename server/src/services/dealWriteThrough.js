@@ -83,7 +83,10 @@ export async function mirrorOpportunity(install, opportunityId, {
   };
 
   const work = (async () => {
-    const written = await handler(install, eventType, event, { writeThrough: true });
+    // closeTasksOnLost: a deal marked Lost in Deal Hub is Lost here first, so
+    // GHL's webhook that follows sees nothing change. This is the moment it
+    // happens, so this is where its open tasks are completed (lostDealTasks.js).
+    const written = await handler(install, eventType, event, { writeThrough: true, closeTasksOnLost: true });
     if (written && expectStageId) {
       const stored = await withTenant(locationId, async (client) => {
         const { rows } = await client.query(

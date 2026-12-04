@@ -526,3 +526,14 @@ test('adding a dropdown option resends every option (GHL replaces the list)', as
   assert.equal(optionKey('James@EverGreen.co.uk'), 'james_evergreen_co_uk');
   assert.ok(typeof addFieldOption === 'function' && typeof ghl.ghlRequest === 'function');
 });
+
+test('a project or remedial can have a company: set, change, remove, and on create', () => {
+  const src = readFileSync(new URL('../../routes/operations.js', import.meta.url), 'utf8');
+  assert.match(src, /operationsRouter\.put\('\/jobs\/:id\/company'/);
+  // One company: the new link first, then the others go; null removes it.
+  assert.match(src, /async function setOneCompany\(locationId, install, assoc, row, businessId\)/);
+  assert.match(src, /if \(businessId && !existing\.some\(has\)\) await link\(/);
+  // New project and Log remedial take one; a remedial falls back to its project's.
+  assert.match(src, /if \(body\.businessId\) \{\n\s+try \{ await setJobCompany\(locationId, install, schemas, row, String\(body\.businessId\)\)/);
+  assert.match(src, /const companyId = body\.businessId \? String\(body\.businessId\) : await withTenant/);
+});

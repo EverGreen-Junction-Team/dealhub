@@ -1012,6 +1012,13 @@ operationsRouter.post('/projects', async (req, res, next) => {
         }
       }
     }
+    // The company picked on the form (blank is fine — James, 4 Dec).
+    if (body.businessId) {
+      try { await setJobCompany(locationId, install, schemas, row, String(body.businessId)); } catch (err) {
+        warnings.push('The project was made, but GHL would not link the company.');
+        logger.warn({ err, project: rec.id }, 'ops: project company link failed');
+      }
+    }
     if (props.project_pipeline_stage) await makeStepTasksSafely(locationId, install, schemas, row, props.project_pipeline_stage, warnings);
     describeAudit(res, { entityType: 'project', entityId: rec.id, action: 'project.create', detail: { number, fromDeal: opp?.opportunity_id || null, sent: props, warnings } });
     logger.notice({ locationId, project: rec.id, number, fromDeal: opp?.opportunity_id || null }, 'ops: project created');
@@ -1075,6 +1082,20 @@ operationsRouter.post('/remedials', async (req, res, next) => {
     for (const cid of projectContacts) {
       try { await link(locationId, install, contactAssoc, row, cid); } catch (err) { logger.warn({ err }, 'ops: remedial contact link failed'); }
     }
+    // The company: the one picked on the form, else the project's own.
+    const companyId = body.businessId ? String(body.businessId) : await withTenant(locationId, async (client) => {
+      const rels = await relationsOf(client, locationId, [project.record_id]);
+      const others = rels.map((r) => (r.first_id === project.record_id ? r.second_id : r.first_id));
+      if (!others.length) return null;
+      const { rows } = await client.query('SELECT business_id FROM businesses WHERE location_id = $1 AND business_id = ANY($2) LIMIT 1', [locationId, others]);
+      return rows[0]?.business_id || null;
+    });
+    if (companyId) {
+      try { await setJobCompany(locationId, install, schemas, row, companyId); } catch (err) {
+        warnings.push('The remedial was made, but GHL would not link the company.');
+        logger.warn({ err, remedial: rec.id }, 'ops: remedial company link failed');
+      }
+    }
     if (props.remedial_pipeline_stage) await makeStepTasksSafely(locationId, install, schemas, row, props.remedial_pipeline_stage, warnings);
     describeAudit(res, { entityType: 'remedial', entityId: rec.id, action: 'remedial.create', detail: { number, project: project.number, sent: props, contactsLinked: projectContacts.length, warnings } });
     logger.notice({ locationId, remedial: rec.id, number, project: project.record_id }, 'ops: remedial logged');
@@ -1099,6 +1120,20 @@ operationsRouter.post('/jobs/:id/contacts', async (req, res, next) => {
     describeAudit(res, { entityType: auditType(row.kind), entityId: row.record_id, action: `${auditType(row.kind)}.add_contact`, detail: { number: row.number, contactId } });
     res.status(201).json({ ok: true });
   } catch (err) { sendError(res, next, err, 'POST /api/ops/jobs/:id/contacts', { locationId: req.locationId }); }
+});
+
+// The job's company: { businessId } sets it (replacing any other), null removes it.
+operationsRouter.put('/jobs/:id/company', async (req, res, next) => {
+  try {
+    const row = await loadRow(req.locationId, req.params.id);
+    if (!JOB_KINDS.includes(row.kind)) throw new OpsError('Not a project or remedial', 400);
+    const businessId = req.body?.businessId ? String(req.body.businessId) : null;
+    describeAudit(res, { entityType: auditType(row.kind), entityId: row.record_id, action: `${auditType(row.kind)}.${businessId ? 'set_company' : 'remove_company'}`, detail: { number: row.number, businessId } });
+    const schemas = await getSchemas(req.locationId);
+    const install = await installFor(req.locationId);
+    await setJobCompany(req.locationId, install, schemas, row, businessId);
+    res.json({ ok: true });
+  } catch (err) { sendError(res, next, err, 'PUT /api/ops/jobs/:id/company', { locationId: req.locationId }); }
 });
 
 // ── Children: tasks, notes, order lines, time ────────────────────────
@@ -1149,22 +1184,40 @@ operationsRouter.post('/jobs/:id/:childPath(tasks|notes|orders|time)', async (re
 async function setSupplier(locationId, install, schemas, orderRow, businessId) {
   const assoc = associationToStandard(schemas.order, orderRow.object_key, /business|compan/i);
   if (!assoc) throw new OpsError('There is no supplier link defined for order lines in GHL', 409);
+  await setOneCompany(locationId, install, assoc, orderRow, businessId);
+}
+
+/**
+ * A record's company: one, or none (businessId null). Links the new one
+ * first, then removes the others, so a failure never leaves it with none.
+ */
+async function setOneCompany(locationId, install, assoc, row, businessId) {
   const existing = await withTenant(locationId, async (client) => {
-    const rels = await relationsOf(client, locationId, [orderRow.record_id]);
+    const rels = await relationsOf(client, locationId, [row.record_id]);
     if (!rels.length) return [];
-    const others = rels.map((r) => (r.first_id === orderRow.record_id ? r.second_id : r.first_id));
+    const others = rels.map((r) => (r.first_id === row.record_id ? r.second_id : r.first_id));
     const { rows } = await client.query('SELECT business_id FROM businesses WHERE location_id = $1 AND business_id = ANY($2)', [locationId, others]);
     const biz = new Set(rows.map((r) => r.business_id));
-    return rels.filter((r) => biz.has(r.first_id === orderRow.record_id ? r.second_id : r.first_id));
+    return rels.filter((r) => biz.has(r.first_id === row.record_id ? r.second_id : r.first_id));
   });
-  if (existing.some((r) => r.first_id === businessId || r.second_id === businessId)) return;
-  await link(locationId, install, assoc, orderRow, businessId);
-  for (const r of existing) {
+  const has = (r) => r.first_id === businessId || r.second_id === businessId;
+  if (businessId && !existing.some(has)) await link(locationId, install, assoc, row, businessId);
+  for (const r of existing.filter((x) => !businessId || !has(x))) {
     try {
       await deleteRelation(install, r.relation_id);
       await withTenant(locationId, (client) => deleteRelationRow(client, locationId, r.relation_id));
-    } catch (err) { logger.warn({ err, relation: r.relation_id }, 'ops: old supplier link not removed'); }
+    } catch (err) {
+      logger.warn({ err, relation: r.relation_id }, 'ops: old company link not removed');
+      if (!businessId) throw new OpsError('The company could not be removed in GHL. Try again.', 502);
+    }
   }
+}
+
+/** A project's or remedial's company (Project company / Remedial company in GHL). */
+async function setJobCompany(locationId, install, schemas, row, businessId) {
+  const assoc = associationToStandard(schemas[row.kind], row.object_key, /business|compan/i);
+  if (!assoc) throw new OpsError(`There is no company link defined for ${row.kind === 'remedial' ? 'remedials' : 'projects'} in GHL`, 409);
+  await setOneCompany(locationId, install, assoc, row, businessId || null);
 }
 
 async function parentOf(locationId, child) {

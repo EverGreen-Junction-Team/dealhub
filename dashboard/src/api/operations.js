@@ -21,11 +21,13 @@ export const opsAPI = {
   updateJob: (id, props) => apiClient.patch(`/api/ops/jobs/${enc(id)}`, { props }),
   moveStage: (id, stage) => apiClient.put(`/api/ops/jobs/${enc(id)}/stage`, { stage }),
   linkContact: (id, contactId) => apiClient.post(`/api/ops/jobs/${enc(id)}/contacts`, { contactId }),
+  // The job's company (Project company / Remedial company in GHL); null removes it.
+  setCompany: (id, businessId) => apiClient.put(`/api/ops/jobs/${enc(id)}/company`, { businessId: businessId || null }),
 
   nextNumber: () => apiClient.get('/api/ops/projects/next-number'),
   wonDeals: (q = '') => apiClient.get(`/api/ops/won-deals?q=${enc(q)}`),
   createProject: (body) => apiClient.post('/api/ops/projects', body),
-  logRemedial: (projectId, props) => apiClient.post('/api/ops/remedials', { projectId, props }),
+  logRemedial: (projectId, props, extra = {}) => apiClient.post('/api/ops/remedials', { projectId, props, ...extra }),
 
   // Import order lines from a file: rows already mapped to our field keys.
   // apply:false previews; apply:true writes and saves the mapping.

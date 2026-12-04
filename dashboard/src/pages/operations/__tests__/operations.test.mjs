@@ -242,3 +242,16 @@ test('import: rows pasted from a spreadsheet (tab-separated) read like a file', 
   assert.deepEqual(p.rows, [['Appliances', 'PO001402', 'Confirmed', '03/12/2026']])
   assert.deepEqual(Object.values(guessMapping(p.headers)), ['item', 'po_number', 'order_status', 'needed_by_date'])
 })
+
+test('the company is added, changed and removed on the job page and in the forms', () => {
+  const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
+  const tabs = read('JobTabs.jsx')
+  const dialogs = read('OpsDialogs.jsx')
+  assert.match(tabs, />Add company<\/button>/)
+  assert.match(tabs, /opsAPI\.setCompany\(job\.id, null\)/)
+  assert.match(tabs, /onClick=\{pickCompany\}>Change<\/button>/)
+  // New project, Log remedial and Edit details all carry a company picker.
+  assert.equal((dialogs.match(/<CompanyPicker /g) || []).length, 3)
+  assert.match(dialogs, /businessId: businessId \|\| undefined/)
+  assert.match(read('JobPage.jsx'), /onCompany=\{\(id\) => opsAPI\.setCompany\(job\.id, id\)\}/)
+})

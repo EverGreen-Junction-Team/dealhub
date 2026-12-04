@@ -100,7 +100,7 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, backLabel, o
                 <button className="btn p" onClick={() => onBook?.({ ...job, client: d.people.contacts[0] || null }, 'Fitter visit')}>Book visit</button>
               </>
             )}
-          <button className="btn" onClick={() => setEditing({ title: 'Edit details', fields: FIELD_SETS[kind].strip })}>Edit</button>
+          <button className="btn" onClick={() => setEditing({ title: 'Edit details', fields: FIELD_SETS[kind].strip, company: true })}>Edit</button>
         </div>
       </header>
 
@@ -134,6 +134,7 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, backLabel, o
       {tab === 'time' && <AddTimeTab {...tabProps} />}
 
       <EditFactsDialog open={Boolean(editing)} meta={meta} kind={kind} facts={d.facts} fields={editing?.fields || []} title={editing?.title}
+        company={editing?.company ? (d.people.companies?.[0] || null) : undefined} onCompany={(id) => opsAPI.setCompany(job.id, id)}
         onClose={() => setEditing(null)} onSave={saveFacts}
         onSaved={async () => { setEditing(null); say('Saved to your CRM', 'done'); await load() }} />
       {kind === 'project' && (

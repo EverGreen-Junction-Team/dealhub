@@ -1,8 +1,21 @@
 import React, { useEffect, useState } from 'react'
 import { opsAPI } from '../../api/operations'
+import { businessesAPI } from '../../api/businesses'
+import RemotePicker from '../shared/RemotePicker'
 import { Dialog, Label, FieldInput, fieldOf, fieldLabel, isLinkField, webLink, checkLinks, fmtMoney, fmtDM, errText, OpsSelect } from './opsKit'
 
 // New project (from a won deal, or blank) and Log remedial.
+
+/** A company (a GHL Business), searched on the server. value: business id. */
+export function CompanyPicker({ value, onChange, current = null, disabled }) {
+  const search = (q) => businessesAPI.list({ q: q || undefined, limit: 20 })
+    .then((r) => (r?.businesses || []).map((b) => ({ value: b.id, label: b.name || 'Unnamed company' })))
+  return (
+    <RemotePicker value={value || null} onChange={(v) => onChange(v || '')} search={search}
+      seed={current ? [{ value: current.id, label: current.name }] : []}
+      placeholder="Search companies" noneText="No companies in your CRM yet" disabled={disabled} style={{ width: '100%' }} />
+  )
+}
 
 export function NewProjectDialog({ open, meta, onClose, onCreated }) {
   const [number, setNumber] = useState('')
@@ -10,10 +23,11 @@ export function NewProjectDialog({ open, meta, onClose, onCreated }) {
   const [deals, setDeals] = useState(null)
   const [dealId, setDealId] = useState('')
   const [props, setProps] = useState({})
+  const [businessId, setBusinessId] = useState('')
 
   useEffect(() => {
     if (!open) return
-    setDealId(''); setProps({}); setQ('')
+    setDealId(''); setProps({}); setQ(''); setBusinessId('')
     opsAPI.nextNumber().then((r) => setNumber(r.number || '')).catch(() => {})
   }, [open])
   useEffect(() => {
@@ -29,7 +43,7 @@ export function NewProjectDialog({ open, meta, onClose, onCreated }) {
     <Dialog open={open} title="New project" saveLabel="Create project" onClose={onClose} canSave={Boolean(number.trim())}
       onSave={async () => {
         try {
-          const r = await opsAPI.createProject({ number: number.trim(), opportunityId: dealId || undefined, props })
+          const r = await opsAPI.createProject({ number: number.trim(), opportunityId: dealId || undefined, businessId: businessId || undefined, props })
           onCreated(r)
         } catch (e) { throw new Error(errText(e)) }
       }}>
@@ -54,6 +68,7 @@ export function NewProjectDialog({ open, meta, onClose, onCreated }) {
           ))}
       </div>
       {dealId && <button type="button" className="link" onClick={() => setDealId('')}>No deal — a blank project</button>}
+      <Label text="Company (optional)"><CompanyPicker value={businessId} onChange={setBusinessId} /></Label>
       <div className="form2">
         {['project_manager', 'lead_designer', 'workshop', 'project_type'].map((k) => f(k) && (
           <Label key={k} text={f(k).name}><FieldInput field={f(k)} value={props[k]} onChange={set(k)} /></Label>
@@ -66,14 +81,15 @@ export function NewProjectDialog({ open, meta, onClose, onCreated }) {
 export function LogRemedialDialog({ open, meta, projectId: fixedProject, projects, onClose, onCreated }) {
   const [projectId, setProjectId] = useState(fixedProject || '')
   const [props, setProps] = useState({})
-  useEffect(() => { if (open) { setProps({}); setProjectId(fixedProject || '') } }, [open, fixedProject])
+  const [businessId, setBusinessId] = useState('')
+  useEffect(() => { if (open) { setProps({}); setProjectId(fixedProject || ''); setBusinessId('') } }, [open, fixedProject])
   const set = (k) => (v) => setProps((p) => ({ ...p, [k]: v }))
   const f = (k) => fieldOf(meta, 'remedial', k)
   return (
     <Dialog open={open} title="Log remedial" saveLabel="Log remedial" onClose={onClose}
       canSave={Boolean(projectId && String(props.remedial_name || '').trim())}
       onSave={async () => {
-        try { onCreated(await opsAPI.logRemedial(projectId, props)) } catch (e) { throw new Error(errText(e)) }
+        try { onCreated(await opsAPI.logRemedial(projectId, props, businessId ? { businessId } : {})) } catch (e) { throw new Error(errText(e)) }
       }}>
       <p className="sub">Numbered from its project (R-J000123-01) and linked to it. The address, team and workshop come from the project.</p>
       {!fixedProject && (
@@ -88,24 +104,46 @@ export function LogRemedialDialog({ open, meta, projectId: fixedProject, project
           <Label key={k} text={f(k).name}><FieldInput field={f(k)} value={props[k]} onChange={set(k)} /></Label>
         ))}
       </div>
+      <Label text="Company (optional)">
+        <CompanyPicker value={businessId} onChange={setBusinessId} />
+        <span className="sub" style={{ margin: 0 }}>Left blank, the remedial gets its project's company.</span>
+      </Label>
       {f('remedial_description') && <Label text="What was reported"><FieldInput field={f('remedial_description')} value={props.remedial_description} onChange={set('remedial_description')} /></Label>}
     </Dialog>
   )
 }
 
-/** Edit any set of a job's facts. fields: [key]. */
-export function EditFactsDialog({ open, meta, kind, facts, fields, title = 'Edit', onClose, onSaved, onSave }) {
+/**
+ * Edit any set of a job's facts. fields: [key]. With `company` given
+ * ({ id, name } or null), the job's company is edited here too and saved
+ * through onCompany(businessId | null).
+ */
+export function EditFactsDialog({ open, meta, kind, facts, fields, title = 'Edit', onClose, onSaved, onSave, company, onCompany }) {
   const [values, setValues] = useState({})
-  useEffect(() => { if (open) setValues(Object.fromEntries(fields.map((k) => [k, facts?.[k] ?? '']))) }, [open, fields, facts])
+  const withCompany = company !== undefined && Boolean(onCompany)
+  const [businessId, setBusinessId] = useState('')
+  useEffect(() => {
+    if (!open) return
+    setValues(Object.fromEntries(fields.map((k) => [k, facts?.[k] ?? ''])))
+    setBusinessId(company?.id || '')
+  }, [open, fields, facts, company])
   return (
     <Dialog open={open} title={title} onClose={onClose}
       canSave={fields.every((k) => !isLinkField(fieldOf(meta, kind, k)) || webLink(values[k]).ok)}
       onSave={async () => {
         const ready = checkLinks(meta, kind, values)
         const changed = Object.fromEntries(Object.entries(ready).filter(([k, v]) => String(v ?? '') !== String(facts?.[k] ?? '')))
-        if (!Object.keys(changed).length) { onClose(); return }
-        try { await onSave(changed); onSaved() } catch (e) { throw new Error(errText(e)) }
+        const companyChanged = withCompany && (businessId || '') !== (company?.id || '')
+        if (!Object.keys(changed).length && !companyChanged) { onClose(); return }
+        try {
+          if (Object.keys(changed).length) await onSave(changed)
+          if (companyChanged) await onCompany(businessId || null)
+          onSaved()
+        } catch (e) { throw new Error(errText(e)) }
       }}>
+      {withCompany && (
+        <Label text="Company"><CompanyPicker value={businessId} onChange={setBusinessId} current={company} /></Label>
+      )}
       <div className="form2">
         {fields.map((k) => {
           const f = fieldOf(meta, kind, k)

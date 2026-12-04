@@ -6,6 +6,7 @@ import {
   fmtDM, fmtDay, fmtMoney, fmtHours, todayIso, orderTone, orderLineTone, datesIn, errText, OpsSelect, OpsDate, fieldLabel, isLinkField, webLink, checkLinks, personName
 } from './opsKit'
 import { NewTaskDialog, EditTaskDialog } from './TasksPage'
+import { CompanyPicker } from './OpsDialogs'
 import ContactPicker from '../shared/ContactPicker'
 import Timeline from '../dealhub/Timeline'
 import OrdersImport from './OrdersImport'
@@ -180,8 +181,22 @@ function People({ d, job, after }) {
   const { contacts, companies, opportunity } = d.people
   const [adding, setAdding] = useState(false)
   const [contactId, setContactId] = useState(null)
+  // The job's company: one (Project company / Remedial company in GHL).
+  const company = companies[0] || null
+  const [picking, setPicking] = useState(false)
+  const [businessId, setBusinessId] = useState('')
+  const pickCompany = () => { setBusinessId(company?.id || ''); setPicking(true) }
+  const removeCompany = () => opsConfirm({
+    title: `Remove ${company.name} from ${job.number}?`,
+    content: 'The company stays in your CRM; only its link to this job goes.',
+    okText: 'Remove', danger: true,
+    onOk: async () => { await opsAPI.setCompany(job.id, null); await after('Company removed')() }
+  })
   return (
-    <Card title="People" actions={<button className="ib" onClick={() => { setContactId(null); setAdding(true) }}>Add person</button>}>
+    <Card title="People" actions={<>
+      {!company && <button className="ib" onClick={pickCompany}>Add company</button>}
+      <button className="ib" onClick={() => { setContactId(null); setAdding(true) }}>Add person</button>
+    </>}>
       {/* Linked in the CRM as well: the job's contact association. The
           first contact is the client — Message client, booking and the
           Activity timeline all use them. */}
@@ -196,12 +211,31 @@ function People({ d, job, after }) {
         </Label>
         <p className="sub">Their role (client, architect, contractor…) is the contact's own type in Deal Hub.</p>
       </Dialog>
+      <Dialog open={picking} title={company ? `Change the company on ${job.number}` : `Add a company to ${job.number}`} saveLabel={company ? 'Change' : 'Add'}
+        canSave={Boolean(businessId) && businessId !== company?.id} onClose={() => setPicking(false)}
+        onSave={async () => {
+          try { await opsAPI.setCompany(job.id, businessId) } catch (e) { throw new Error(errText(e)) }
+          setPicking(false)
+          await after(company ? 'Company changed' : 'Company added')()
+        }}>
+        <Label text="Company"><CompanyPicker value={businessId} onChange={setBusinessId} current={company} /></Label>
+        <p className="sub">Linked in your CRM too, as the {job.kind === 'remedial' ? 'remedial' : 'project'}'s company.</p>
+      </Dialog>
       <div>
-        {contacts.length === 0 && companies.length === 0 && !opportunity && <Empty>No contacts linked in your CRM.</Empty>}
+        {contacts.length === 0 && !company && !opportunity && <Empty>No contacts or company linked in your CRM.</Empty>}
         {contacts.map((c, i) => (
           <Kv key={c.id} k={`${c.role || (i === 0 ? 'Client' : 'Contact')} · ${c.name}`} v={c.phone || c.email || '–'} />
         ))}
-        {companies.map((c) => <Kv key={c.id} k={`Company · ${c.name}`} v={c.phone || c.email || '–'} />)}
+        {company && (
+          <div className="kv" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <span>Company · {company.name}<span className="muted">{company.phone || company.email ? ` · ${company.phone || company.email}` : ''}</span></span>
+            <span style={{ display: 'flex', gap: 6, flex: 'none' }}>
+              <button className="ib" onClick={pickCompany}>Change</button>
+              <button className="del" onClick={removeCompany}>Remove</button>
+            </span>
+          </div>
+        )}
+        {companies.slice(1).map((c) => <Kv key={c.id} k={`Company · ${c.name}`} v={c.phone || c.email || '–'} />)}
         {opportunity && <Kv k="Won deal" v={`${opportunity.name}${opportunity.value != null ? ` · ${fmtMoney(opportunity.value)}` : ''}`} />}
       </div>
     </Card>

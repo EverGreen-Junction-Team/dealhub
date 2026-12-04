@@ -413,7 +413,7 @@ operationsRouter.get('/overview', async (req, res, next) => {
         deliveriesAtRisk: atRisk.length,
         stillToBook: toBook.length,
         openRemedials: openRem.length,
-        readyToBook: openRem.filter(isReadyToBook).length,
+        readyToBook: openRem.filter((j) => isReadyToBook(j) && !bookedRem.has(j.id)).length,
         clientUpdatesDue: updatesDue.length
       },
       // The rest of a job's problems too, so "+N more" can open them in place.
@@ -425,7 +425,7 @@ operationsRouter.get('/overview', async (req, res, next) => {
       comingUp: appts.slice(0, 12),
       clientUpdates: updatesDue.slice(0, 12),
       remedials: [...openRem].sort((a, b) => (b.daysOpen || 0) - (a.daysOpen || 0)).slice(0, 8)
-        .map((j) => ({ job: brief(j), issue: [j.name, j.postcode].filter(Boolean).join(' · '), status: j.stage?.label || '—', daysOpen: j.daysOpen })),
+        .map((j) => ({ job: brief(j), issue: [j.name, j.postcode].filter(Boolean).join(' · '), status: j.stage?.label || '—', daysOpen: j.daysOpen, visit: remVisits[j.id]?.next?.startsAt || null })),
       invoices
     });
   } catch (err) { sendError(res, next, err, 'GET /api/ops/overview', { locationId: req.locationId }); }
@@ -661,10 +661,12 @@ operationsRouter.get('/jobs/:id/activity', async (req, res, next) => {
     // The timeline is client emails coming in, notes and time logged —
     // nothing else (James, 4 Dec). A note says who wrote it: its Written by,
     // else whoever added it in the hub (the audit log), never just "Team".
-    const authors = await noteAuthors(req.locationId, d.notes);
+    const { authors, added } = await noteAuthors(req.locationId, d.notes);
     const messages = [
       ...rows.map((m) => messageTimelineRow(m, { locationId: req.locationId, contactId: contacts[0]?.id || null })),
-      ...d.notes.map((n) => opsNoteRow({ ...n, by: authors.get(n.id) || (isPlaceholderOption({ label: n.by }) ? null : n.by) })),
+      // createdAt from the audit log when GHL's is missing (a note made in the
+      // hub has none until the webhook re-reads it): it read 00:00 live.
+      ...d.notes.map((n) => opsNoteRow({ ...n, createdAt: n.createdAt || added.get(n.id) || null, by: authors.get(n.id) || (isPlaceholderOption({ label: n.by }) ? null : n.by) })),
       ...d.time.map(opsTimeRow)
     ]
       .map((r) => ({ ...r, group: timelineGroup(r) }))
@@ -674,34 +676,37 @@ operationsRouter.get('/jobs/:id/activity', async (req, res, next) => {
 });
 
 /**
- * note id → the name to show as its author: Written by as a person's name
- * (it holds a sign-in email), or, left blank, the user who added the note.
+ * For the timeline's notes: authors (note id → name: Written by as a
+ * person's name, or, left blank, the user who added it) and added (note id →
+ * when it was added in the hub), both from the audit log where GHL has none.
  */
 async function noteAuthors(locationId, notes) {
-  const out = new Map();
-  if (!notes.length) return out;
+  const authors = new Map();
+  const added = new Map();
+  if (!notes.length) return { authors, added };
   const people = await subAccountUsers(locationId).catch(() => []);
   const byEmail = new Map(people.filter((u) => u.email && u.name).map((u) => [u.email.toLowerCase(), u.name]));
-  const blank = [];
+  const blank = new Set();
   for (const n of notes) {
-    if (n.by && byEmail.has(String(n.by).toLowerCase())) out.set(n.id, byEmail.get(String(n.by).toLowerCase()));
-    else if (!n.by || isPlaceholderOption({ label: n.by })) blank.push(n.id);
+    if (n.by && byEmail.has(String(n.by).toLowerCase())) authors.set(n.id, byEmail.get(String(n.by).toLowerCase()));
+    else if (!n.by || isPlaceholderOption({ label: n.by })) blank.add(n.id);
   }
-  if (!blank.length) return out;
   const made = await withTenant(locationId, async (client) => (await client.query(
-    `SELECT DISTINCT ON (a.entity_id) a.entity_id, a.user_id, u.name
+    `SELECT DISTINCT ON (a.entity_id) a.entity_id, a.at, a.user_id, u.name
        FROM audit_log a
        LEFT JOIN users u ON u.location_id = a.location_id AND u.user_id = a.user_id
       WHERE a.location_id = $1 AND a.entity_id = ANY($2) AND a.action LIKE '%.create' AND a.status < 400
-      ORDER BY a.entity_id, a.id`, [locationId, blank]
+      ORDER BY a.entity_id, a.id`, [locationId, notes.map((n) => n.id)]
   )).rows).catch(() => []);
-  const unnamed = [...new Set(made.filter((m) => m.user_id && !m.name).map((m) => m.user_id))];
+  for (const m of made) if (m.at) added.set(m.entity_id, new Date(m.at).toISOString());
+  const unnamed = [...new Set(made.filter((m) => blank.has(m.entity_id) && m.user_id && !m.name).map((m) => m.user_id))];
   const names = unnamed.length ? await namesFor(locationId, unnamed) : new Map();
   for (const m of made) {
+    if (!blank.has(m.entity_id)) continue;
     const name = m.name || names.get(m.user_id);
-    if (name) out.set(m.entity_id, name);
+    if (name) authors.set(m.entity_id, name);
   }
-  return out;
+  return { authors, added };
 }
 
 // ── People fields ────────────────────────────────────────────────────

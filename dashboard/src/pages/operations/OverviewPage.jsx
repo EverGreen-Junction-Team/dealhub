@@ -125,7 +125,7 @@ export default function OverviewPage({ meName, onOpenJob, onNavigate, onBook }) 
               <div key={r.job.id} className="row" style={{ gridTemplateColumns: '150px 1fr 130px' }}>
                 <button className="link" onClick={() => open(r.job)}>{r.job.number}</button>
                 <span>{r.issue || '–'}</span>
-                {(() => { const b = remedialBadge({ stageLabel: r.status, daysOpen: r.daysOpen }); return <Tone tone={b.tone}>{b.text}</Tone> })()}
+                {(() => { const b = remedialBadge({ stageLabel: r.status, daysOpen: r.daysOpen, visit: r.visit }); return <Tone tone={b.tone}>{b.text}</Tone> })()}
               </div>
             ))}
         </Card>

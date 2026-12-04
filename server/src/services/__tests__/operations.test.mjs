@@ -563,7 +563,7 @@ test('the job timeline: notes at the time they were added, by who added them; co
   assert.match(src, /operationsRouter\.delete\('\/jobs\/:id\/contacts\/:contactId'/);
   // Emails, notes and time only (James, 4 Dec).
   assert.doesNotMatch(src, /opsTaskRows|stageMoveRow|createdRow/);
-  assert.match(src, /opsNoteRow\(\{ \.\.\.n, by: authors\.get\(n\.id\) \|\| \(isPlaceholderOption/);
+  assert.match(src, /opsNoteRow\(\{ \.\.\.n, createdAt: n\.createdAt \|\| added\.get\(n\.id\) \|\| null, by: authors\.get\(n\.id\) \|\| \(isPlaceholderOption/);
 });
 
 test('remedials: an unpaid additional payment needs attention', async () => {

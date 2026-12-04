@@ -119,8 +119,8 @@ function JobCard({ j, meta, onOpen, moving, dragging, onDragStart, onDragEnd }) 
   // green, "Ready to book" amber), not a blanket "On track".
   const rb = j.kind === 'remedial' && (j.attention.length === 0 || /reported/i.test(j.stage?.key || ''))
     ? (j.attention.length === 0
-      ? remedialBoardBadge({ stageKey: j.stage?.key, stageLabel: j.stage?.label, daysOpen: j.daysOpen })
-      : remedialBadge({ stageKey: j.stage?.key, stageLabel: j.stage?.label, daysOpen: j.daysOpen, late: j.statusTone === 'bad' }))
+      ? remedialBoardBadge({ stageKey: j.stage?.key, stageLabel: j.stage?.label, daysOpen: j.daysOpen, visit: j.visits?.next?.startsAt })
+      : remedialBadge({ stageKey: j.stage?.key, stageLabel: j.stage?.label, daysOpen: j.daysOpen, late: j.statusTone === 'bad', visit: j.visits?.next?.startsAt }))
     : null
   const status = rb ? rb.text : datesIn(j.status)
   return (

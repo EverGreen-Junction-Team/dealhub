@@ -552,26 +552,22 @@ test('moving a job back reopens the steps of the stage it returns to', async () 
   assert.match(src, /operationsRouter\.get\('\/suppliers'/);
 });
 
-test('the job timeline has tasks and stage moves too', async () => {
-  const { opsTaskRows, stageMoveRow } = await import('../../routes/operations.js');
-  const stages = [{ key: 'planning', label: 'Planning' }, { key: 'sign_off', label: 'Sign-off' }];
-  // A plain task: added and done. A stage step: none (its stage has its own row).
-  const rows = opsTaskRows({ id: 't1', title: 'Order handles', createdAt: '2026-12-01T10:00:00Z', done: true, facts: { completed_date: '2026-12-02' }, step: false });
-  assert.deepEqual(rows.map((r) => r.eventLabel), ['Task added', 'Task done']);
-  assert.deepEqual(opsTaskRows({ id: 't2', title: 'Survey', createdAt: '2026-12-01T10:00:00Z', step: true }), []);
-  const moved = stageMoveRow({ id: 9, at: '2026-12-04T10:11:00Z', action: 'project.stage', body: { outcome: { from: 'planning', to: 'sign_off' } }, user_id: 'u1' }, stages, () => 'James');
-  assert.equal(moved.eventLabel, 'Stage moved');
-  assert.equal(moved.body, 'Planning → Sign-off · James');
-  const auto = stageMoveRow({ id: 10, at: '2026-12-04T10:12:00Z', action: 'remedial.auto_advance', body: { outcome: { from: 'planning', to: 'sign_off' } } }, stages);
-  assert.equal(auto.eventLabel, 'Moved on by itself');
-  assert.equal(stageMoveRow({ id: 11, at: '2026-12-04T10:12:00Z', action: 'project.stage', body: {} }, stages), null);
+test('the job timeline: notes at the time they were added, by who added them; contacts can be removed', async () => {
+  const { noteTime, opsNoteRow } = await import('../../routes/operations.js');
+  // Added today: the moment it was added, not 00:00.
+  assert.equal(noteTime({ date: '2026-12-04', createdAt: '2026-12-04T14:28:00Z' }), '2026-12-04T14:28:00.000Z');
+  // Dated another day: that day.
+  assert.equal(noteTime({ date: '2026-12-01', createdAt: '2026-12-04T14:28:00Z' }), '2026-12-01');
+  assert.equal(opsNoteRow({ id: 'n1', title: 'Site', by: 'James Stevens', createdAt: '2026-12-04T14:28:00Z' }).senderName, 'James Stevens');
   const src = readFileSync(new URL('../../routes/operations.js', import.meta.url), 'utf8');
   assert.match(src, /operationsRouter\.delete\('\/jobs\/:id\/contacts\/:contactId'/);
+  // Emails, notes and time only (James, 4 Dec).
+  assert.doesNotMatch(src, /opsTaskRows|stageMoveRow|createdRow/);
+  assert.match(src, /opsNoteRow\(\{ \.\.\.n, by: authors\.get\(n\.id\) \|\| \(isPlaceholderOption/);
 });
 
-test('remedials: an unpaid additional payment needs attention; the timeline starts with the job', async () => {
+test('remedials: an unpaid additional payment needs attention', async () => {
   const { additionalOwed, needsAttention } = await import('../opsLogic.js');
-  const { createdRow } = await import('../../routes/operations.js');
   const schema = { fields: [
     { key: 'additional_payment_required', dataType: 'SINGLE_OPTIONS', options: [{ key: 'yes', label: 'Yes' }, { key: 'no', label: 'No' }] },
     { key: 'additional_payment_received', dataType: 'SINGLE_OPTIONS', options: [{ key: 'yes', label: 'Yes' }, { key: 'no', label: 'No' }] }
@@ -584,6 +580,4 @@ test('remedials: an unpaid additional payment needs attention; the timeline star
   assert.equal(att[0].problem, 'Additional payment £350 not received');
   assert.equal(att[0].severe, true);
   assert.equal(needsAttention({ kind: 'project', props: owed, schema, today: '2026-12-04' }).length, 0);
-  assert.equal(createdRow({ id: 'r1', kind: 'remedial', number: 'R-J000008-01', name: 'Door', createdAt: '2026-12-04T10:00:00Z' })[0].eventLabel, 'Remedial logged');
-  assert.deepEqual(createdRow({ id: 'r1' }), []);
 });

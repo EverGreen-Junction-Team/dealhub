@@ -10,6 +10,8 @@ export default function OverviewPage({ meName, onOpenJob, onNavigate, onBook }) 
   const [mine, setMine] = useState(false)
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
+  // Which Needs attention rows have their other problems open.
+  const [openMore, setOpenMore] = useState(() => new Set())
 
   useEffect(() => {
     let live = true
@@ -54,11 +56,27 @@ export default function OverviewPage({ meName, onOpenJob, onNavigate, onBook }) 
           <div className="row rh" style={{ gridTemplateColumns: '150px 1fr 160px' }}><span>Job</span><span>Problem</span><span>Deadline</span></div>
           {!data ? <Empty>Loading…</Empty> : data.needsAttention.length === 0 ? <Empty>Nothing needs attention right now.</Empty>
             : data.needsAttention.map((a, i) => (
-              <div key={i} className="row" style={{ gridTemplateColumns: '150px 1fr 160px' }}>
-                <button className="link" onClick={() => open(a.job, tabFor(a.type))}>{a.job.number}</button>
-                <span>{datesIn(a.problem)}{a.more > 0 && <span className="muted"> · +{a.more} more</span>}</span>
-                <span>{datesIn(a.deadlineLabel)}</span>
-              </div>
+              <React.Fragment key={i}>
+                <div className="row" style={{ gridTemplateColumns: '150px 1fr 160px' }}>
+                  <button className="link" onClick={() => open(a.job, tabFor(a.type))}>{a.job.number}</button>
+                  {/* "+N more" opens the job's other problems here: it was
+                      plain text, so they were only seen inside the job. */}
+                  <span>{datesIn(a.problem)}{a.more > 0 && (
+                    <> · <button type="button" className="link" style={{ fontWeight: 500 }} aria-expanded={openMore.has(i)}
+                      onClick={() => setOpenMore((p) => { const n = new Set(p); if (n.has(i)) n.delete(i); else n.add(i); return n })}>
+                      {openMore.has(i) ? 'Show less' : `+${a.more} more`}
+                    </button></>
+                  )}</span>
+                  <span>{datesIn(a.deadlineLabel)}</span>
+                </div>
+                {openMore.has(i) && (a.others || []).map((o, k) => (
+                  <div key={`${i}-${k}`} className="row" style={{ gridTemplateColumns: '150px 1fr 160px', background: '#FAFAFB' }}>
+                    <span />
+                    <button type="button" className="link" style={{ fontWeight: 400, textAlign: 'left' }} onClick={() => open(a.job, tabFor(o.type))}>{datesIn(o.problem)}</button>
+                    <span>{datesIn(o.deadlineLabel)}</span>
+                  </div>
+                ))}
+              </React.Fragment>
             ))}
         </Card>
 

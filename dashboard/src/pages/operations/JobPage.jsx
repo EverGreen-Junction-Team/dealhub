@@ -59,7 +59,6 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, backLabel, o
   if (error && !d) return <><Crumb kind={kind} label={backLabel} onBack={onBack} /><div className="err">{error}</div></>
   if (!d) return <><Crumb kind={kind} label={backLabel} onBack={onBack} /><Empty>Loading…</Empty></>
 
-  const client = d.people.contacts[0]
   const openRems = (d.remedials || []).filter((r) => !r.closed).length
   const badges = [
     // The stage, in the prototype's green (s6–s22); grey once closed.
@@ -89,7 +88,8 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, backLabel, o
           {[job.number, kind === 'remedial' ? job.address : (d.facts.site_address ? d.facts.site_address.split(/\n|,/)[0] : null), kind === 'remedial' ? job.name : job.postcode].filter(Boolean).join(' · ')}
         </h1>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button className="btn" disabled={!client} title={client ? `Open ${client.name}'s conversation` : 'No client contact is linked'} onClick={() => client && onOpenContact?.(client.id)}>Message client</button>
+          {/* No Message client: nothing in the hub sends or opens messages in
+              this version (James, 4 Dec) — the messaging is not ready. */}
           <button className="btn" onClick={() => setTab('time')}>Add time</button>
           {kind === 'project'
             ? <button className="btn" onClick={() => setLogging(true)}>Log remedial</button>

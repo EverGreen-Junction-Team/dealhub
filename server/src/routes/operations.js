@@ -42,7 +42,7 @@ import {
   KINDS, JOB_KINDS, CHILD_KINDS, JOB_FACTS, CHILD_FIELDS, OWNER_FIELDS,
   fieldMap, stagesOf, nextStage, findOption, toGhl, OpsValueError, templateSteps,
   nextJobNumber, nextRemedialNumber, parseHours, fromGhl, isTicked,
-  PEOPLE_FIELDS, missingPeople, peopleOptions
+  PEOPLE_FIELDS, missingPeople, peopleOptions, isPlaceholderOption
 } from '../services/opsSpec.js';
 import {
   shapeJob, readFacts, labelOf, isMine, isoDay, taskIsDone, isStepFor, stageComplete,
@@ -53,6 +53,7 @@ import {
   getSchemas, fullSync, syncState, installFor, syncRelationsFor, OpsSetupError
 } from '../services/opsSync.js';
 import { createRecord, updateRecord, deleteRecord, createRelation, deleteRelation, addFieldOption } from '../services/opsGhl.js';
+import { namesFor } from './audit.js';
 import {
   listRecords, getRow, upsertRecord, markDeleted, relationsOf, upsertRelation, deleteRelationRow, findByNumber
 } from '../services/opsStore.js';
@@ -371,9 +372,16 @@ operationsRouter.get('/overview', async (req, res, next) => {
     }));
     const in7 = isoDay(Date.now() + 7 * 864e5);
     const atRisk = lines.filter((l) => (l.state === 'waiting' || l.state === 'to_order') && l.neededBy && l.neededBy <= in7);
+    const readyRem = openRem.filter(isReadyToBook);
+    const remVisits = readyRem.length
+      ? visitsFor([...projects, ...remedials], await appointmentsForNumbers(req.locationId, readyRem.map((j) => j.number)))
+      : {};
+    const bookedRem = new Set(readyRem.filter((j) => remVisits[j.id]?.next).map((j) => j.id));
     const toBook = [
       ...lines.filter((l) => l.state === 'to_book').map((l) => ({ what: `${l.job.number} · ${l.item}`, job: l.job, kind: 'order' })),
-      ...openRem.filter(isReadyToBook).map((j) => ({ what: `${j.number} · ${j.name || 'Remedial'}`, job: brief(j), kind: 'remedial' }))
+      // Not one already booked: its stage stays Ready to book until moved by
+      // hand, but a visit on the calendar means it is no longer to book.
+      ...openRem.filter((j) => isReadyToBook(j) && !bookedRem.has(j.id)).map((j) => ({ what: `${j.number} · ${j.name || 'Remedial'}`, job: brief(j), kind: 'remedial' }))
     ];
 
     const jobsByNumber = new Map([...projects, ...remedials].filter((j) => j.number).map((j) => [j.number, j]));
@@ -408,7 +416,11 @@ operationsRouter.get('/overview', async (req, res, next) => {
         readyToBook: openRem.filter(isReadyToBook).length,
         clientUpdatesDue: updatesDue.length
       },
-      needsAttention: live.filter((j) => j.attention.length).map((j) => ({ job: brief(j), ...j.attention[0], more: j.attention.length - 1 })).slice(0, 12),
+      // The rest of a job's problems too, so "+N more" can open them in place.
+      needsAttention: live.filter((j) => j.attention.length).map((j) => ({
+        job: brief(j), ...j.attention[0], more: j.attention.length - 1,
+        others: j.attention.slice(1).map((x) => ({ type: x.type, problem: x.problem, deadlineLabel: x.deadlineLabel || '' }))
+      })).slice(0, 12),
       stillToBook: toBook.slice(0, 12),
       comingUp: appts.slice(0, 12),
       clientUpdates: updatesDue.slice(0, 12),
@@ -609,11 +621,19 @@ export function timelineGroup(row) {
   return 'client';
 }
 
+/** A note's moment: when it was added, unless its Date says another day. Pure. */
+export function noteTime(n) {
+  if (n.createdAt && (!n.date || String(n.createdAt).slice(0, 10) === String(n.date).slice(0, 10))) return new Date(n.createdAt).toISOString();
+  return n.date || n.createdAt || null;
+}
+
 /** An ops note and a time entry as timeline rows. Pure. */
 export function opsNoteRow(n) {
   return {
     id: `opsnote-${n.id}`, kind: 'note', subjectType: 'note', subjectId: n.id, channel: 'NOTE',
-    channelAccent: 'gold', channelIcon: 'sticky_note_2', ts: n.date || n.createdAt,
+    // When it was added, not midnight: Date holds a day only, so the note
+    // read 00:00. The day it is FOR still wins when it differs.
+    channelAccent: 'gold', channelIcon: 'sticky_note_2', ts: noteTime(n),
     senderName: n.by || 'Team', senderAccent: 'gold', contact: null,
     title: [n.title, n.type].filter(Boolean).join(' · ') || 'Note', body: n.facts?.note_body || null,
     color: null, pinned: false, attachments: [], readable: true, imported: false, manual: true,
@@ -632,73 +652,57 @@ export function opsTimeRow(t) {
   };
 }
 
-/**
- * A task as timeline rows: added, and done. Stage steps are left out — they
- * come and go with the stage, which has its own row. Pure.
- */
-export function opsTaskRows(t) {
-  if (t.step) return [];
-  const rows = [];
-  if (t.createdAt) rows.push({ id: `opstask-${t.id}`, channel: 'ACTIVITY', channelIcon: 'task_alt', ts: t.createdAt, event: true, eventLabel: 'Task added', body: [t.title, t.assignee, t.due ? `due ${t.due}` : null].filter(Boolean).join(' · '), attachments: [], readable: true, included: true });
-  const doneOn = t.done ? (t.facts?.completed_date || null) : null;
-  if (doneOn) rows.push({ id: `opstaskdone-${t.id}`, channel: 'ACTIVITY', channelIcon: 'check_circle', ts: doneOn, event: true, eventLabel: 'Task done', body: t.title, attachments: [], readable: true, included: true });
-  return rows;
-}
-
-/** When the job was made, as the timeline's first row. Pure. */
-export function createdRow(job) {
-  if (!job?.createdAt) return [];
-  return [{ id: `opscreated-${job.id}`, channel: 'ACTIVITY', channelIcon: 'add_circle', ts: job.createdAt, event: true,
-    eventLabel: job.kind === 'remedial' ? 'Remedial logged' : 'Project created', body: [job.number, job.name].filter(Boolean).join(' · '),
-    attachments: [], readable: true, included: true }];
-}
-
-/** A stage move from the audit log as a timeline row. Pure. */
-export function stageMoveRow(a, stages, nameOf = () => null) {
-  const b = a.body || {};
-  const to = b.outcome?.to || b.to || b.sent?.stage || null;
-  const from = b.outcome?.from || b.from || null;
-  if (!to) return null;
-  const label = (k) => (stages || []).find((st) => st.key === k)?.label || k;
-  const auto = /auto_advance$/.test(a.action);
-  return {
-    id: `opsstage-${a.id}`, channel: 'ACTIVITY', channelIcon: 'swap_horiz', ts: new Date(a.at).toISOString(), event: true,
-    eventLabel: auto ? 'Moved on by itself' : 'Stage moved',
-    body: [from ? `${label(from)} → ${label(to)}` : `To ${label(to)}`, auto ? 'every step was done' : nameOf(a.user_id)].filter(Boolean).join(' · '),
-    attachments: [], readable: true, included: true
-  };
-}
-
 operationsRouter.get('/jobs/:id/activity', async (req, res, next) => {
   try {
     const d = await jobDetail(req.locationId, req.session?.userId, req.params.id);
     const contacts = d.people.contacts;
     const rows = contacts.length ? await withTenant(req.locationId, async (client) =>
       (await client.query(TIMELINE_MESSAGES_SQL, [req.locationId, contacts.map((c) => c.id)])).rows) : [];
-    // Stage moves, from the audit log (the job record holds only where it is now).
-    const moves = await withTenant(req.locationId, async (client) => (await client.query(
-      `SELECT a.id, a.at, a.action, a.body, a.user_id, u.name AS user_name
-         FROM audit_log a
-         LEFT JOIN users u ON u.location_id = a.location_id AND u.user_id = a.user_id
-        WHERE a.location_id = $1 AND a.entity_id = $2 AND a.status < 400
-          AND (a.action LIKE '%.stage' OR a.action LIKE '%.auto_advance')
-        ORDER BY a.id DESC LIMIT 100`, [req.locationId, d.job.id]
-    )).rows).catch(() => []);
-    const names = new Map(moves.filter((m) => m.user_name).map((m) => [m.user_id, m.user_name]));
-    const stageRows = moves.map((m) => stageMoveRow(m, d.stages, (id) => names.get(id) || null)).filter(Boolean);
+    // The timeline is client emails coming in, notes and time logged —
+    // nothing else (James, 4 Dec). A note says who wrote it: its Written by,
+    // else whoever added it in the hub (the audit log), never just "Team".
+    const authors = await noteAuthors(req.locationId, d.notes);
     const messages = [
       ...rows.map((m) => messageTimelineRow(m, { locationId: req.locationId, contactId: contacts[0]?.id || null })),
-      ...d.notes.map(opsNoteRow),
-      ...d.time.map(opsTimeRow),
-      ...d.tasks.flatMap(opsTaskRows),
-      ...stageRows,
-      ...createdRow(d.job)
+      ...d.notes.map((n) => opsNoteRow({ ...n, by: authors.get(n.id) || (isPlaceholderOption({ label: n.by }) ? null : n.by) })),
+      ...d.time.map(opsTimeRow)
     ]
       .map((r) => ({ ...r, group: timelineGroup(r) }))
       .sort((a, b) => String(b.ts || '').localeCompare(String(a.ts || '')));
     res.json({ messages, contacts });
   } catch (err) { sendError(res, next, err, 'GET /api/ops/jobs/:id/activity', { locationId: req.locationId, id: req.params.id }); }
 });
+
+/**
+ * note id → the name to show as its author: Written by as a person's name
+ * (it holds a sign-in email), or, left blank, the user who added the note.
+ */
+async function noteAuthors(locationId, notes) {
+  const out = new Map();
+  if (!notes.length) return out;
+  const people = await subAccountUsers(locationId).catch(() => []);
+  const byEmail = new Map(people.filter((u) => u.email && u.name).map((u) => [u.email.toLowerCase(), u.name]));
+  const blank = [];
+  for (const n of notes) {
+    if (n.by && byEmail.has(String(n.by).toLowerCase())) out.set(n.id, byEmail.get(String(n.by).toLowerCase()));
+    else if (!n.by || isPlaceholderOption({ label: n.by })) blank.push(n.id);
+  }
+  if (!blank.length) return out;
+  const made = await withTenant(locationId, async (client) => (await client.query(
+    `SELECT DISTINCT ON (a.entity_id) a.entity_id, a.user_id, u.name
+       FROM audit_log a
+       LEFT JOIN users u ON u.location_id = a.location_id AND u.user_id = a.user_id
+      WHERE a.location_id = $1 AND a.entity_id = ANY($2) AND a.action LIKE '%.create' AND a.status < 400
+      ORDER BY a.entity_id, a.id`, [locationId, blank]
+  )).rows).catch(() => []);
+  const unnamed = [...new Set(made.filter((m) => m.user_id && !m.name).map((m) => m.user_id))];
+  const names = unnamed.length ? await namesFor(locationId, unnamed) : new Map();
+  for (const m of made) {
+    const name = m.name || names.get(m.user_id);
+    if (name) out.set(m.entity_id, name);
+  }
+  return out;
+}
 
 // ── People fields ────────────────────────────────────────────────────
 

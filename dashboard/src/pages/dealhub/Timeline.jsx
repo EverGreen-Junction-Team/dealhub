@@ -900,6 +900,9 @@ export default function Timeline({
   replyComposer = null,
   // Rendered at the foot of the card — the Deal Hub passes its composer.
   footer = null,
+  // What an empty timeline says will appear. The Operations hub's job
+  // timeline shows less than a deal's (emails, notes, time).
+  emptyHint = 'Messages, notes, tasks and stage changes will appear here as the deal progresses.',
   // Infinite scroll. `hasMore` says older rows exist on the server;
   // `onLoadMore` fetches the next older page (the caller appends it to
   // `messages`); `loadingMore` is true while it is in flight.
@@ -1179,7 +1182,7 @@ export default function Timeline({
               ? totalCount
                 ? `This deal has ${totalCount} ${totalCount === 1 ? 'row' : 'rows'}, but none match what you've selected above.`
                 : 'Try selecting fewer chips above.'
-              : 'Messages, notes, tasks and stage changes will appear here as the deal progresses.'
+              : emptyHint
           }
           action={filtersActive && onClearFilters ? (
             <button

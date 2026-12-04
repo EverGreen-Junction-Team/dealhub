@@ -203,7 +203,7 @@ function People({ d, job, after, onOpenContact }) {
       <button className="ib" onClick={() => { setContactId(null); setAdding(true) }}>Add person</button>
     </>}>
       {/* Linked in the CRM as well: the job's contact association. The
-          first contact is the client — Message client, booking and the
+          first contact is the client — booking and the
           Activity timeline all use them. */}
       <Dialog open={adding} title={`Add a person to ${job.number}`} saveLabel="Add" canSave={Boolean(contactId)} onClose={() => setAdding(false)}
         onSave={async () => {
@@ -214,7 +214,7 @@ function People({ d, job, after, onOpenContact }) {
         <Label text="Contact">
           <ContactPicker value={contactId} onChange={setContactId} exclude={contacts.map((c) => c.id)} autoFocus />
         </Label>
-        <p className="sub">The first person on the job is the client: Message client, booking and the Activity timeline use them.</p>
+        <p className="sub">The first person on the job is the client: booking and the Activity timeline use them.</p>
       </Dialog>
       <Dialog open={picking} title={company ? `Change the company on ${job.number}` : `Add a company to ${job.number}`} saveLabel={company ? 'Change' : 'Add'}
         canSave={Boolean(businessId) && businessId !== company?.id} onClose={() => setPicking(false)}
@@ -534,7 +534,7 @@ function FileLink({ value }) {
 
 // ── Activity (s12 / s21) ─────────────────────────────────────────────
 
-export function ActivityTab({ d, onOpenContact }) {
+export function ActivityTab({ d }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [filter, setFilter] = useState('all')
@@ -554,7 +554,6 @@ export function ActivityTab({ d, onOpenContact }) {
     return (data?.messages || []).map((m) => ({ ...m, toNames: (m.toIds || []).map((id) => nameById[id]).filter(Boolean) }))
   }, [data])
   const shown = all.filter((m) => filter === 'all' || m.group === filter)
-  const client = d.people.contacts[0]
   return (
     <div style={{ display: 'grid', gap: 12, minWidth: 0 }}>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -565,9 +564,9 @@ export function ActivityTab({ d, onOpenContact }) {
           { value: 'team', label: 'Team activity', n: all.filter((m) => m.group === 'team').length }
         ]} />
         <span style={{ flex: 1 }} />
-        {/* "Draft client update" went: it only opened the conversation, which
-            "Open conversation" under the timeline already does. A chase
-            reminder may replace it later. */}
+        {/* Nothing here sends, drafts or chases a message (James, 4 Dec):
+            no Draft client update, no reply bar. The timeline shows client
+            emails coming in, notes and time logged. */}
       </div>
       {error && <div className="err">{error}</div>}
       {!data ? <Card><Empty>Loading…</Empty></Card>
@@ -579,12 +578,7 @@ export function ActivityTab({ d, onOpenContact }) {
               totalCount={all.length}
               filtersActive={filter !== 'all'}
               onClearFilters={() => setFilter('all')}
-              footer={client && (
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', borderTop: '1px solid #ECEEF2', padding: '12px 16px' }}>
-                  <span className="muted" style={{ flex: 1 }}>Reply by email, WhatsApp or SMS from {client.name}'s conversation.</span>
-                  <button className="btn p" onClick={() => onOpenContact?.(client.id)}>Open conversation</button>
-                </div>
-              )}
+              emptyHint="Client emails, notes and time logged on this job will appear here."
             />
           )}
     </div>

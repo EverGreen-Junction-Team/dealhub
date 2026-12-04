@@ -282,3 +282,21 @@ test('closing a remedial says what is left; both designers are on its edit form'
   assert.match(readFileSync(new URL('../JobPage.jsx', import.meta.url), 'utf8'), /'No visit was booked\.'/)
   assert.match(tabs, /strip: \['remedial_name', 'person_in_charge', 'assigned_fitter', 'reason', 'cost_borne_by', 'project_manager', 'lead_designer', 'technical_designer'/)
 })
+
+test('nothing in the hub sends, drafts or chases a message (James, 4 Dec)', () => {
+  for (const f of readdirSync(new URL('../', import.meta.url)).filter((x) => x.endsWith('.jsx'))) {
+    const src = readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
+    for (const bad of [/>Message client</, />Open conversation</, />Draft client update</, />Chase</, /Reply by email/]) {
+      assert.doesNotMatch(src, bad, `${f}: ${bad}`)
+    }
+  }
+})
+
+test('Home: +N more opens the other problems; a booked remedial says so', async () => {
+  const over = readFileSync(new URL('../OverviewPage.jsx', import.meta.url), 'utf8')
+  assert.match(over, /\{openMore\.has\(i\) \? 'Show less' : `\+\$\{a\.more\} more`\}/)
+  const { remedialBadge, remedialBoardBadge } = await import('../remedialGroups.js')
+  assert.deepEqual(remedialBadge({ stageKey: 'ready_to_book', stageLabel: 'Ready to book', visit: '2026-12-07T13:00:00Z' }), { tone: 'ok', text: 'Visit booked 7 Dec' })
+  assert.deepEqual(remedialBoardBadge({ stageKey: 'ready_to_book', stageLabel: 'Ready to book', visit: '2026-12-07T13:00:00Z' }), { tone: 'ok', text: 'Booked 7 Dec' })
+  assert.deepEqual(remedialBadge({ stageKey: 'ready_to_book', stageLabel: 'Ready to book' }), { tone: 'wa', text: 'Ready to book' })
+})

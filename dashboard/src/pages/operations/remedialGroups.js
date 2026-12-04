@@ -39,6 +39,10 @@ export function groupByPostcode(list) {
   return [...m.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
 }
 
+// A remedial still at Ready to book but with a visit on the calendar: the
+// stage is only moved by hand, so the visit says it is booked (Blakes, 4 Dec).
+const visitDay = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Europe/London' })
+
 /**
  * A remedial's status chip, the same on the Overview, the Remedials list,
  * the Pipeline and a project's Remedials card (prototype s2/s4/s14):
@@ -46,8 +50,9 @@ export function groupByPostcode(list) {
  * "Ready to book" amber; a booked visit or a fix green; red for anything
  * late; otherwise the stage in grey.
  */
-export function remedialBadge({ stageKey = '', stageLabel = '', daysOpen = null, late = false }) {
+export function remedialBadge({ stageKey = '', stageLabel = '', daysOpen = null, late = false, visit = null }) {
   const s = `${stageKey} ${stageLabel}`
+  if (visit && /ready/i.test(s)) return { tone: 'ok', text: `Visit booked ${visitDay(visit)}` }
   if (/reported/i.test(s) && daysOpen != null) {
     return { tone: daysOpen >= 7 ? 'bad' : 'gr', text: daysOpen === 0 ? 'Logged today' : `Logged ${daysOpen} day${daysOpen === 1 ? '' : 's'}` }
   }
@@ -65,8 +70,9 @@ export function remedialBadge({ stageKey = '', stageLabel = '', daysOpen = null,
  * N days" as everywhere else. Only for a remedial with nothing needing
  * attention — one with a problem shows the problem.
  */
-export function remedialBoardBadge({ stageKey = '', stageLabel = '', daysOpen = null }) {
+export function remedialBoardBadge({ stageKey = '', stageLabel = '', daysOpen = null, visit = null }) {
   const s = `${stageKey} ${stageLabel}`
+  if (visit && /ready/i.test(s)) return { tone: 'ok', text: `Booked ${visitDay(visit)}` }
   if (/reported/i.test(s)) return remedialBadge({ stageKey, stageLabel, daysOpen })
   if (/to.?order/i.test(s)) return { tone: 'wa', text: 'Order today' }
   if (/ordered/i.test(s)) return { tone: 'ok', text: 'On track' }

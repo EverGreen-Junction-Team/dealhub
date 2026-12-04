@@ -13,7 +13,6 @@ import BusinessPickerModal from '../shared/BusinessPickerModal'
 import { usePagedList, useInfiniteScroll } from '../../hooks/usePagedList'
 import { useTabState } from '../../hooks/useTabState'
 import { viewNoteInTab, viewTaskInTab } from '../shared/viewInTab'
-import { useAuth } from '../../context/AuthContext'
 import { OwnerFilter, TagFilter } from '../shared/ListFilters'
 import ContactDetail from '../contacts/ContactDetail'
 import ContactCreatePanel from '../contacts/ContactCreatePanel'
@@ -115,34 +114,10 @@ export default function ContactsTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Owner defaults to the signed-in user, and a change sticks: `filters` is
-  // useTabState, so switching to All owners survives a tab switch and a reload
-  // rather than snapping back to Mine on every visit.
-  //
-  // Seeded once PER SESSION, not per mount.
-  //
-  // The second half of that sentence is the fix. The guard was a useRef, and
-  // the shell unmounts tabs — so coming back re-ran the seed. It then asked
-  // "is assignedTo undefined", which cannot tell "All owners" from "never
-  // chosen": the picker sends '' for All, the filter stores `|| undefined`,
-  // and JSON.stringify drops an undefined key from the saved snapshot.
-  //
-  // So picking All owners, visiting another tab and coming back put the rep
-  // back on their own contacts — which is exactly what this comment used to
-  // promise would not happen. Remembering that we seeded, rather than
-  // inferring it from the value, is what tells the two apart.
-  // Same block in DealsTab.
-  const { session } = useAuth()
-  const [ownerSeeded, setOwnerSeeded] = useTabState('contacts', 'ownerSeeded', false)
-  useEffect(() => {
-    if (ownerSeeded) return
-    if (!session?.user?.id) return
-    setOwnerSeeded(true)
-    if (filters.assignedTo === undefined) {
-      setFilters({ ...filters, assignedTo: session.user.id })
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session])
+  // ALL OWNERS by default (decided 4 Dec 2026). It used to start on the
+  // signed-in user's own contacts, so a list with contacts showed 0 for
+  // anyone who owned none, and read as empty. Deals keeps its Mine default.
+  // A chosen owner still sticks: `filters` is useTabState.
 
   const fetchPage = useCallback(
     ({ cursor }) => contactsAPI.list({

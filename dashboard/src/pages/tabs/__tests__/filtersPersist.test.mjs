@@ -94,7 +94,7 @@ t('the owner seed is remembered, not re-run on every mount', () => {
   //
   // So the fact of having seeded has to be REMEMBERED. Inferring it from the
   // value is what could not work.
-  for (const [name, src] of [['deals', deals], ['contacts', contacts]]) {
+  for (const [name, src] of [['deals', deals]]) {
     assert.match(
       src, new RegExp(`useTabState\\('${name}',\\s*'ownerSeeded'`),
       `${name} must remember that it seeded the owner`
@@ -110,9 +110,14 @@ t('the seed still only fills an owner nobody has chosen', () => {
   // The guard that stops it overwriting a real choice has to stay. Without
   // it, a first mount in a session would stamp the signed-in user over a
   // restored filter or an applied saved view.
-  for (const src of [deals, contacts]) {
+  for (const src of [deals]) {
     assert.match(src, /if \(filters\.assignedTo === undefined\)/)
   }
+})
+
+t('Contacts starts on All owners (4 Dec 2026); Deals keeps Mine', () => {
+  assert.ok(!/ownerSeeded/.test(contacts), 'contacts must not seed the signed-in owner')
+  assert.ok(/ownerSeeded/.test(deals), 'deals still seeds Mine')
 })
 
 console.log('the view switchers')

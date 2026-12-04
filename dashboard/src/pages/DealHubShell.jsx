@@ -599,6 +599,9 @@ export default function DealHubShell() {
                 )}
               </button>
               {t.id === 'home' && backButton}
+              {/* A rule after the two hubs (Deal hub, Operations hub), so
+                  the places to work read apart from the sections after them. */}
+              {t.id === OPS_HUB.id && <span aria-hidden style={{ alignSelf: 'center', width: 1, height: 22, margin: '0 4px', background: 'var(--border-strong)' }} />}
               </React.Fragment>
             )
           })}

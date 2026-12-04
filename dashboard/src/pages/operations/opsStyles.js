@@ -4,6 +4,10 @@
 // .row>*{min-width:0}: every row is its own grid, so its cells may not grow
 // past their minmax(0,…) columns — that is what keeps a list's rows lined up
 // whatever one cell holds (a long address used to shift a whole row).
+// .scroll (a wide table that may scroll sideways) has 10px of room each
+// side, so that band does not overflow it and show a scrollbar on a table
+// that fits; its scrollbar is thin and grey, not the page's teal (which
+// every scroll box inherits from html's scrollbar-color).
 // .rh, a list's column headers: a light band, uppercase, so they read as
 // headers and not as one more line of the card's grey subtitle. Its negative
 // margin keeps the words in line with the rows' while the band runs wider.
@@ -65,7 +69,7 @@ export const OPS2_CSS = `
 .ops2 .kd:hover{border-color:#3D7B5E}
 .ops2 .kd strong{font-size:13px}
 .ops2 .kd span.m{color:#5B6370;font-size:11.5px}
-.ops2 .scroll{overflow-x:auto}
+.ops2 .scroll{overflow-x:auto;margin:0 -10px;padding:0 10px;scrollbar-width:thin;scrollbar-color:#C9CED6 transparent}
 .ops2 .lbl{font-size:11.5px;color:#5B6370;margin:0 0 2px 0}
 .ops2 .val{font-size:14px;color:#1B1F24;margin:0;font-weight:600;overflow-wrap:anywhere}
 .ops2 .col{display:flex;flex-direction:column;gap:16px;min-width:0}

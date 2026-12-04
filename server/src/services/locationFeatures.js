@@ -16,6 +16,16 @@ import { writeAuditRow } from './auditLog.js';
 // (lostDealTasks.js). A sub-account switch: no user list.
 export const FEATURES = ['operations', 'audit', 'lost_tasks'];
 
+// Features ON in every sub-account that has no row for them, including one
+// installed later. A row still wins: `--off` switches one sub-account off.
+export const ON_BY_DEFAULT = new Set(['lost_tasks']);
+
+/** Pure: the row that applies — the stored one, or the default when there is none. */
+export function effectiveRow(feature, row) {
+  if (row) return row;
+  return ON_BY_DEFAULT.has(feature) ? { feature, enabled: true, user_ids: [] } : null;
+}
+
 // Features that are only ever for NAMED people. The audit log shows who
 // changed what across the whole sub-account, so an empty user list means
 // NOBODY, not everyone — switching it on without names cannot open it up.
@@ -40,7 +50,7 @@ export async function featuresFor(locationId, userId) {
     return r;
   });
   const byFeature = new Map(rows.map((r) => [r.feature, r]));
-  return Object.fromEntries(FEATURES.map((f) => [f, featureAllows(byFeature.get(f), userId)]));
+  return Object.fromEntries(FEATURES.map((f) => [f, featureAllows(effectiveRow(f, byFeature.get(f)), userId)]));
 }
 
 export async function hasFeature(locationId, feature, userId) {

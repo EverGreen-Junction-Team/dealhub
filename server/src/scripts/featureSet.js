@@ -17,7 +17,7 @@
 
 import 'dotenv/config';
 import { pool, withTenant } from '../db.js';
-import { FEATURES, NAMED_USERS_ONLY, setFeature, getFeatureRow } from '../services/locationFeatures.js';
+import { FEATURES, NAMED_USERS_ONLY, ON_BY_DEFAULT, setFeature, getFeatureRow } from '../services/locationFeatures.js';
 
 const argv = process.argv.slice(2);
 const arg = (name) => { const i = argv.indexOf(name); return i > -1 ? argv[i + 1] : undefined; };
@@ -82,7 +82,7 @@ async function usersAcross(locations) {
 async function one(locationId, feature, resolved) {
   if (has('--show')) {
     const row = await getFeatureRow(locationId, feature);
-    console.log(row ? `${locationId}: ${feature} ${row.enabled ? 'ON' : 'OFF'} users=[${row.user_ids.join(', ')}]` : `${locationId}: ${feature} no row — off`);
+    console.log(row ? `${locationId}: ${feature} ${row.enabled ? 'ON' : 'OFF'} users=[${row.user_ids.join(', ')}]` : `${locationId}: ${feature} no row — ${ON_BY_DEFAULT.has(feature) ? 'ON by default' : 'off'}`);
     return;
   }
   const off = has('--off');

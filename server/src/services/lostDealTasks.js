@@ -16,8 +16,9 @@
 // its linked deals) — never every task on the contact. A task also linked
 // to another deal that is still open is left alone: that deal still needs it.
 //
-// SWITCH. Per sub-account: `npm run feature -- <locationId> lost_tasks --everyone`.
-// Off until switched on.
+// SWITCH. ON in every sub-account by default, including ones installed
+// later (locationFeatures ON_BY_DEFAULT). To stop it in one:
+// `npm run feature -- <locationId> lost_tasks --off`.
 //
 // Completed through GHL (the same call as ticking the box), so GHL and Deal
 // Hub agree. Each one is in the audit log as "Closed automatically" with no

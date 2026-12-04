@@ -19,7 +19,7 @@ process.env.SESSION_JWT_SECRET ||= 'stub-secret-value-long-enough';
 
 const { becameLost, completeTasksOfLostDeal, OPEN_TASKS_SQL, MAX_TASKS_PER_DEAL, FEATURE } =
   await import('../lostDealTasks.js');
-const { FEATURES, featureAllows } = await import('../locationFeatures.js');
+const { FEATURES, featureAllows, effectiveRow } = await import('../locationFeatures.js');
 
 const here = dirname(fileURLToPath(import.meta.url));
 const writer = readFileSync(join(here, '..', 'stageHistoryWriter.js'), 'utf8');
@@ -160,9 +160,20 @@ await t('the prior status is read under the per-deal lock, before the row is ove
 
 console.log('the switch');
 
-await t('lost_tasks is a feature, off without a row, on for the sub-account with --everyone', () => {
+await t('lost_tasks is ON in a sub-account with no row (every one, and any installed later)', () => {
   assert.equal(FEATURE, 'lost_tasks');
   assert.ok(FEATURES.includes('lost_tasks'));
+  assert.equal(featureAllows(effectiveRow('lost_tasks', null), null), true);
+  assert.equal(featureAllows(effectiveRow('lost_tasks', undefined), 'anyUser'), true);
+});
+
+await t('--off for one sub-account still switches it off there', () => {
+  assert.equal(featureAllows(effectiveRow('lost_tasks', { feature: 'lost_tasks', enabled: false, user_ids: [] }), null), false);
+});
+
+await t('the other features stay off without a row (operations, audit)', () => {
+  assert.equal(featureAllows(effectiveRow('operations', null), 'u1'), false);
+  assert.equal(featureAllows(effectiveRow('audit', null), 'u1'), false);
   assert.equal(featureAllows(null, null), false);
   assert.equal(featureAllows({ feature: 'lost_tasks', enabled: true, user_ids: [] }, null), true);
   assert.equal(featureAllows({ feature: 'lost_tasks', enabled: false, user_ids: [] }, null), false);

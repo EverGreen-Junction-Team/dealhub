@@ -39,6 +39,9 @@ for (const f of routeFiles) {
   if (!src.includes('getActiveInstall')) continue;
   // webhooks.js uses allowDead and never refuses a write, so it needs none.
   if (f === 'webhooks.js') continue;
+  // audit.js only reads it to turn user ids into names (namesFor), and
+  // leaves the ids as they are without one: it never refuses anything.
+  if (f === 'audit.js') continue;
   t(`${f} calls explainInactiveInstall`, src.includes('explainInactiveInstall'));
   t(`${f} imports it`, /import \{[^}]*explainInactiveInstall[^}]*\} from '\.\.\/services\/ghlClient\.js'/.test(src));
 }

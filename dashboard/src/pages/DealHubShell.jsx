@@ -132,7 +132,8 @@ const SALES_MENU_WITH_OPS = VISIBLE_TABS.flatMap((t) => (t.id === 'hub' ? [t, OP
 // (`npm run feature -- <loc> audit --users …`). The server refuses
 // /api/audit for anyone else. Sits before Control panel in BOTH menus — the
 // Deal hub's and the Operations hub's — and, like Control panel, keeps
-// whichever menu you opened it from (it covers both hubs).
+// whichever menu you opened it from. Each menu's shows that hub's changes
+// only (AuditLogTab's `hub`).
 const AUDIT_TAB = { id: 'audit', label: 'Audit log', icon: 'history' }
 TABS.push(AUDIT_TAB)
 const withAudit = (menu, on) => (on
@@ -755,6 +756,8 @@ export default function DealHubShell() {
         )}
         {auditOn && activeTab === 'audit' && (
           <AuditLogTab
+            key={opsMenu ? 'operations' : 'deal_hub'}
+            hub={opsMenu ? 'operations' : 'deal_hub'}
             onOpenDeal={openDeal}
             onOpenContact={openContact}
             onOpenBusiness={openBusiness}

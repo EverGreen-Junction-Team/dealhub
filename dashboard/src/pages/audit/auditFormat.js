@@ -30,27 +30,20 @@ export const OPS_TYPE_OPTIONS = [
   { value: 'ops:other', label: 'AI questions, syncs & settings' }
 ]
 
-// What the Type filter shows: two main types, Deal Hub and the Operations
-// hub, each with its own record types under it.
-export const TYPE_GROUPS = [
-  { value: '', label: 'All types' },
-  {
-    label: 'Deal Hub',
-    options: TYPE_OPTIONS.filter((t) => t.value && t.value !== 'operations').map(({ value, label }) => ({ value, label }))
-  },
-  {
-    label: 'Operations hub',
-    options: [{ value: 'operations', label: 'Everything in the Operations hub' }, ...OPS_TYPE_OPTIONS]
-  }
-]
+// Each hub has its own audit log: opened from the Deal Hub menu it lists
+// Deal Hub changes only, from the Operations hub menu only that hub's. The
+// Type filter lists that hub's record types, nothing from the other one.
+// `hub` is the server's `hub` filter (routes/audit.js).
+export const HUBS = {
+  deal_hub: { label: 'Deal Hub', idHint: 'Paste a deal, contact… id' },
+  operations: { label: 'Operations hub', idHint: 'Paste a project, remedial… id' }
+}
 
-/** The Type filter's closed label: "Operations hub · Projects", so a sub-type says whose it is. */
-export function typeFilterLabel(value) {
-  if (!value) return 'All types'
-  if (value === 'operations') return 'Operations hub'
-  const ops = OPS_TYPE_OPTIONS.find((t) => t.value === value)
-  if (ops) return `Operations hub · ${ops.label}`
-  return (TYPE_OPTIONS.find((t) => t.value === value) || {}).label || value
+export function typeOptionsFor(hub) {
+  const own = hub === 'operations'
+    ? OPS_TYPE_OPTIONS
+    : TYPE_OPTIONS.filter((t) => t.value && t.value !== 'operations').map(({ value, label }) => ({ value, label }))
+  return [{ value: '', label: 'All types' }, ...own]
 }
 
 export const KIND_OPTIONS = [

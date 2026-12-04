@@ -6,12 +6,14 @@ import { OwnerFilter, ALL, UNASSIGNED, useUsers } from '../shared/ListFilters'
 import { Shell, LabelledControl, StateMessage, LoadMore, relativeTime } from '../shared/ListChrome'
 import { auditAPI } from '../../api/audit'
 import {
-  TYPE_GROUPS, typeFilterLabel, KIND_OPTIONS, WHEN_OPTIONS, KIND_STYLE,
+  HUBS, typeOptionsFor, KIND_OPTIONS, WHEN_OPTIONS, KIND_STYLE,
   fromFor, kindOf, actionLabel, typeName, typeIcon, changesOf
 } from '../audit/auditFormat'
 
-// AUDIT LOG — every change made through Deal Hub and the Operations hub,
-// with who made it (server: services/auditLog.js, routes/audit.js).
+// AUDIT LOG — every change made through one hub, with who made it (server:
+// services/auditLog.js, routes/audit.js). Each hub has its own: `hub` is
+// 'deal_hub' or 'operations', from the menu it was opened from, and the
+// list, the Type filter and the heading are that hub's only.
 //
 // Shown only to the people the 'audit' feature names for this sub-account
 // (session.features.audit). The server refuses everyone else, so the tab
@@ -24,8 +26,12 @@ const ukTime = (iso) => new Date(iso).toLocaleString('en-GB', {
 
 const selectProps = { popupClassName: 'pp-menu', styles: { root: { height: 34 } } }
 
-export default function AuditLogTab({ onOpenDeal, onOpenContact, onOpenBusiness }) {
-  const [type, setType] = useTabState('audit', 'type', '')
+export default function AuditLogTab({ hub = 'deal_hub', onOpenDeal, onOpenContact, onOpenBusiness }) {
+  const own = HUBS[hub] ? hub : 'deal_hub'
+  const typeOptions = useMemo(() => typeOptionsFor(own), [own])
+  // The Type is remembered per hub; one from the other hub's list is dropped.
+  const [savedType, setType] = useTabState('audit', `type:${own}`, '')
+  const type = typeOptions.some((t) => t.value === savedType) ? savedType : ''
   const [kind, setKind] = useTabState('audit', 'kind', '')
   const [person, setPerson] = useTabState('audit', 'person', ALL)
   const [when, setWhen] = useTabState('audit', 'when', '30')
@@ -39,14 +45,15 @@ export default function AuditLogTab({ onOpenDeal, onOpenContact, onOpenBusiness 
 
   const fetchPage = useCallback(({ cursor }) => auditAPI.list({
     limit: 50, cursor,
+    hub: own,
     type: type || undefined,
     kind: kind || undefined,
     userId: person === UNASSIGNED ? 'none' : (person || undefined),
     from: fromFor(when),
     entityId: recordId.trim() || undefined
-  }), [type, kind, person, when, recordId])
+  }), [own, type, kind, person, when, recordId])
   const { items, error, hasMore, loadingMore, loading, loadMore } =
-    usePagedList({ fetchPage, key: 'entries', deps: [type, kind, person, when, recordId] })
+    usePagedList({ fetchPage, key: 'entries', deps: [own, type, kind, person, when, recordId] })
   const sentinelRef = useInfiniteScroll(loadMore, { enabled: hasMore && !loadingMore })
   const entries = items || []
 
@@ -64,7 +71,7 @@ export default function AuditLogTab({ onOpenDeal, onOpenContact, onOpenBusiness 
           background: 'var(--audit-header)', borderBottom: '1px solid var(--audit-header-border)'
         }}>
           <span className="ms" style={{ fontSize: 19, color: '#fff' }}>history</span>
-          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600, color: '#fff' }}>Audit log</h2>
+          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600, color: '#fff' }}>Audit log · {HUBS[own].label}</h2>
           <span style={{ marginLeft: 'auto', fontSize: 13, color: 'rgba(255,255,255,.85)' }}>
             Who changed what, and when · UK time
           </span>
@@ -75,7 +82,7 @@ export default function AuditLogTab({ onOpenDeal, onOpenContact, onOpenBusiness 
           background: 'var(--gray-100)', borderBottom: '1px solid var(--border-default)'
         }}>
           <LabelledControl label="Type">
-            <Select aria-label="Type" value={type} onChange={setType} options={TYPE_GROUPS} labelRender={(o) => typeFilterLabel(o?.value)} popupMatchSelectWidth={false} style={{ width: 250 }} {...selectProps} />
+            <Select aria-label="Type" value={type} onChange={setType} options={typeOptions} popupMatchSelectWidth={false} style={{ width: 230 }} {...selectProps} />
           </LabelledControl>
           <LabelledControl label="Action">
             <Select aria-label="Action" value={kind} onChange={setKind} options={KIND_OPTIONS} style={{ width: 180 }} {...selectProps} />
@@ -91,7 +98,7 @@ export default function AuditLogTab({ onOpenDeal, onOpenContact, onOpenBusiness 
               aria-label="Record ID"
               value={recordId}
               onChange={(e) => setRecordId(e.target.value)}
-              placeholder="Paste a deal, contact… id"
+              placeholder={HUBS[own].idHint}
               style={{
                 width: 230, height: 34, boxSizing: 'border-box', padding: '0 12px',
                 border: '1px solid var(--border-strong)', borderRadius: 'var(--radius-md)',

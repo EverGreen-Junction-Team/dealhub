@@ -546,6 +546,12 @@ export default function DealHubShell() {
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {withAudit(opsMenu ? OPS_MENU : (opsOn ? SALES_MENU_WITH_OPS : VISIBLE_TABS), auditOn).map((t) => {
             const active = activeTab === t.id
+            // TWO LEVELS. The hub you are in (Operations hub on Projects,
+            // Tasks, Control panel opened from it…; Deal hub on Contacts,
+            // Deals…) stays marked — a pale green chip — while the page you
+            // are on is the solid one. Home belongs to neither.
+            const parentHub = activeTab === 'home' ? null : (opsMenu ? OPS_HUB.id : (opsOn ? 'hub' : null))
+            const inHub = !active && t.id === parentHub
             // Location-wide count on each section chip. Deal-hub + Control
             // centre chips don't have a meaningful total, so we skip them.
             const countMap = {
@@ -566,14 +572,14 @@ export default function DealHubShell() {
                   display: 'inline-flex', alignItems: 'center', gap: 7,
                   cursor: 'pointer',
                   height: 34, padding: '0 14px',
-                  border: active
+                  border: active || inHub
                     ? '1px solid var(--brand-primary)'
                     : '1px solid var(--border-strong)',
                   borderRadius: 'var(--radius-pill)',
-                  background: active ? 'var(--brand-primary)' : '#fff',
-                  color: active ? '#fff' : 'var(--text-body)',
+                  background: active ? 'var(--brand-primary)' : inHub ? '#E2EFE8' : '#fff',
+                  color: active ? '#fff' : inHub ? 'var(--brand-primary)' : 'var(--text-body)',
                   fontFamily: 'var(--font-sans)',
-                  fontSize: 'var(--text-md)', fontWeight: active ? 600 : 400,
+                  fontSize: 'var(--text-md)', fontWeight: active || inHub ? 600 : 400,
                   transition: 'all 0.15s ease-out'
                 }}
               >

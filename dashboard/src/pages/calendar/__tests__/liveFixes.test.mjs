@@ -330,3 +330,23 @@ test('a refused drag offers Move anyway, once, with the override', () => {
   assert.match(tab, /if \(err\?\.data\?\.canOverride === true && !patch\.ignoreAvailability\)/)
   assert.match(tab, /handleMoveRef\.current\?\.\(appointment, \{ \.\.\.patch, ignoreAvailability: true \}\)/)
 })
+
+test('Reschedule: a form for the day, start, length and person, sent like a drag', async () => {
+  const { reschedulePatch, lengthLabel } = await import('../reschedule.js')
+  const zone = 'Europe/London'
+  const a = { startsAt: '2026-12-07T14:00:00Z', endsAt: '2026-12-07T14:30:00Z', assignedUserId: 'U1' }
+  // Nothing changed: nothing sent.
+  assert.deepEqual(reschedulePatch(a, { day: '2026-12-07', minutes: 14 * 60, length: 30, userId: 'U1' }, zone), {})
+  // Longer: new times, same person (not sent).
+  assert.deepEqual(reschedulePatch(a, { day: '2026-12-07', minutes: 13 * 60, length: 120, userId: 'U1' }, zone),
+    { startTime: '2026-12-07T13:00:00Z', endTime: '2026-12-07T15:00:00Z' })
+  // Another person only.
+  assert.deepEqual(reschedulePatch(a, { day: '2026-12-07', minutes: 14 * 60, length: 30, userId: 'U2' }, zone), { assignedUserId: 'U2' })
+  assert.equal(lengthLabel(90), '1½ hrs')
+  assert.equal(lengthLabel(480), '8 hrs (full day)')
+  assert.equal(lengthLabel(45), '45 min')
+  const card = readFileSync(new URL('../AppointmentCard.jsx', import.meta.url), 'utf8')
+  assert.match(card, /label: 'Reschedule…', onClick: \(\) => onReschedule\(whole\)/)
+  const tab = readFileSync(new URL('../../tabs/CalendarTab.jsx', import.meta.url), 'utf8')
+  assert.match(tab, /onSave=\{handleMove\}/)
+})

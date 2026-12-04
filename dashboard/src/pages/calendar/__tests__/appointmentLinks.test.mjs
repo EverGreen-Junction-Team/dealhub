@@ -27,7 +27,8 @@ test('the links act on the WHOLE booking, not a multi-day piece', () => {
 
 test('both grids pass the handler through to the card', () => {
   for (const src of [timeGrid, board]) {
-    assert.match(src, /onSetStatus, onOpenLinks, onBookAt/)
+    assert.match(src, /onSetStatus, onOpenLinks, onReschedule, onBookAt/)
+    assert.match(src, /onReschedule=\{onReschedule\}/)
     assert.match(src, /onOpenLinks=\{onOpenLinks\}/)
   }
   assert.equal((tab.match(/onOpenLinks=\{setLinksFor\}/g) || []).length, 2)

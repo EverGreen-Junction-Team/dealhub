@@ -11,6 +11,7 @@ import { calendarIndex, calendarOf } from '../calendar/calendarColours'
 import { overlayPending } from '../calendar/pendingWrites'
 import BookAppointment from '../calendar/BookAppointment'
 import AppointmentLinks from '../calendar/AppointmentLinks'
+import RescheduleAppointment from '../calendar/RescheduleAppointment'
 import { appointmentsAPI } from '../../api/appointments'
 import { boardZone } from '../../utils/calendarTime'
 import { Shell, StateMessage } from '../shared/ListChrome'
@@ -257,6 +258,7 @@ export default function CalendarTab({
   const [booking, setBooking] = useState(null)
   // The appointment whose deal-and-records dialog is open.
   const [linksFor, setLinksFor] = useState(null)
+  const [rescheduling, setRescheduling] = useState(null)
   // The slot the open booking card is currently aiming at, so the grid can
   // draw it. Separate from `booking`, which is where the rep CLICKED and
   // never changes — this one follows the card's own date, time and
@@ -1040,6 +1042,7 @@ export default function CalendarTab({
           onMove={handleMove}
           onSetStatus={handleSetStatus}
           onOpenLinks={setLinksFor}
+          onReschedule={setRescheduling}
           onBookAt={setBooking}
           draft={draft}
           topRef={toolbarRef}
@@ -1061,6 +1064,7 @@ export default function CalendarTab({
           onMove={handleMove}
           onSetStatus={handleSetStatus}
           onOpenLinks={setLinksFor}
+          onReschedule={setRescheduling}
           onBookAt={setBooking}
           draft={draft}
         />
@@ -1081,6 +1085,16 @@ export default function CalendarTab({
           // The install schedule books for a job: it asks which job and
           // which visit, and writes the title the model asks for.
           jobs={install ? jobs : null}
+        />
+      )}
+
+      {rescheduling && (
+        <RescheduleAppointment
+          appointment={rescheduling}
+          zone={zone}
+          resources={data.resources || []}
+          onSave={handleMove}
+          onClose={() => setRescheduling(null)}
         />
       )}
 

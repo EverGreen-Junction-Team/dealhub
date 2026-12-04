@@ -47,7 +47,7 @@ export default function TimeGrid({
   // Map(calendarId → colour) from calendarColours.js: each booking is drawn
   // in its calendar's colour.
   calendarColours = null,
-  onOpenDeal, onMove, onSetStatus, onOpenLinks, onBookAt, busyIds,
+  onOpenDeal, onMove, onSetStatus, onOpenLinks, onReschedule, onBookAt, busyIds,
   // The slot currently being booked, if the card is open: see DraftSlot.
   draft,
   // The sticky toolbar above. The grid's height is the room below it, and
@@ -676,6 +676,7 @@ export default function TimeGrid({
                     onOpenDeal={onOpenDeal}
                     onSetStatus={onSetStatus}
                     onOpenLinks={onOpenLinks}
+                    onReschedule={onReschedule}
                     showOwner
                     accent={colourOfAppointment(calendarColours, item._whole || item)}
                     onDragStart={(appointment, grabOffset) => {

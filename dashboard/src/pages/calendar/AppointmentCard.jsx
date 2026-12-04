@@ -54,6 +54,7 @@ export default function AppointmentCard({
   onOpenDeal, onDragStart, onSetStatus, busy,
   // Opens the deal-and-records dialog (AppointmentLinks) for this booking.
   onOpenLinks,
+  onReschedule,
   // Week and day views mix every rep together, so the card has to say
   // WHOSE it is. On the resource board the column already says that, and
   // repeating it on every card would be noise.
@@ -170,6 +171,10 @@ export default function AppointmentCard({
       label: whole.dealId ? 'Change deal or records…' : 'Link a deal or record…',
       onClick: () => onOpenLinks(whole)
     })
+  }
+  // The time, length and person in a form — dragging was the only way.
+  if (!isBlocked && !cancelled && onReschedule) {
+    menuActions.push({ key: 'reschedule', label: 'Reschedule…', onClick: () => onReschedule(whole) })
   }
   if (menuActions.length && statusActions.length) menuActions.push({ type: 'divider', key: 'div' })
   menuActions.push(...statusActions)

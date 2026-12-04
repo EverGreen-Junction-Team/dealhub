@@ -48,7 +48,7 @@ function dayList(from, days) {
 
 export default function ResourceBoard({
   appointments, resources, zone, fromDay, days = 1,
-  onOpenDeal, onMove, onSetStatus, onOpenLinks, onBookAt, busyIds,
+  onOpenDeal, onMove, onSetStatus, onOpenLinks, onReschedule, onBookAt, busyIds,
   hideEmpty = false,
   // Map(calendarId → colour). The card is its calendar's colour here too —
   // status is still struck through / spelled out on the card itself.
@@ -592,6 +592,7 @@ export default function ResourceBoard({
                           onOpenDeal={onOpenDeal}
                           onSetStatus={onSetStatus}
                           onOpenLinks={onOpenLinks}
+                          onReschedule={onReschedule}
                           accent={colourOfAppointment(calendarColours, item._whole || item)}
                           onDragStart={(appointment, grabOffset) => {
                             dragging.current = { appointment, grabOffset }

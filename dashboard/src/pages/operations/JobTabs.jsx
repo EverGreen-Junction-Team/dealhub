@@ -38,7 +38,7 @@ const Kv = ({ k, v }) => <div className="kv"><span>{k}</span><span style={{ text
 
 // ── Overview (s6 / s15) ──────────────────────────────────────────────
 
-export function OverviewTab({ d, job, kind, meta, after, say, setTab, edit, show, onOpenJob, onLogRemedial }) {
+export function OverviewTab({ d, job, kind, meta, after, say, setTab, edit, show, onOpenJob, onOpenContact, onLogRemedial }) {
   const [busy, setBusy] = useState(null)
   const toggle = async (t) => {
     if (!t.done && !(await confirmDone({ ...t, step: true, job: { kind } }))) return
@@ -151,7 +151,7 @@ export function OverviewTab({ d, job, kind, meta, after, say, setTab, edit, show
           </Card>
         )}
 
-        <People d={d} job={job} after={after} />
+        <People d={d} job={job} after={after} onOpenContact={onOpenContact} />
 
         {kind === 'project' ? (
           <Card title="Specification" actions={<button className="ib" onClick={() => edit({ title: 'Specification', fields: sets.spec })}>Edit</button>}>
@@ -177,7 +177,7 @@ export function OverviewTab({ d, job, kind, meta, after, say, setTab, edit, show
   )
 }
 
-function People({ d, job, after }) {
+function People({ d, job, after, onOpenContact }) {
   const { contacts, companies, opportunity } = d.people
   const [adding, setAdding] = useState(false)
   const [contactId, setContactId] = useState(null)
@@ -209,7 +209,7 @@ function People({ d, job, after }) {
         <Label text="Contact">
           <ContactPicker value={contactId} onChange={setContactId} exclude={contacts.map((c) => c.id)} autoFocus />
         </Label>
-        <p className="sub">Their role (client, architect, contractor…) is the contact's own type in Deal Hub.</p>
+        <p className="sub">The first person on the job is the client: Message client, booking and the Activity timeline use them.</p>
       </Dialog>
       <Dialog open={picking} title={company ? `Change the company on ${job.number}` : `Add a company to ${job.number}`} saveLabel={company ? 'Change' : 'Add'}
         canSave={Boolean(businessId) && businessId !== company?.id} onClose={() => setPicking(false)}
@@ -223,8 +223,20 @@ function People({ d, job, after }) {
       </Dialog>
       <div>
         {contacts.length === 0 && !company && !opportunity && <Empty>No contacts or company linked in your CRM.</Empty>}
+        {/* Client (the first) or Contact: the CRM's own contact type is only
+            Lead or Customer, which said nothing about their part in the job. */}
         {contacts.map((c, i) => (
-          <Kv key={c.id} k={`${c.role || (i === 0 ? 'Client' : 'Contact')} · ${c.name}`} v={c.phone || c.email || '–'} />
+          <div key={c.id} className="kv" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <span>{i === 0 ? 'Client' : 'Contact'} · {onOpenContact
+              ? <button type="button" className="link" style={{ fontWeight: 600 }} title={`Open ${c.name}`} onClick={() => onOpenContact(c.id)}>{c.name}</button>
+              : c.name}<span className="muted">{c.phone || c.email ? ` · ${c.phone || c.email}` : ''}</span></span>
+            <button className="del" aria-label={`Remove ${c.name} from ${job.number}`} onClick={() => opsConfirm({
+              title: `Remove ${c.name} from ${job.number}?`,
+              content: i === 0 && contacts.length > 1 ? `They stay in your CRM. ${contacts[1].name} becomes the client.` : 'They stay in your CRM; only their link to this job goes.',
+              okText: 'Remove', danger: true,
+              onOk: async () => { await opsAPI.unlinkContact(job.id, c.id); await after('Removed')() }
+            })}>Remove</button>
+          </div>
         ))}
         {company && (
           <div className="kv" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
@@ -548,7 +560,9 @@ export function ActivityTab({ d, onOpenContact }) {
           { value: 'team', label: 'Team activity', n: all.filter((m) => m.group === 'team').length }
         ]} />
         <span style={{ flex: 1 }} />
-        {client && <button className="ib" onClick={() => onOpenContact?.(client.id)}>Draft client update</button>}
+        {/* "Draft client update" went: it only opened the conversation, which
+            "Open conversation" under the timeline already does. A chase
+            reminder may replace it later. */}
       </div>
       {error && <div className="err">{error}</div>}
       {!data ? <Card><Empty>Loading…</Empty></Card>

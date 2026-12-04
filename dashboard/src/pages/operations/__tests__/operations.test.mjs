@@ -69,7 +69,11 @@ test('the dashboard calls only routes the server has', () => {
     // /api/ops/jobs/${enc(id)}/activity → /jobs/:id/activity
     const pathOnly = p.replace('/api/ops', '').replace(/\$\{enc\(\w+\)\}/g, ':id').replace(/\$\{kind\}/, ':childPath(tasks|notes|orders|time)')
     const shapes = [pathOnly, pathOnly.replace(':id', ':childId'), pathOnly.replace(':id', ':kind')]
-    return shapes.some((s) => route.includes(`operationsRouter.${method}('${s}'`))
+    if (shapes.some((s) => route.includes(`operationsRouter.${method}('${s}'`))) return true
+    // Any parameter name after the first (/jobs/:id/contacts/:contactId).
+    const esc = pathOnly.split(':id').map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    const re = new RegExp(`operationsRouter\\.${method}\\('${esc[0]}:id${esc[1] ?? ''}${esc.slice(2).map((x) => `:\\w+${x}`).join('')}'`)
+    return re.test(route)
   }
   for (const [m, p] of calls) assert.ok(has(m, p), `${m.toUpperCase()} ${p} has no server route`)
 })
@@ -261,4 +265,12 @@ test('order lines: one Edit button, the delivery date shown, suppliers listed fi
   assert.doesNotMatch(tabs, /'Chase'/)
   assert.match(tabs, /<span>Needed by<\/span><span>Delivery<\/span>/)
   assert.match(tabs, /o\.facts\.delivery_date \? fmtDM\(o\.facts\.delivery_date\)/)
+})
+
+test('a contact can be opened and removed from the job; no Draft client update', () => {
+  const tabs = readFileSync(new URL('../JobTabs.jsx', import.meta.url), 'utf8')
+  assert.match(tabs, /opsAPI\.unlinkContact\(job\.id, c\.id\)/)
+  assert.match(tabs, /onClick=\{\(\) => onOpenContact\(c\.id\)\}/)
+  assert.doesNotMatch(tabs, />Draft client update</)
+  assert.doesNotMatch(tabs, /contact's own type in Deal Hub/)
 })

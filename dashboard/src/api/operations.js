@@ -21,6 +21,7 @@ export const opsAPI = {
   updateJob: (id, props) => apiClient.patch(`/api/ops/jobs/${enc(id)}`, { props }),
   moveStage: (id, stage) => apiClient.put(`/api/ops/jobs/${enc(id)}/stage`, { stage }),
   linkContact: (id, contactId) => apiClient.post(`/api/ops/jobs/${enc(id)}/contacts`, { contactId }),
+  unlinkContact: (id, contactId) => apiClient.delete(`/api/ops/jobs/${enc(id)}/contacts/${enc(contactId)}`),
   // Companies already used as a supplier on an order line.
   suppliers: () => apiClient.get('/api/ops/suppliers'),
   // The job's company (Project company / Remedial company in GHL); null removes it.

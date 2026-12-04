@@ -632,16 +632,58 @@ export function opsTimeRow(t) {
   };
 }
 
+/**
+ * A task as timeline rows: added, and done. Stage steps are left out — they
+ * come and go with the stage, which has its own row. Pure.
+ */
+export function opsTaskRows(t) {
+  if (t.step) return [];
+  const rows = [];
+  if (t.createdAt) rows.push({ id: `opstask-${t.id}`, channel: 'ACTIVITY', channelIcon: 'task_alt', ts: t.createdAt, event: true, eventLabel: 'Task added', body: [t.title, t.assignee, t.due ? `due ${t.due}` : null].filter(Boolean).join(' · '), attachments: [], readable: true, included: true });
+  const doneOn = t.done ? (t.facts?.completed_date || null) : null;
+  if (doneOn) rows.push({ id: `opstaskdone-${t.id}`, channel: 'ACTIVITY', channelIcon: 'check_circle', ts: doneOn, event: true, eventLabel: 'Task done', body: t.title, attachments: [], readable: true, included: true });
+  return rows;
+}
+
+/** A stage move from the audit log as a timeline row. Pure. */
+export function stageMoveRow(a, stages, nameOf = () => null) {
+  const b = a.body || {};
+  const to = b.outcome?.to || b.to || b.sent?.stage || null;
+  const from = b.outcome?.from || b.from || null;
+  if (!to) return null;
+  const label = (k) => (stages || []).find((st) => st.key === k)?.label || k;
+  const auto = /auto_advance$/.test(a.action);
+  return {
+    id: `opsstage-${a.id}`, channel: 'ACTIVITY', channelIcon: 'swap_horiz', ts: new Date(a.at).toISOString(), event: true,
+    eventLabel: auto ? 'Moved on by itself' : 'Stage moved',
+    body: [from ? `${label(from)} → ${label(to)}` : `To ${label(to)}`, auto ? 'every step was done' : nameOf(a.user_id)].filter(Boolean).join(' · '),
+    attachments: [], readable: true, included: true
+  };
+}
+
 operationsRouter.get('/jobs/:id/activity', async (req, res, next) => {
   try {
     const d = await jobDetail(req.locationId, req.session?.userId, req.params.id);
     const contacts = d.people.contacts;
     const rows = contacts.length ? await withTenant(req.locationId, async (client) =>
       (await client.query(TIMELINE_MESSAGES_SQL, [req.locationId, contacts.map((c) => c.id)])).rows) : [];
+    // Stage moves, from the audit log (the job record holds only where it is now).
+    const moves = await withTenant(req.locationId, async (client) => (await client.query(
+      `SELECT a.id, a.at, a.action, a.body, a.user_id, u.name AS user_name
+         FROM audit_log a
+         LEFT JOIN users u ON u.location_id = a.location_id AND u.user_id = a.user_id
+        WHERE a.location_id = $1 AND a.entity_id = $2 AND a.status < 400
+          AND (a.action LIKE '%.stage' OR a.action LIKE '%.auto_advance')
+        ORDER BY a.id DESC LIMIT 100`, [req.locationId, d.job.id]
+    )).rows).catch(() => []);
+    const names = new Map(moves.filter((m) => m.user_name).map((m) => [m.user_id, m.user_name]));
+    const stageRows = moves.map((m) => stageMoveRow(m, d.stages, (id) => names.get(id) || null)).filter(Boolean);
     const messages = [
       ...rows.map((m) => messageTimelineRow(m, { locationId: req.locationId, contactId: contacts[0]?.id || null })),
       ...d.notes.map(opsNoteRow),
-      ...d.time.map(opsTimeRow)
+      ...d.time.map(opsTimeRow),
+      ...d.tasks.flatMap(opsTaskRows),
+      ...stageRows
     ]
       .map((r) => ({ ...r, group: timelineGroup(r) }))
       .sort((a, b) => String(b.ts || '').localeCompare(String(a.ts || '')));
@@ -1181,6 +1223,25 @@ operationsRouter.put('/jobs/:id/company', async (req, res, next) => {
     await setJobCompany(req.locationId, install, schemas, row, businessId);
     res.json({ ok: true });
   } catch (err) { sendError(res, next, err, 'PUT /api/ops/jobs/:id/company', { locationId: req.locationId }); }
+});
+
+// Take a contact off a job: the link goes, the contact stays in the CRM.
+operationsRouter.delete('/jobs/:id/contacts/:contactId', async (req, res, next) => {
+  try {
+    const row = await loadRow(req.locationId, req.params.id);
+    if (!JOB_KINDS.includes(row.kind)) throw new OpsError('Not a project or remedial', 400);
+    const contactId = String(req.params.contactId);
+    describeAudit(res, { entityType: auditType(row.kind), entityId: row.record_id, action: `${auditType(row.kind)}.remove_contact`, detail: { number: row.number, contactId } });
+    const rels = await withTenant(req.locationId, async (client) => (await relationsOf(client, req.locationId, [row.record_id]))
+      .filter((r) => r.first_id === contactId || r.second_id === contactId));
+    if (!rels.length) throw new OpsError('That contact is not linked to this job any more — try Refresh.', 404);
+    const install = await installFor(req.locationId);
+    for (const r of rels) {
+      await deleteRelation(install, r.relation_id);
+      await withTenant(req.locationId, (client) => deleteRelationRow(client, req.locationId, r.relation_id));
+    }
+    res.json({ ok: true });
+  } catch (err) { sendError(res, next, err, 'DELETE /api/ops/jobs/:id/contacts/:contactId', { locationId: req.locationId }); }
 });
 
 // ── Children: tasks, notes, order lines, time ────────────────────────

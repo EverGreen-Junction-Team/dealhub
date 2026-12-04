@@ -551,3 +551,20 @@ test('moving a job back reopens the steps of the stage it returns to', async () 
   assert.match(src, /const reopened = back \? await reopenStageSteps\(/);
   assert.match(src, /operationsRouter\.get\('\/suppliers'/);
 });
+
+test('the job timeline has tasks and stage moves too', async () => {
+  const { opsTaskRows, stageMoveRow } = await import('../../routes/operations.js');
+  const stages = [{ key: 'planning', label: 'Planning' }, { key: 'sign_off', label: 'Sign-off' }];
+  // A plain task: added and done. A stage step: none (its stage has its own row).
+  const rows = opsTaskRows({ id: 't1', title: 'Order handles', createdAt: '2026-12-01T10:00:00Z', done: true, facts: { completed_date: '2026-12-02' }, step: false });
+  assert.deepEqual(rows.map((r) => r.eventLabel), ['Task added', 'Task done']);
+  assert.deepEqual(opsTaskRows({ id: 't2', title: 'Survey', createdAt: '2026-12-01T10:00:00Z', step: true }), []);
+  const moved = stageMoveRow({ id: 9, at: '2026-12-04T10:11:00Z', action: 'project.stage', body: { outcome: { from: 'planning', to: 'sign_off' } }, user_id: 'u1' }, stages, () => 'James');
+  assert.equal(moved.eventLabel, 'Stage moved');
+  assert.equal(moved.body, 'Planning → Sign-off · James');
+  const auto = stageMoveRow({ id: 10, at: '2026-12-04T10:12:00Z', action: 'remedial.auto_advance', body: { outcome: { from: 'planning', to: 'sign_off' } } }, stages);
+  assert.equal(auto.eventLabel, 'Moved on by itself');
+  assert.equal(stageMoveRow({ id: 11, at: '2026-12-04T10:12:00Z', action: 'project.stage', body: {} }, stages), null);
+  const src = readFileSync(new URL('../../routes/operations.js', import.meta.url), 'utf8');
+  assert.match(src, /operationsRouter\.delete\('\/jobs\/:id\/contacts\/:contactId'/);
+});

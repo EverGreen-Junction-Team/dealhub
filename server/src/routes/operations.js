@@ -41,7 +41,8 @@ const nameOf = (row) => row?.number || row?.props?.task_title || row?.props?.not
 import {
   KINDS, JOB_KINDS, CHILD_KINDS, JOB_FACTS, CHILD_FIELDS, OWNER_FIELDS,
   fieldMap, stagesOf, nextStage, findOption, toGhl, OpsValueError, templateSteps,
-  nextJobNumber, nextRemedialNumber, parseHours, fromGhl, isTicked
+  nextJobNumber, nextRemedialNumber, parseHours, fromGhl, isTicked,
+  PEOPLE_FIELDS, missingPeople, peopleOptions
 } from '../services/opsSpec.js';
 import {
   shapeJob, readFacts, labelOf, isMine, isoDay, taskIsDone, isStepFor, stageComplete,
@@ -51,7 +52,7 @@ import {
 import {
   getSchemas, fullSync, syncState, installFor, syncRelationsFor, OpsSetupError
 } from '../services/opsSync.js';
-import { createRecord, updateRecord, deleteRecord, createRelation, deleteRelation } from '../services/opsGhl.js';
+import { createRecord, updateRecord, deleteRecord, createRelation, deleteRelation, addFieldOption } from '../services/opsGhl.js';
 import {
   listRecords, getRow, upsertRecord, markDeleted, relationsOf, upsertRelation, deleteRelationRow, findByNumber
 } from '../services/opsStore.js';
@@ -257,9 +258,18 @@ operationsRouter.get('/meta', async (req, res, next) => {
     // The sub-account's people, for the hub's people filters (PM, designer,
     // fitter, who a task is for): a filter lists everyone, not only the
     // names that happen to be on a record already.
-    const users = await withTenant(req.locationId, async (client) => (await client.query(
-      `SELECT user_id, name FROM users WHERE location_id = $1 AND deleted_at IS NULL AND coalesce(active, true)
-          AND coalesce(name, '') <> '' ORDER BY name`, [req.locationId])).rows.map((u) => ({ id: u.user_id, name: u.name })));
+    const people = await subAccountUsers(req.locationId);
+    const users = people.filter((u) => u.name).map((u) => ({ id: u.id, name: u.name, email: u.email }));
+    // The people dropdowns offer every user by sign-in email, not only the
+    // options the GHL field has so far (a placeholder, at first).
+    for (const kind of Object.keys(fields)) {
+      for (const f of fields[kind]) {
+        if ((PEOPLE_FIELDS[kind] || []).includes(f.key) && ['SINGLE_OPTIONS', 'RADIO'].includes(f.dataType)) {
+          f.options = peopleOptions(f.options, people);
+          f.people = true;
+        }
+      }
+    }
     res.json({
       users,
       stages: { project: stagesOf(schemas.project, 'project'), remedial: stagesOf(schemas.remedial, 'remedial') },
@@ -639,6 +649,47 @@ operationsRouter.get('/jobs/:id/activity', async (req, res, next) => {
   } catch (err) { sendError(res, next, err, 'GET /api/ops/jobs/:id/activity', { locationId: req.locationId, id: req.params.id }); }
 });
 
+// ── People fields ────────────────────────────────────────────────────
+
+/** This sub-account's active users with a sign-in email. */
+async function subAccountUsers(locationId) {
+  return withTenant(locationId, async (client) => (await client.query(
+    `SELECT user_id, name, email FROM users WHERE location_id = $1 AND deleted_at IS NULL AND coalesce(active, true)
+        AND (coalesce(name, '') <> '' OR coalesce(email, '') <> '') ORDER BY name NULLS LAST, email`, [locationId]
+  )).rows.map((u) => ({ id: u.user_id, name: u.name || null, email: u.email || null })));
+}
+
+/**
+ * Before a save: a person picked who is not an option of their GHL field
+ * yet (a user's sign-in email) is added to that field's options, so the
+ * save that follows can set it. The schema in hand is updated too, and the
+ * cached one refreshed behind.
+ */
+async function addPeopleOptions(locationId, schema, kind, patch) {
+  if (!patch || !(PEOPLE_FIELDS[kind] || []).some((k) => patch[k])) return;
+  const missing = missingPeople(schema, kind, patch, await subAccountUsers(locationId));
+  if (!missing.length) return;
+  const install = await installFor(locationId);
+  for (const { field, email } of missing) {
+    try {
+      const options = await addFieldOption(install, locationId, field, email);
+      const f = (schema.fields || []).find((x) => x.key === field.key);
+      if (f) f.options = options;
+      // The option GHL made, by its label: its key is GHL's to choose.
+      const made = findOption(options, email);
+      if (made) patch[field.key] = made.key;
+    } catch (err) {
+      const status = err?.response?.status || err?.status;
+      logger.warn({ err, locationId, field: field.key }, 'ops: adding a person to a people dropdown failed');
+      if (status === 401 || status === 403 || err?.code === 'GHL_SCOPE_MISSING') {
+        throw new OpsError(`${email} is not an option on ${field.name} yet, and Deal Hub is not allowed to add it. Re-authorise the app with the custom fields permission, or add the email to ${field.name} in GHL Settings › Objects.`, 409, field.key, 'scope_missing');
+      }
+      throw new OpsError(`${email} could not be added to ${field.name} in GHL. Try again, or add it in GHL Settings › Objects.`, 502, field.key);
+    }
+  }
+  getSchemas(locationId, { force: true }).catch((err) => logger.warn({ err, locationId }, 'ops: schema refresh after adding a person failed'));
+}
+
 // ── Writes ───────────────────────────────────────────────────────────
 
 /** Validate a {field: value} patch against the schema → GHL properties. */
@@ -696,6 +747,7 @@ operationsRouter.patch('/jobs/:id', async (req, res, next) => {
     describeAudit(res, { entityType: auditType(row.kind), entityId: row.record_id, action: `${auditType(row.kind)}.update` });
     if (!JOB_KINDS.includes(row.kind)) throw new OpsError('Not a project or remedial', 400);
     const schemas = await getSchemas(req.locationId);
+    await addPeopleOptions(req.locationId, schemas[row.kind], row.kind, req.body?.props);
     const props = buildProps(schemas[row.kind], [...JOB_FACTS[row.kind], KINDS[row.kind].number], req.body?.props);
     const install = await installFor(req.locationId);
     describeAudit(res, { entityType: auditType(row.kind), entityId: row.record_id, action: `${auditType(row.kind)}.update`, detail: { number: row.number, changed: changeSet(row.props, props) } });
@@ -939,6 +991,7 @@ operationsRouter.post('/projects', async (req, res, next) => {
     if (contact?.address1 && fm.has('site_address')) props.site_address = [contact.address1, contact.city].filter(Boolean).join(', ');
     if (contact?.postal_code && fm.has('postcode')) props.postcode = contact.postal_code;
     if (opp?.monetary_value != null && fm.has('job_value')) props.job_value = toGhl(fm.get('job_value'), opp.monetary_value);
+    await addPeopleOptions(locationId, schema, 'project', body.props);
     Object.assign(props, buildPropsLenient(schema, JOB_FACTS.project, body.props));
 
     const install = await installFor(locationId);
@@ -995,6 +1048,7 @@ operationsRouter.post('/remedials', async (req, res, next) => {
       if (v != null && v !== '' && fm.has(k)) props[k] = v;
     }
     if (fm.has('reported_date')) props.reported_date = today();
+    await addPeopleOptions(locationId, schema, 'remedial', body.props);
     Object.assign(props, buildPropsLenient(schema, JOB_FACTS.remedial, body.props));
 
     const install = await installFor(locationId);
@@ -1075,6 +1129,7 @@ operationsRouter.post('/jobs/:id/:childPath(tasks|notes|orders|time)', async (re
     if (kind === 'note' && !patch.note_date) patch.note_date = today();
     const title = patch[KINDS[kind].number];
     if (!title || !String(title).trim()) throw new OpsError(`Give it a ${kind === 'order' ? 'item name' : 'title'}`, 400, KINDS[kind].number);
+    await addPeopleOptions(req.locationId, schema, kind, patch);
     const props = buildProps(schema, CHILD_FIELDS[kind], patch);
     props.parent_number = job.number;
     const pt = parentTypeValue(schema, job.kind);
@@ -1142,6 +1197,7 @@ operationsRouter.patch('/children/:childId', async (req, res, next) => {
     const supplierId = row.kind === 'order' && req.body?.supplierId ? String(req.body.supplierId) : null;
     const install = await installFor(req.locationId);
     // Only the supplier changing is a save too (it is a link, not a field).
+    await addPeopleOptions(req.locationId, schemas[row.kind], row.kind, patch);
     const props = Object.keys(patch).length || !supplierId ? buildProps(schemas[row.kind], CHILD_FIELDS[row.kind], patch) : null;
     const t = auditType(row.kind);
     const ticked = row.kind === 'task' && typeof req.body?.done === 'boolean';

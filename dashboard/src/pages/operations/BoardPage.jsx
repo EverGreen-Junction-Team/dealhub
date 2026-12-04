@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { opsAPI } from '../../api/operations'
 import { remedialBadge, remedialBoardBadge } from './remedialGroups'
-import { Chips, StageBar, Tone, Empty, fmtDM, datesIn, errText, OpsSelect, filterChoices, moveJobStage, stageMovedText } from './opsKit'
+import { Chips, StageBar, Tone, Empty, fmtDM, datesIn, errText, OpsSelect, filterChoices, personName, moveJobStage, stageMovedText } from './opsKit'
 
 // s3 / s4 · Pipeline — every project (or remedial) by stage.
 
@@ -66,7 +66,7 @@ export default function BoardPage({ meta, onOpenJob, say = () => {} }) {
         ]} />
         <span style={{ flex: 1 }} />
         <OpsSelect prefix="PM" value={pm} onChange={setPm}
-          options={[{ value: '', label: 'All' }, ...filterChoices({ meta, kind, field: 'project_manager', values: (d?.jobs || []).map((j) => j.pm), people: true }).map((v) => ({ value: v, label: v }))]} />
+          options={[{ value: '', label: 'All' }, ...filterChoices({ meta, kind, field: 'project_manager', values: (d?.jobs || []).map((j) => j.pm), people: true }).map((v) => ({ value: v, label: personName(meta, v) }))]} />
         <OpsSelect prefix="Workshop" value={workshop} onChange={setWorkshop}
           options={[{ value: '', label: 'All' }, ...filterChoices({ meta, kind, field: 'workshop', values: (d?.jobs || []).map((j) => j.workshop) }).map((v) => ({ value: v, label: v }))]} />
       </div>
@@ -90,7 +90,7 @@ export default function BoardPage({ meta, onOpenJob, say = () => {} }) {
                       opened and moved back. The first few; the rest are
                       under Projects / Remedials › Closed. */}
                   {(closed ? col.slice(0, CLOSED_SHOWN) : col).map((j) => (
-                    <JobCard key={j.id} j={j} onOpen={() => onOpenJob({ id: j.id, kind: j.kind })}
+                    <JobCard key={j.id} j={j} meta={meta} onOpen={() => onOpenJob({ id: j.id, kind: j.kind })}
                       moving={movingId === j.id} dragging={dragId === j.id}
                       onDragStart={() => setDragId(j.id)} onDragEnd={() => { setDragId(null); setOverKey(null) }} />
                   ))}
@@ -112,8 +112,8 @@ export default function BoardPage({ meta, onOpenJob, say = () => {} }) {
 
 const CLOSED_SHOWN = 8
 
-function JobCard({ j, onOpen, moving, dragging, onDragStart, onDragEnd }) {
-  const who = j.kind === 'remedial' ? [j.assignedTo, j.fitter].filter(Boolean).join(' · ') : j.pm
+function JobCard({ j, meta, onOpen, moving, dragging, onDragStart, onDragEnd }) {
+  const who = (j.kind === 'remedial' ? [j.assignedTo, j.fitter] : [j.pm]).filter(Boolean).map((v) => personName(meta, v)).join(' · ')
   const when = j.visits?.next ? `${j.visits.next.title.replace(j.number, '').replace(/^[\s·:-]+/, '') || 'visit'} ${fmtDM(j.visits.next.startsAt)}` : null
   // A remedial with nothing wrong shows where it is (prototype s4: "Booked"
   // green, "Ready to book" amber), not a blanket "On track".

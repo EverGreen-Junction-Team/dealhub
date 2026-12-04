@@ -189,6 +189,22 @@ test('a filter offers everything it could match: CRM options, record values, and
   assert.deepEqual(filterChoices({ meta: null, kind: 'x', field: 'y', values: ['B', 'a'] }), ['a', 'B'])
 })
 
+test('people are offered by sign-in email and shown by name', async () => {
+  const { filterChoices, personName } = await import('../opsFilters.js')
+  const meta = {
+    fields: { project: [{ key: 'project_manager', options: [
+      { key: 'p', label: 'Placeholder user (replace with sign-in emails)' },
+      { key: 'ann_x_com', label: 'Ann (ann@x.com)', email: 'ann@x.com' },
+      { key: 'bo@x.com', label: 'Bo (bo@x.com)', email: 'bo@x.com', isNew: true }
+    ] }] },
+    users: [{ id: 'U1', name: 'Ann', email: 'ann@x.com' }, { id: 'U2', name: 'Bo', email: 'bo@x.com' }]
+  }
+  // Records hold the option's label, the email: the filter's values are emails.
+  assert.deepEqual(filterChoices({ meta, kind: 'project', field: 'project_manager', values: ['ann@x.com'], people: true }), ['ann@x.com', 'bo@x.com'])
+  assert.equal(personName(meta, 'BO@x.com'), 'Bo')
+  assert.equal(personName(meta, 'Antonio'), 'Antonio')
+})
+
 test('remedial chips on the Pipeline say what to do, in the prototype\'s colours (s4)', async () => {
   const { remedialBoardBadge } = await import('../remedialGroups.js')
   const b = (k, l, d = null) => remedialBoardBadge({ stageKey: k, stageLabel: l, daysOpen: d })

@@ -3,7 +3,7 @@ import { opsAPI } from '../../api/operations'
 import { businessesAPI } from '../../api/businesses'
 import {
   Card, Tone, Tick, confirmDone, opsConfirm, Empty, Chips, Dialog, Label, FieldInput, fieldOf, showValue,
-  fmtDM, fmtDay, fmtMoney, fmtHours, todayIso, orderTone, orderLineTone, datesIn, errText, OpsSelect, OpsDate, fieldLabel, isLinkField, webLink, checkLinks
+  fmtDM, fmtDay, fmtMoney, fmtHours, todayIso, orderTone, orderLineTone, datesIn, errText, OpsSelect, OpsDate, fieldLabel, isLinkField, webLink, checkLinks, personName
 } from './opsKit'
 import { NewTaskDialog, EditTaskDialog } from './TasksPage'
 import ContactPicker from '../shared/ContactPicker'
@@ -164,7 +164,7 @@ export function OverviewTab({ d, job, kind, meta, after, say, setTab, edit, show
           <Card title="Original project">
             <div>
               <Kv k="Job" v={<button className="link" onClick={() => onOpenJob({ id: d.project.id, kind: 'project' })}>{[d.project.number, d.project.address].filter(Boolean).join(' · ')}</button>} />
-              <Kv k="Project manager" v={d.project.pm || '–'} />
+              <Kv k="Project manager" v={d.project.pm ? personName(meta, d.project.pm) : '–'} />
               <Kv k="Workshop" v={d.project.workshop || '–'} />
               <Kv k="Install team" v={d.project.installTeam || '–'} />
               <Kv k="Postcode" v={d.project.postcode || '–'} />
@@ -264,7 +264,7 @@ export function TasksTab({ d, job, kind, meta, after, say }) {
                 <div key={t.id} className="row" style={{ gridTemplateColumns: COLS_T }}>
                   <Tick on={busy === t.id ? !t.done : t.done} disabled={busy === t.id} onClick={() => toggle(t)} label={t.done ? 'Mark not done' : 'Mark done'} />
                   <span className={t.done ? 'struck' : undefined}>{t.title}{t.step && <span className="muted"> · step</span>}</span>
-                  <span>{t.stageLabel || '–'}</span><span>{t.assignee || '–'}</span><span>{t.due ? fmtDM(t.due) : '–'}</span>
+                  <span>{t.stageLabel || '–'}</span><span>{t.assignee ? personName(meta, t.assignee) : '–'}</span><span>{t.due ? fmtDM(t.due) : '–'}</span>
                   <Tone tone={st.tone}>{st.text}</Tone>
                   <span className="acts">
                     <button className="del ed" onClick={() => setEditing(t)} disabled={busy === t.id} aria-label={`Edit ${t.title}`}>Edit</button>

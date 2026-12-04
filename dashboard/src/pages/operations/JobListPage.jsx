@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { opsAPI } from '../../api/operations'
-import { Card, Chips, Tone, Empty, Payments, fmtDM, datesIn, errText, OpsSelect, filterChoices, ViewSwitch } from './opsKit'
+import { Card, Chips, Tone, Empty, Payments, fmtDM, datesIn, errText, OpsSelect, filterChoices, personName, ViewSwitch } from './opsKit'
 import { NewProjectDialog, LogRemedialDialog } from './OpsDialogs'
 import BoardPage from './BoardPage'
 import JobSheetsPrint from './JobSheets'
@@ -136,7 +136,7 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
         options={[{ value: '', label: 'All' }, ...(data?.stages || []).map((s) => ({ value: s.key, label: s.label }))]} />
       {[['pm', 'PM', 'project_manager', true], ['leadDesigner', 'Lead designer', 'lead_designer', true], ['workshop', 'Workshop', 'workshop', false], ['installTeam', 'Install team', 'install_team', false]].map(([k, label, field, people]) => (
         <OpsSelect key={k} prefix={label} value={filters[k] || ''} onChange={setF(k)}
-          options={[{ value: '', label: 'All' }, ...filterChoices({ meta, kind: 'project', field, values: all.map((j) => j[k]), people }).map((v) => ({ value: v, label: v }))]} />
+          options={[{ value: '', label: 'All' }, ...filterChoices({ meta, kind: 'project', field, values: all.map((j) => j[k]), people }).map((v) => ({ value: v, label: personName(meta, v) }))]} />
       ))}
     </div>
   )
@@ -149,7 +149,7 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
       <OpsSelect prefix="Reason" value={filters.reason || ''} onChange={setF('reason')}
         options={[{ value: '', label: 'All' }, ...filterChoices({ meta, kind: 'remedial', field: 'reason', values: all.map((j) => j.reason) }).map((v) => ({ value: v, label: v }))]} />
       <OpsSelect prefix="Assigned fitter" value={filters.fitter || ''} onChange={setF('fitter')} width={190}
-        options={[{ value: '', label: 'All' }, ...filterChoices({ meta, kind: 'remedial', field: 'assigned_fitter', values: all.map((j) => j.fitter), people: true }).map((v) => ({ value: v, label: v }))]} />
+        options={[{ value: '', label: 'All' }, ...filterChoices({ meta, kind: 'remedial', field: 'assigned_fitter', values: all.map((j) => j.fitter), people: true }).map((v) => ({ value: v, label: personName(meta, v) }))]} />
       <OpsSelect prefix="Group by" value={groupBy} onChange={(v) => setGroupBy(v || 'postcode')} width={190}
         options={GROUPINGS.map((g) => ({ value: g.value, label: g.label }))} />
     </div>

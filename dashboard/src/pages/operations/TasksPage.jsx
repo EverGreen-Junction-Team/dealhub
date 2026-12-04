@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { opsAPI } from '../../api/operations'
-import { Card, Chips, Empty, Tone, Tick, Dialog, Label, FieldInput, fieldOf, fieldLabel, fmtDM, todayIso, errText, OpsSelect, filterChoices, confirmDone, opsConfirm } from './opsKit'
+import { Card, Chips, Empty, Tone, Tick, Dialog, Label, FieldInput, fieldOf, fieldLabel, fmtDM, todayIso, errText, OpsSelect, filterChoices, personName, confirmDone, opsConfirm } from './opsKit'
 import { addDays, dueGroup, dueLabel } from './opsDue'
 
 // s24 · Tasks — every task on every project and remedial.
@@ -113,7 +113,7 @@ export default function TasksPage({ meta, onOpenJob, say }) {
         <input className="inp" type="search" placeholder="Search tasks, job no. or address" value={search}
           onChange={(e) => setSearch(e.target.value)} style={{ minWidth: 260, flex: '0 1 320px' }} aria-label="Search tasks" />
         <OpsSelect prefix="Who" value={who} onChange={setWho}
-          options={[{ value: '', label: 'All' }, ...filterChoices({ meta, kind: 'task', field: 'task_assignee', values: all.map((t) => t.assignee), people: true }).map((v) => ({ value: v, label: v }))]} />
+          options={[{ value: '', label: 'All' }, ...filterChoices({ meta, kind: 'task', field: 'task_assignee', values: all.map((t) => t.assignee), people: true }).map((v) => ({ value: v, label: personName(meta, v) }))]} />
         <OpsSelect prefix="On" value={on} onChange={(v) => { setOn(v); setStage('') }} width={210}
           options={[{ value: '', label: 'All' }, { value: 'project', label: 'projects' }, { value: 'remedial', label: 'remedials' }]} />
         {/* Projects and remedials have different stages; one alphabetical
@@ -145,7 +145,7 @@ export default function TasksPage({ meta, onOpenJob, say }) {
                           <span className={t.done ? 'struck' : undefined}>{t.title}{t.step && <span className="muted"> · step</span>}</span>
                           <span>{t.job ? <button className="link" onClick={() => onOpenJob({ id: t.job.id, kind: t.job.kind })}>{[t.job.number, t.job.kind === 'remedial' ? t.job.name : t.job.address].filter(Boolean).join(' · ')}</button> : <span className="muted">No job found</span>}</span>
                           <span>{t.stageLabel || '–'}</span>
-                          <span>{t.assignee || '–'}</span>
+                          <span>{t.assignee ? personName(meta, t.assignee) : '–'}</span>
                           <span>{t.due ? fmtDM(t.due) : '–'}</span>
                           <Tone tone={s.tone}>{s.text}</Tone>
                           <span className="acts">

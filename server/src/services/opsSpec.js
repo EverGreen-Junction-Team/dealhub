@@ -63,6 +63,65 @@ export const OWNER_FIELDS = {
   task: ['task_assignee']
 };
 
+// The people dropdowns. Their options are the sub-account's users by
+// sign-in email (as agreed): the hub lists every user, and the first time
+// someone picks a person who is not an option yet, that email is added to
+// the GHL field. Fitters are users too (Install team, Assigned fitter).
+export const PEOPLE_FIELDS = {
+  project: ['project_manager', 'lead_designer', 'technical_designer', 'install_team'],
+  remedial: ['project_manager', 'lead_designer', 'technical_designer', 'person_in_charge', 'assigned_fitter'],
+  task: ['task_assignee'],
+  note: ['written_by'],
+  time: ['person'],
+  order: []
+};
+
+/** GHL's "Placeholder user (replace with …)" option is not a person. */
+export const isPlaceholderOption = (o) => /^placeholder\b/i.test(String(o?.label || ''));
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * Pure: the people values in a patch that are not options of their field
+ * yet, and are the sign-in email of one of `users` → [{ field, email }].
+ * Anything else is left to toGhl, which refuses a value it cannot place.
+ */
+export function missingPeople(schema, kind, patch, users) {
+  const emails = new Set((users || []).map((u) => String(u.email || '').toLowerCase()).filter(Boolean));
+  const fm = fieldMap(schema);
+  const out = [];
+  for (const key of PEOPLE_FIELDS[kind] || []) {
+    const v = patch?.[key];
+    if (v == null || v === '') continue;
+    const f = fm.get(key);
+    if (!f || !['SINGLE_OPTIONS', 'RADIO'].includes(f.dataType)) continue;
+    if (findOption(f.options || [], v)) continue;
+    const email = String(v).trim().toLowerCase();
+    if (EMAIL.test(email) && emails.has(email)) out.push({ field: f, email });
+  }
+  return out;
+}
+
+/**
+ * Pure: a people field's options for the hub — its own (without the
+ * placeholder) with each user's name shown, then every user not an option
+ * yet, by email. A record still holding the placeholder keeps it, so it
+ * still reads; the hub hides it from the choices.
+ */
+export function peopleOptions(options, users) {
+  const byEmail = new Map((users || []).filter((u) => u.email).map((u) => [String(u.email).toLowerCase(), u]));
+  const seen = new Set();
+  const out = (options || []).map((o) => {
+    const u = byEmail.get(String(o.label || '').toLowerCase()) || byEmail.get(String(o.key || '').toLowerCase());
+    if (u) seen.add(String(u.email).toLowerCase());
+    return u ? { key: o.key, label: personLabel(u), email: u.email } : o;
+  });
+  for (const [email, u] of byEmail) if (!seen.has(email)) out.push({ key: u.email, label: personLabel(u), email: u.email, isNew: true });
+  return out;
+}
+
+const personLabel = (u) => (u.name && u.name.trim() && u.name.trim().toLowerCase() !== String(u.email).toLowerCase() ? `${u.name.trim()} (${u.email})` : String(u.email));
+
 // ── Stage steps ──────────────────────────────────────────────────────
 //
 // When a job ENTERS a stage, these become Ops tasks with "Stage step" ticked

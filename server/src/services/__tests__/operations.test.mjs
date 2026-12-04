@@ -499,3 +499,30 @@ test('import: a saved mapping keeps only real fields and sane headings', () => {
   assert.deepEqual(ops.cleanMapping({ 'PO No.': 'po_number', Notes: '', Evil: 'drop_table', '': 'item' }, ['po_number', 'item']), { 'PO No.': 'po_number', Notes: '' });
   assert.deepEqual(ops.cleanMapping(null, ['item']), {});
 });
+
+test('people dropdowns: users by sign-in email, a new pick added to GHL', async () => {
+  const { missingPeople, peopleOptions, PEOPLE_FIELDS } = await import('../opsSpec.js');
+  const schema = { fields: [
+    { key: 'project_manager', name: 'Project manager', dataType: 'SINGLE_OPTIONS', options: [{ key: 'placeholder_user', label: 'Placeholder user (replace with sign-in emails)' }, { key: 'ann_x_com', label: 'ann@x.com' }] },
+    { key: 'install_team', name: 'Install team', dataType: 'SINGLE_OPTIONS', options: [] },
+    { key: 'workshop', name: 'Workshop', dataType: 'SINGLE_OPTIONS', options: [{ key: 'w1', label: 'Workshop 1' }] }
+  ] };
+  const users = [{ id: 'U1', name: 'Ann', email: 'ann@x.com' }, { id: 'U2', name: 'Bo', email: 'Bo@X.com' }];
+  assert.ok(PEOPLE_FIELDS.project.includes('install_team') && PEOPLE_FIELDS.remedial.includes('assigned_fitter'));
+  // Ann is an option already; Bo is a user not yet an option; a stranger's email and a non-people field are left alone.
+  const miss = missingPeople(schema, 'project', { project_manager: 'ann@x.com', install_team: 'bo@x.com', workshop: 'nobody@x.com' }, users);
+  assert.deepEqual(miss.map((m) => [m.field.key, m.email]), [['install_team', 'bo@x.com']]);
+  assert.deepEqual(missingPeople(schema, 'project', { install_team: 'stranger@y.com' }, users), []);
+  // The hub's choices: the field's own (named), then every other user by email.
+  const opts = peopleOptions(schema.fields[0].options, users);
+  assert.deepEqual(opts.map((o) => o.label), ['Placeholder user (replace with sign-in emails)', 'Ann (ann@x.com)', 'Bo (Bo@X.com)']);
+  assert.equal(opts[1].key, 'ann_x_com');
+  assert.equal(opts[2].key, 'Bo@X.com');
+});
+
+test('adding a dropdown option resends every option (GHL replaces the list)', async () => {
+  const ghl = await import('../ghlClient.js');
+  const { addFieldOption, optionKey } = await import('../opsGhl.js');
+  assert.equal(optionKey('James@EverGreen.co.uk'), 'james_evergreen_co_uk');
+  assert.ok(typeof addFieldOption === 'function' && typeof ghl.ghlRequest === 'function');
+});

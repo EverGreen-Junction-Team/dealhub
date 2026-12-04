@@ -214,7 +214,7 @@ export function ViewSwitch({ options, value, onChange, ariaLabel = 'View' }) {
   )
 }
 
-export { filterChoices } from './opsFilters'
+export { filterChoices, personName } from './opsFilters'
 
 // ── Dropdowns: Deal Hub's own, not the browser's ─────────────────────
 //
@@ -355,9 +355,12 @@ export function FieldInput({ field, value, onChange, autoFocus }) {
   const t = field.dataType
   const opts = field.options || []
   if (opts.length && t !== 'CHECKBOX') {
+    // GHL's "Placeholder …" option is not a choice, only kept so a record
+    // still set to it reads; people fields list the sub-account's users.
+    const shown = opts.filter((o) => !/^placeholder\b/i.test(o.label || '') || o.key === value)
     return (
       <OpsSelect value={value} onChange={onChange} autoFocus={autoFocus} width="100%" ariaLabel={field.name}
-        options={[{ value: '', label: '—' }, ...opts.map((o) => ({ value: o.key, label: o.label }))]} />
+        options={[{ value: '', label: '—' }, ...shown.map((o) => ({ value: o.key, label: o.label }))]} />
     )
   }
   if (t === 'DATE') return <OpsDate value={value} onChange={onChange} autoFocus={autoFocus} ariaLabel={field.name} />

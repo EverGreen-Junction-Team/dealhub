@@ -258,3 +258,39 @@ export async function deleteRelation(install, relationId) {
   });
   return true;
 }
+
+// ── Field options ────────────────────────────────────────────────────
+//
+//   GET /custom-fields/:id    locations/customFields.readonly
+//   PUT /custom-fields/:id    locations/customFields.write
+//
+// Custom Fields V2 (Version v3). Sending `options` REPLACES the list, so the
+// field's current options go back with the new one. Removing is not possible
+// this way, and nothing here tries to.
+
+const FIELDS_VERSION = { Version: 'v3' };
+
+/** Adds `label` to a dropdown field's options → the field's options after. */
+export async function addFieldOption(install, locationId, field, label) {
+  if (!field?.id) throw Object.assign(new Error(`${field?.name || 'That field'} has no id in the cached schema — run Sync now`), { status: 409 });
+  let current = null;
+  try {
+    const { data } = await ghlRequest(install, { method: 'GET', url: `/custom-fields/${encodeURIComponent(field.id)}`, headers: FIELDS_VERSION });
+    current = data?.field || data;
+  } catch (err) {
+    logger.debug({ err, fieldId: field.id }, 'ops: reading the field before adding an option failed — using the cached options');
+  }
+  const existing = shapeOptions(current?.options || field.options || []);
+  const options = [...existing.map((o) => ({ key: o.key, label: o.label })), { key: optionKey(label), label }];
+  const { data } = await ghlRequest(install, {
+    method: 'PUT',
+    url: `/custom-fields/${encodeURIComponent(field.id)}`,
+    headers: FIELDS_VERSION,
+    data: { locationId, showInForms: current?.showInForms ?? false, options }
+  });
+  const after = shapeOptions((data?.field || data)?.options);
+  return after.length ? after : shapeOptions(options);
+}
+
+/** 'James@EverGreen.co.uk' → 'james_evergreen_co_uk' (GHL may set its own). */
+export const optionKey = (label) => String(label).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');

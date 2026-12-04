@@ -40,8 +40,10 @@ export const config = {
     apiVersion: '2021-07-28',
     // Legacy RSA-SHA256 key for X-WH-Signature (deprecated by GHL 2026-09-01).
     webhookPublicKey: (process.env.GHL_WEBHOOK_PUBLIC_KEY || '').replace(/\\n/g, '\n'),
-    // Ed25519 key for X-GHL-Signature (the replacement). PEM/SPKI, from the
-    // GHL marketplace webhook docs. Preferred whenever an X-GHL-Signature is present.
+    // Ed25519 key for X-GHL-Signature. Optional: HighLevel's published keys
+    // (current and new, rotating 21 Dec 2026) are built in — see
+    // utils/verifySignature.js. A key here is accepted as well, for a future
+    // rotation before a deploy.
     webhookEd25519PublicKey: (process.env.GHL_WEBHOOK_ED25519_PUBLIC_KEY || '').replace(/\\n/g, '\n')
   },
 

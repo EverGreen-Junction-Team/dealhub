@@ -104,6 +104,20 @@ export const OPS2_CSS = `
 .ops2 .form2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .ops2 .bar{height:8px;border-radius:999px;background:#ECEEF2;overflow:hidden}
 .ops2 .bar i{display:block;height:100%;background:#3D7B5E}
+
+.ops-confirm .ant-modal-content,.ops-dialog .ant-modal-content{border-radius:16px;font-family:'Plus Jakarta Sans',system-ui,sans-serif}
+.ops-confirm .ant-modal-content{padding:24px 26px 22px}
+.ops-confirm .ant-modal-confirm-body{display:block}
+.ops-confirm .ant-modal-confirm-title{font-size:18px;font-weight:700;line-height:1.35;color:#1B1F24}
+.ops-confirm .ant-modal-confirm-content,.ops-confirm .ant-modal-confirm-paragraph{max-width:none;margin-top:8px;font-size:14px;line-height:1.5;color:#5B6370}
+.ops-confirm .ant-modal-confirm-btns{margin-top:20px;display:flex;justify-content:flex-end;gap:10px}
+.ops-confirm .ant-modal-confirm-btns .ant-btn{margin:0;height:42px;padding:0 18px;border-radius:10px;font-size:14px;font-weight:600;box-shadow:none}
+.ops-confirm .ant-modal-confirm-btns .ant-btn-default{border:1px solid #E3E5EA;color:#1B1F24;background:#FFFFFF}
+.ops-confirm .ant-modal-confirm-btns .ant-btn-default:hover{border-color:#C9CED6;color:#1B1F24}
+.ops-confirm:not(.danger) .ant-modal-confirm-btns .ant-btn-primary{background:#24543F;border-color:#24543F;color:#FFFFFF}
+.ops-confirm:not(.danger) .ant-modal-confirm-btns .ant-btn-primary:hover{background:#2F6B50;border-color:#2F6B50}
+.ops-confirm.danger .ant-modal-confirm-btns .ant-btn-primary{background:#B42318;border-color:#B42318;color:#FFFFFF}
+.ops-dialog .ant-modal-title{font-size:18px;font-weight:700;color:#1B1F24}
 @media (max-width:1100px){.ops2 .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.ops2 .facts{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media (max-width:760px){.ops2 .wrap{padding:16px}.ops2 .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.ops2 .facts{grid-template-columns:repeat(2,minmax(0,1fr))}.ops2 .g12>*{grid-column:1/-1 !important}.ops2 .form2{grid-template-columns:1fr}}
 `

@@ -122,15 +122,19 @@ export function Tick({ on, onClick, disabled, label }) {
 // the job on, so neither should happen by a stray click. Resolves true to go
 // ahead. Reopening a done task needs no question.
 /**
- * Modal.confirm in the hub's colours. antd's static confirm renders outside
- * the app's theme, so its OK button came out antd blue ("Move", "Mark
- * done") beside the hub's green Save everywhere else. A delete keeps red.
+ * Every question the hub asks, in one look (.ops-confirm in opsStyles): a
+ * bold title, the consequence in grey under it, a quiet "No" and a dark
+ * green "Yes" (red for a delete), rounded, with no warning icon. It was
+ * antd's stock confirm: a yellow ⚠, and an antd-blue OK, because the
+ * static confirm renders outside the app's theme.
  */
 export function opsConfirm(opts) {
   const danger = Boolean(opts.okButtonProps?.danger)
   return Modal.confirm({
+    icon: null,
+    width: 480,
     ...opts,
-    okButtonProps: danger ? opts.okButtonProps : { ...(opts.okButtonProps || {}), style: { background: '#3D7B5E', borderColor: '#3D7B5E', ...(opts.okButtonProps?.style || {}) } }
+    className: `ops-confirm${danger ? ' danger' : ''}${opts.className ? ` ${opts.className}` : ''}`
   })
 }
 
@@ -368,7 +372,7 @@ export function Dialog({ title, open, onClose, onSave, saveLabel = 'Save', child
     try { await onSave() } catch (e) { setError(e?.message || 'That did not save') } finally { setBusy(false) }
   }
   return (
-    <Modal open={open} onCancel={busy ? undefined : onClose} title={title} width={width} destroyOnClose maskClosable={!busy}
+    <Modal open={open} onCancel={busy ? undefined : onClose} title={title} width={width} destroyOnClose maskClosable={!busy} className="ops-dialog"
       footer={(
         <div className="ops2" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <button type="button" className="btn" onClick={onClose} disabled={busy}>Cancel</button>

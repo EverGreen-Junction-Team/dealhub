@@ -1,12 +1,12 @@
 import React, { useState } from 'react'
 import { DatePicker, Modal, Select } from 'antd'
 import dayjs from 'dayjs'
-import { OPS2_CSS } from './opsStyles'
+import { OPS2_CSS, OPS_PORTAL_CSS } from './opsStyles'
 
 // Shared pieces for the Operations Hub screens (prototype s1–s24).
 
 export function OpsStyles() {
-  return <style>{OPS2_CSS}</style>
+  return <style>{OPS2_CSS + OPS_PORTAL_CSS}</style>
 }
 
 // ── Formatting ───────────────────────────────────────────────────────

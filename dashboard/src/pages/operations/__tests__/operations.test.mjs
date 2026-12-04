@@ -99,10 +99,21 @@ test('due dates: groups and badges', () => {
 test('the prototype styles are scoped, so nothing leaks into Deal Hub', () => {
   const css = read('../opsStyles.js')
   // Every selector of every rule, including those inside @media blocks.
-  const body = css.slice(css.indexOf('`') + 1, css.lastIndexOf('`')).replace(/@media[^{]*\{/g, '')
+  // OPS2_CSS only; the pop-ups' own list (OPS_PORTAL_CSS) is checked below.
+  const end = css.indexOf('export const OPS_PORTAL_CSS')
+  const body = css.slice(css.indexOf('`') + 1, css.lastIndexOf('`', end)).replace(/@media[^{]*\{/g, '')
   const selectors = [...body.matchAll(/(?:^|\})\s*([^{}]+)\{/g)].flatMap((m) => m[1].split(','))
   assert.ok(selectors.length > 80, String(selectors.length))
   for (const sel of selectors) assert.ok(sel.trim().startsWith('.ops2'), JSON.stringify(sel))
+})
+
+test('the pop-up styles touch only the hub\'s own pop-ups', () => {
+  const css = read('../opsStyles.js')
+  const at = css.indexOf('OPS_PORTAL_CSS')
+  const body = css.slice(css.indexOf('`', at) + 1, css.lastIndexOf('`'))
+  const selectors = [...body.matchAll(/(?:^|\})\s*([^{}]+)\{/g)].flatMap((m) => m[1].split(','))
+  assert.ok(selectors.length > 5)
+  for (const sel of selectors) assert.ok(/^\.ops-(confirm|dialog)\b/.test(sel.trim()), JSON.stringify(sel))
 })
 
 const calendar = read('../../tabs/CalendarTab.jsx')

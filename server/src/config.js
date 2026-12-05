@@ -55,17 +55,6 @@ export const config = {
 
   internalApiKey: process.env.INTERNAL_API_KEY || '',
 
-  // Google sign-in for the Operations Hub's Orders calendar
-  // (services/googleCalendar.js). Optional: without a client id the Set up
-  // page says it is not set up, and nothing else changes. The redirect URI
-  // must be listed on the OAuth client in Google Cloud.
-  google: {
-    clientId: process.env.GOOGLE_CLIENT_ID || '',
-    clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
-    redirectUri: process.env.GOOGLE_REDIRECT_URI
-      || `${(process.env.PUBLIC_BASE_URL || `http://localhost:${process.env.PORT || 4000}`).replace(/\/$/, '')}/oauth/google/callback`
-  },
-
   // Session JWT for the embedded dashboard's iframe auth handshake.
   // 30-day tokens; the dashboard axios client auto-reloads on TOKEN_EXPIRED
   // so nothing crashes when they expire, but the secret MUST be set in prod.

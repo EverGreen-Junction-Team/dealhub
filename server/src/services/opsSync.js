@@ -22,9 +22,6 @@ import {
 import {
   saveSchema, loadSchemaCache, upsertRecord, markDeleted, markUnseenDeleted, replaceRelations, getRow
 } from './opsStore.js';
-// Order dates in the Orders Google calendar follow every change to an order
-// line, however it arrived (orderCalendar.js). Queued: a sync never waits on Google.
-import { queueOrderCalendar } from './orderCalendar.js';
 
 const SCHEMA_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 const RELATION_KINDS = [...JOB_KINDS, 'order'];
@@ -186,7 +183,6 @@ export async function fullSync(locationId, { relations = true } = {}) {
     await setSyncState(locationId, missing.length ? 'partial' : 'success', missing.length ? `Missing in GHL: ${missing.join(', ')}` : null);
     await recordSyncRun({ jobName: 'opsSync', objectType: 'ops_records', locationId, scope: 'location', status: missing.length ? 'partial' : 'success', startedAt, stats });
     logger.info({ locationId, stats }, 'ops: full sync done');
-    queueOrderCalendar(locationId);
     return { stats, missing };
   } catch (err) {
     await setSyncState(locationId, 'failed', err.message).catch(() => {});
@@ -209,7 +205,6 @@ export async function syncOneRecord(locationId, { objectKey, recordId, deleted =
   if (key && !kindForObjectKey(key)) return { skipped: 'not an Operations object' };
   if (deleted) {
     await withTenant(locationId, (client) => markDeleted(client, locationId, recordId));
-    if (known?.kind === 'order') queueOrderCalendar(locationId, [recordId]);
     return { deleted: true };
   }
   const install = await installFor(locationId);
@@ -222,14 +217,12 @@ export async function syncOneRecord(locationId, { objectKey, recordId, deleted =
       if (!rec) continue;
       await withTenant(locationId, (client) => upsertRecord(client, locationId, kind, rec, schemas[kind]));
       if (RELATION_KINDS.includes(kind)) await syncRelationsFor(locationId, recordId, install).catch(() => {});
-      if (kind === 'order') queueOrderCalendar(locationId, [recordId]);
       return { kind, updated: true };
     } catch (err) {
       const status = err?.response?.status;
       if (status === 404 || status === 400) {
         if (key) {
           await withTenant(locationId, (client) => markDeleted(client, locationId, recordId));
-          if (kind === 'order') queueOrderCalendar(locationId, [recordId]);
           return { deleted: true };
         }
         continue;

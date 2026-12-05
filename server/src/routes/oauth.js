@@ -3,7 +3,6 @@ import { exchangeCodeForToken, upsertInstall } from '../services/ghlClient.js';
 import { upsertAgencyInstall, syncAgencyLocations } from '../services/agencyInstall.js';
 import { logger } from '../utils/logger.js';
 import { rawQuery } from '../db.js';
-import { verifyState as verifyGoogleState, completeSignIn as completeGoogleSignIn } from '../services/googleCalendar.js';
 
 export const oauthRouter = express.Router();
 
@@ -120,34 +119,5 @@ oauthRouter.get('/callback', async (req, res, next) => {
     }));
   } catch (err) {
     next(err);
-  }
-});
-
-// ── Google sign-in for the Operations Hub's Orders calendar ──────────
-//
-// Opened in a pop-up from Set up (GET /api/ops/google/connect). The signed
-// `state` says which sub-account and user started it; without a valid one
-// nothing is stored. The page tells the hub it is done and closes itself.
-function googleDonePage({ ok, title, lead }) {
-  let page = installPage({ title, lead, body: ['You can close this window.'] });
-  // installPage draws a green tick; a failure gets a plain amber mark instead.
-  if (!ok) page = page.replace('<div class="ok">&#10003;</div>', '<div class="ok" style="background:#fdf1e3;color:#b4620a">!</div>');
-  const msg = JSON.stringify({ type: 'pp-google-calendar', ok });
-  return page.replace('</body>', `<script>try{window.opener&&window.opener.postMessage(${msg},'*')}catch(e){}${ok ? 'setTimeout(function(){window.close()},1200)' : ''}</script></body>`);
-}
-
-oauthRouter.get('/google/callback', async (req, res) => {
-  const fail = (lead) => res.status(400).send(googleDonePage({ ok: false, title: 'Google calendar not connected', lead }));
-  const who = verifyGoogleState(req.query.state);
-  if (!who) return fail('This sign-in link has expired. Start again from Set up in the Operations Hub.');
-  if (req.query.error) return fail(req.query.error === 'access_denied' ? 'Access was not allowed on Google\'s screen.' : 'Google did not complete the sign-in.');
-  if (!req.query.code) return fail('Google did not send a sign-in code.');
-  try {
-    const { email } = await completeGoogleSignIn({ locationId: who.locationId, userId: who.userId, code: String(req.query.code) });
-    logger.notice({ locationId: who.locationId }, 'google: Orders calendar account connected');
-    return res.send(googleDonePage({ ok: true, title: 'Google calendar connected', lead: email ? `Connected as ${email}. Now pick the Orders calendar on Set up.` : 'Now pick the Orders calendar on Set up.' }));
-  } catch (err) {
-    logger.warn({ err, locationId: who.locationId }, 'google: sign-in failed');
-    return fail(err.status === 400 ? err.message : 'Google refused the sign-in. Try again from Set up.');
   }
 });

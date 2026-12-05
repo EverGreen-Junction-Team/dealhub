@@ -41,14 +41,5 @@ export const opsAPI = {
   updateChild: (id, body) => apiClient.patch(`/api/ops/children/${enc(id)}`, body),
   deleteChild: (id) => apiClient.delete(`/api/ops/children/${enc(id)}`),
 
-  tasks: () => apiClient.get('/api/ops/tasks'),
-
-  // Order dates in a Google calendar ("Orders"), one Google account per
-  // sub-account — server/src/services/orderCalendar.js.
-  google: () => apiClient.get('/api/ops/google'),
-  googleConnectUrl: () => apiClient.get('/api/ops/google/connect'),
-  googleCalendars: () => apiClient.get('/api/ops/google/calendars'),
-  googleSetCalendar: (calendarId) => apiClient.put('/api/ops/google/calendar', { calendarId }, { timeout: 180000 }),
-  googleSync: () => apiClient.post('/api/ops/google/sync', {}, { timeout: 180000 }),
-  googleDisconnect: () => apiClient.delete('/api/ops/google')
+  tasks: () => apiClient.get('/api/ops/tasks')
 }

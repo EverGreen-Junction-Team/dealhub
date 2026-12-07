@@ -6,6 +6,7 @@ import { logger } from '../utils/logger.js';
 import {
   recordPendingDealLink, ENTITY_TASK
 } from '../services/pendingDealLink.js';
+import { waitForRow } from '../services/waitForRow.js';
 import { userMessage } from '../utils/userMessage.js';
 import { parseLimit, decodeCursor, toPage } from '../utils/paginate.js';
 import { getActiveInstall, explainInactiveInstall } from '../services/ghlClient.js';
@@ -737,6 +738,25 @@ tasksRouter.put('/:id/local-links', async (req, res, next) => {
   }
 
   try {
+    // A task created a moment ago may not be here yet: our row is written by
+    // GHL's TaskCreate webhook, which can land just after the editor asks to
+    // link it. Wait a few seconds for it rather than calling it gone.
+    const arrived = await waitForRow(() => withTenant(locationId, async (client) => (await client.query(
+      `SELECT 1 FROM tasks WHERE location_id = $1 AND task_id = $2 AND deleted_at IS NULL`,
+      [locationId, taskId]
+    )).rows[0] || null));
+    if (!arrived) {
+      const known = await withTenant(locationId, async (client) => (await client.query(
+        'SELECT 1 FROM tasks WHERE location_id = $1 AND task_id = $2', [locationId, taskId]
+      )).rowCount > 0);
+      return res.status(404).json({
+        error: known
+          ? 'That task no longer exists'
+          : 'The task is saved, but it is taking longer than usual to reach Deal Hub. Open it in a minute to link it.',
+        reason: known ? 'deleted' : 'not_arrived'
+      });
+    }
+
     const result = await withTenant(locationId, async (client) => {
       const t = await client.query(
         `SELECT task_id, contact_id FROM tasks

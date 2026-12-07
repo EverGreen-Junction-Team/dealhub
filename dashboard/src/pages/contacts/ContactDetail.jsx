@@ -2,6 +2,7 @@ import { Select } from 'antd'
 import React, { useEffect, useRef, useState } from 'react'
 import { contactsAPI } from '../../api/contacts'
 import CustomFieldSections from '../shared/CustomFieldSections'
+import { contactTypeField, isMulti, valueList, optionsFor, wireValue, sameList, withFieldValue } from './contactTypeField'
 import {
   Panel, StateMessage, SkeletonStyles, Bar, formatDate, initialsFor, nameFor, DealPill, Truncate
 } from '../shared/ListChrome'
@@ -412,6 +413,13 @@ function Details({ contact, onSaved }) {
     Object.fromEntries(FIELDS.map(([k]) => [k, contact[k] || '']))
   )
   const [type, setType] = useState(contact.contactType || '')
+  // The sub-account's own Contact Type custom field (contact.contact_type),
+  // when it has one — then that is what this row reads and writes, not GHL's
+  // built-in Lead/Customer (contactTypeField.js).
+  const ownType = contactTypeField(contact.customFieldGroups)
+  const savedOwnType = valueList(ownType?.value)
+  const [ownTypeDraft, setOwnTypeDraft] = useState(savedOwnType)
+  const ownTypeDirty = Boolean(ownType) && !sameList(ownTypeDraft, savedOwnType)
   // The field being edited, by key. One at a time: the others read as text.
   const [editing, setEditing] = useState(null)
   const [state, setState] = useState('idle')
@@ -431,7 +439,19 @@ function Details({ contact, onSaved }) {
       // fields on write — "+1 888-888-8888" comes back "+18888888888" — so
       // applying our own patch would show the pre-normalised value until the
       // next refresh, and the field would appear to have saved wrongly.
-      onSaved(fromGhl(res?.contact) || patch)
+      onSaved({
+        ...(fromGhl(res?.contact) || patch),
+        // The custom field just saved (the Contact type row), shown at once
+        // in this row and in the custom fields panel.
+        ...(patch.customFields?.length
+          ? {
+              customFieldGroups: patch.customFields.reduce(
+                (groups, f) => withFieldValue(groups, f.id, f.field_value),
+                contact.customFieldGroups
+              )
+            }
+          : {})
+      })
       setState('saved')
       clearTimeout(timer.current)
       timer.current = setTimeout(() => setState('idle'), 2000)
@@ -458,14 +478,16 @@ function Details({ contact, onSaved }) {
   // `type`, which the service applies even though it is hidden from the
   // documented PUT. It was left out here on the belief that the endpoint
   // dropped it — the dropdown changed and Save sent nothing.
-  const dirtyKeys = [...FIELDS.map(([k]) => k), 'contactType'].filter(isDirty)
+  const dirtyKeys = [...FIELDS.map(([k]) => k), ...(ownType ? [] : ['contactType'])].filter(isDirty)
+  const anyDirty = dirtyKeys.length > 0 || ownTypeDirty
+  const dirtyCount = dirtyKeys.length + (ownTypeDirty ? 1 : 0)
 
   // One request for every change, not one per field. Each PATCH is a round trip
   // to GHL plus a webhook back, so saving five fields separately would fire
   // five of each and the last webhook would win in an unpredictable order.
   const saveAll = () => {
     setEditing(null)
-    if (!dirtyKeys.length) return
+    if (!anyDirty) return
 
     // CHECKED BEFORE SENDING — deliberately the SERVER'S regex, character for
     // character. A stricter one here would refuse addresses the API accepts;
@@ -484,12 +506,16 @@ function Details({ contact, onSaved }) {
     for (const k of dirtyKeys) {
       patch[k] = k === 'contactType' ? type : draft[k]
     }
+    if (ownTypeDirty) {
+      patch.customFields = [{ id: ownType.id, field_value: wireValue(ownTypeDraft) }]
+    }
     save(patch)
   }
 
   const revert = () => {
     setDraft(Object.fromEntries(FIELDS.map(([k]) => [k, contact[k] || ''])))
     setType(contact.contactType || '')
+    setOwnTypeDraft(savedOwnType)
     setEditing(null)
     setError(null)
     setErrorField(null)
@@ -609,29 +635,47 @@ function Details({ contact, onSaved }) {
               <span className="pp-cc-label">Contact type</span>
             </span>
             <span style={{ flex: 1, minWidth: 0, alignSelf: 'center', padding: '0 4px' }}>
-              <Select
-                title="Lead or Customer, as in your CRM"
-                variant="borderless"
-                // Lower-cased so a stored "Lead" still matches the 'lead'
-                // option and renders as the label rather than as an unknown
-                // value.
-                value={type ? String(type).toLowerCase() : undefined}
-                // No allowClear: GHL has no "no type" state, and offering a
-                // clear that the server then refuses would be a control that
-                // fails on use.
-                onChange={(v) => setType(v ?? '')}
-                placeholder="Not set"
-                style={{ width: '100%' }}
-                popupClassName="pp-menu"
-                options={[
-                  // A value GHL sent that is not one of the two stays
-                  // selectable rather than being silently rewritten.
-                  ...(type && !CONTACT_TYPES.some((o) => o.value === String(type).toLowerCase())
-                    ? [{ value: type, label: type }]
-                    : []),
-                  ...CONTACT_TYPES
-                ]}
-              />
+              {ownType ? (
+                // The sub-account's own Contact Type field: its options, one
+                // or several as the field allows. Saved with the other fields.
+                <Select
+                  title={`${ownType.label}, from your CRM`}
+                  aria-label="Contact type"
+                  variant="borderless"
+                  mode={isMulti(ownType) ? 'multiple' : undefined}
+                  allowClear
+                  value={isMulti(ownType) ? ownTypeDraft : (ownTypeDraft[0] ?? undefined)}
+                  onChange={(v) => setOwnTypeDraft(valueList(v))}
+                  placeholder="Not set"
+                  style={{ width: '100%' }}
+                  popupClassName="pp-menu"
+                  options={optionsFor(ownType, ownTypeDraft)}
+                />
+              ) : (
+                <Select
+                  title="Lead or Customer, as in your CRM"
+                  variant="borderless"
+                  // Lower-cased so a stored "Lead" still matches the 'lead'
+                  // option and renders as the label rather than as an unknown
+                  // value.
+                  value={type ? String(type).toLowerCase() : undefined}
+                  // No allowClear: GHL has no "no type" state, and offering a
+                  // clear that the server then refuses would be a control that
+                  // fails on use.
+                  onChange={(v) => setType(v ?? '')}
+                  placeholder="Not set"
+                  style={{ width: '100%' }}
+                  popupClassName="pp-menu"
+                  options={[
+                    // A value GHL sent that is not one of the two stays
+                    // selectable rather than being silently rewritten.
+                    ...(type && !CONTACT_TYPES.some((o) => o.value === String(type).toLowerCase())
+                      ? [{ value: type, label: type }]
+                      : []),
+                    ...CONTACT_TYPES
+                  ]}
+                />
+              )}
             </span>
           </div>
         </div>
@@ -654,15 +698,15 @@ function Details({ contact, onSaved }) {
         background: 'var(--gray-25)',
         fontSize: 'var(--text-base)', color: 'var(--text-muted)'
       }}>
-        {dirtyKeys.length > 0
-          ? `${dirtyKeys.length} unsaved ${dirtyKeys.length === 1 ? 'change' : 'changes'} — press Enter or Save to send them to your CRM.`
+        {dirtyCount > 0
+          ? `${dirtyCount} unsaved ${dirtyCount === 1 ? 'change' : 'changes'} — press Enter or Save to send them to your CRM.`
           : 'Saved changes are written to your CRM, which sends them back to every view here.'}
       </p>
 
       {/* An explicit Save. Blur-committing meant a half-typed value could reach
           GHL the moment focus moved, and there was no way to abandon an edit —
           nor any sign that anything was unsaved. */}
-      {dirtyKeys.length > 0 && (
+      {dirtyCount > 0 && (
         <div style={{
           display: 'flex', alignItems: 'center', gap: 'var(--space-2)',
           padding: '11px 18px',
@@ -684,7 +728,7 @@ function Details({ contact, onSaved }) {
             }}
           >
             <span className="ms" style={{ fontSize: 17 }}>check</span>
-            {state === 'saving' ? 'Saving…' : `Save ${dirtyKeys.length}`}
+            {state === 'saving' ? 'Saving…' : `Save ${dirtyCount}`}
           </button>
           <button
             onClick={revert}

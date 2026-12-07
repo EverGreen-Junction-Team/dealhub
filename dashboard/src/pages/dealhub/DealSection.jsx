@@ -11,6 +11,7 @@ import BusinessPickerModal from '../shared/BusinessPickerModal'
 import EditableContactRow from './ContactFieldEdit'
 import { Truncate } from '../shared/ListChrome'
 import { dealsAPI } from '../../api/deals'
+import { firstMessage, isLong, preview } from './enquiryText'
 
 // Deal Hub — Deal section (the deal's own facts).
 //
@@ -319,8 +320,16 @@ export default function DealSection({
 // behind a toggle rather than above it.
 function EnquiryBlock({ deal }) {
   const [showAll, setShowAll] = useState(false)
-  const current = deal.initialEnquiry
-  const earlier = deal.earlierEnquiries || []
+  const [expanded, setExpanded] = useState(false)
+  // The customer's own message only: an emailed enquiry arrives with the
+  // whole thread it replied to underneath (enquiryText.js). Earlier ones are
+  // cleaned the same way for the modal.
+  const current = firstMessage(deal.initialEnquiry)
+  const earlier = (deal.earlierEnquiries || []).map((e) => (
+    e && typeof e === 'object' ? { ...e, text: firstMessage(e.text) } : { text: firstMessage(e) }
+  ))
+  // Longer than a few lines: a preview, with "Show more" for the rest.
+  const long = isLong(current)
 
   // ALWAYS RENDERED, even with nothing in it. It used to return null for a
   // deal with no enquiry, which left the column ending abruptly after
@@ -350,8 +359,23 @@ function EnquiryBlock({ deal }) {
         whiteSpace: 'pre-wrap',
         overflowWrap: 'anywhere'
       }}>
-        {current || 'No enquiry recorded.'}
+        {current ? (long && !expanded ? preview(current) : current) : 'No enquiry recorded.'}
       </p>
+
+      {long && (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+          style={{
+            margin: '6px 12px 0 0', padding: 0, border: 'none', background: 'none',
+            color: 'var(--accent-plum-text)', fontFamily: 'var(--font-sans)',
+            fontSize: 'var(--text-sm)', fontWeight: 600, cursor: 'pointer'
+          }}
+        >
+          {expanded ? 'Show less' : 'Show more'}
+        </button>
+      )}
 
       {earlier.length > 0 && (
         <button

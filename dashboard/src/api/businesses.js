@@ -26,6 +26,13 @@ export const businessesAPI = {
   update: (id, patch) =>
     apiClient.patch(`/api/businesses/${encodeURIComponent(id)}`, patch),
 
+  // The business's own custom fields (e.g. Business Type), read and saved in
+  // the CRM through its Records API — see server businessCustomFields.js.
+  customFields: (id) =>
+    apiClient.get(`/api/businesses/${encodeURIComponent(id)}/custom-fields`),
+  setCustomField: (id, key, value) =>
+    apiClient.put(`/api/businesses/${encodeURIComponent(id)}/custom-fields`, { key, value }),
+
   // Soft delete on both sides. Contacts pointing at it are NOT deleted — they
   // simply stop resolving to a business.
   remove: (id) => apiClient.delete(`/api/businesses/${encodeURIComponent(id)}`)

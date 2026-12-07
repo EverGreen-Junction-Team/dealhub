@@ -18,6 +18,7 @@ import ConfirmDialog from '../shared/ConfirmDialog'
 import BusinessGridCard from '../businesses/BusinessGridCard'
 import BusinessList from '../businesses/BusinessList'
 import BusinessTasksPanel from '../businesses/BusinessTasksPanel'
+import BusinessCustomFields from '../businesses/BusinessCustomFields'
 import { usePageScrollMemory } from '../../hooks/useScrollMemory'
 
 // A toolbar field with its label stacked ABOVE it — the Figma row's shape,
@@ -681,6 +682,9 @@ function CompanyInfoPanel({ business: b, onSaved, onDelete }) {
                 error={errorField === f.name ? error : null}
               />
             ))}
+          {/* The sub-account's own business custom fields (BGD: Business
+              Type), each saving as it changes. */}
+          <BusinessCustomFields businessId={b.id} />
         </div>
       </div>
 

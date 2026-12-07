@@ -7,6 +7,7 @@ import { proxyAttachments } from '../services/attachmentProxy.js';
 import { parseLimit, decodeCursor, keysetClause, orderBy, toPage } from '../utils/paginate.js';
 import { CHANNEL_ACCENT, CHANNEL_ICON, normaliseChannel } from '../utils/channels.js';
 import { getActiveInstall, explainInactiveInstall } from '../services/ghlClient.js';
+import { readBusinessCustomFields, writeBusinessCustomField, BusinessFieldError } from '../services/businessCustomFields.js';
 import {
   createGhlBusiness, updateGhlBusiness, deleteGhlBusiness,
   assertBusinessId, BusinessWriteError
@@ -588,6 +589,62 @@ businessesRouter.patch('/:id', async (req, res, next) => {
     res.json({ business, source: 'ghl' });
   } catch (err) {
     sendBusinessError(res, err, next, { locationId, businessId });
+  }
+});
+
+// ── Custom fields (e.g. Business Type) ─────────────────────────────────
+//
+// GET /api/businesses/:id/custom-fields  → { fields: [{ key, label, type,
+//     multi, options: [{key,label}] | null, editable, value }] }
+// PUT /api/businesses/:id/custom-fields   { key, value } → { field }
+//
+// Through GHL's Records API, not the business API, which takes no custom
+// fields (services/businessCustomFields.js).
+function sendFieldError(res, err, next, ctx) {
+  if (err instanceof BusinessFieldError || err instanceof BusinessWriteError) {
+    return res.status(err.status).json({ error: err.message, field: err.field || null });
+  }
+  const status = err?.response?.status;
+  if (status === 401 || status === 403) {
+    logger.warn({ ...ctx, status, detail: err.response?.data }, 'business custom fields: GHL refused');
+    return res.status(502).json({
+      error: 'Your CRM refused this — the app is not allowed to read or change business custom fields yet.',
+      code: 'scope_missing'
+    });
+  }
+  if (status === 400 || status === 404 || status === 422) {
+    const detail = err.response?.data?.message;
+    logger.warn({ ...ctx, status, detail }, 'business custom fields: GHL rejected the request');
+    return res.status(422).json({ error: Array.isArray(detail) ? detail.join('; ') : (detail || 'Your CRM did not accept that value') });
+  }
+  logger.error({ err, ...ctx }, 'business custom fields failed');
+  return next(err);
+}
+
+businessesRouter.get('/:id/custom-fields', async (req, res, next) => {
+  const locationId = req.locationId;
+  const businessId = req.params.id;
+  try {
+    const { install } = await resolveBusinessForWrite(locationId, businessId);
+    res.json({ fields: await readBusinessCustomFields(install, businessId) });
+  } catch (err) {
+    sendFieldError(res, err, next, { locationId, businessId });
+  }
+});
+
+businessesRouter.put('/:id/custom-fields', async (req, res, next) => {
+  const locationId = req.locationId;
+  const businessId = req.params.id;
+  const { key, value } = req.body || {};
+  if (!key || typeof key !== 'string') {
+    return res.status(400).json({ error: 'Which field?', field: 'key' });
+  }
+  try {
+    const { install } = await resolveBusinessForWrite(locationId, businessId);
+    const field = await writeBusinessCustomField(install, businessId, key, value);
+    res.json({ field });
+  } catch (err) {
+    sendFieldError(res, err, next, { locationId, businessId, key });
   }
 });
 

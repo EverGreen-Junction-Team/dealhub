@@ -34,7 +34,8 @@ test('cells edit in place and keep the batched Save', () => {
   assert.match(src, /function FieldCell\(/);
   assert.match(src, /if \(e\.key === 'Enter'\) \{ e\.preventDefault\(\); onSave\(\) \}/);
   assert.match(src, /if \(e\.key === 'Escape'\) \{ e\.preventDefault\(\); onCancel\(\) \}/);
-  assert.match(details, /\$\{state === 'saving' \? 'Saving…' : `Save \$\{dirtyKeys\.length\}`\}|Save \$\{dirtyKeys\.length\}/);
+  // dirtyCount: the field changes plus the sub-account's own Contact type.
+  assert.match(details, /\{state === 'saving' \? 'Saving…' : `Save \$\{dirtyCount\}`\}/);
 });
 
 test('contact type is saved, and the server maps it to GHL\'s type', () => {
@@ -44,7 +45,9 @@ test('contact type is saved, and the server maps it to GHL\'s type', () => {
   // dropdown as working. Both halves are pinned so neither can regress
   // alone (a UI that sends it to a server that drops it is the bug the old
   // test was guarding against).
-  assert.match(details, /const dirtyKeys = \[\.\.\.FIELDS\.map\(\(\[k\]\) => k\), 'contactType'\]\.filter\(isDirty\)/);
+  // GHL's built-in type is sent when the sub-account has no Contact Type
+  // field of its own (contactTypeField.test.mjs covers the field case).
+  assert.match(details, /const dirtyKeys = \[\.\.\.FIELDS\.map\(\(\[k\]\) => k\), \.\.\.\(ownType \? \[\] : \['contactType'\]\)\]\.filter\(isDirty\)/);
   const patch = readFileSync(new URL('../../../../../server/src/services/contactPatch.js', import.meta.url), 'utf8');
   assert.match(patch, /\['contactType', 'type'\]/);
 });

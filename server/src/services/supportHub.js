@@ -591,6 +591,10 @@ export async function createSystem(locationId, actor, input = {}) {
        RETURNING *`,
       [locationId, id, num, title, systemType, status, what, goal, people, link, tuts, ...actorVals(actor)]
     );
+    // The design's change log opens every system with this line.
+    await insertPost(client, locationId, actor, {
+      systemId: id, requestId: null, type: 'Action', title: 'System created', description: 'Business system created'
+    });
     return { system: systemOut(r) };
   });
 }

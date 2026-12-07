@@ -140,6 +140,9 @@ test('database: the whole flow on a throwaway Postgres', { skip: !DB_URL && 'set
     assert.equal(system.id, 'SYS1');
     assert.equal(system.systemType, 'Dashboard');
     assert.equal(system.createdBy.name, 'Michele');
+    const made = await hub.getSystem(LOC_A, 'SYS1');
+    assert.deepEqual(made.changeLog.map((p) => [p.type, p.description]), [['Action', 'Business system created']],
+      'the change log opens with the system being created');
 
     const out = await hub.createRequest(LOC_A, michele, {
       systemId: 'sys1', title: 'Marketing dashboard shows no lead sources', requestType: 'Issue',
@@ -152,7 +155,7 @@ test('database: the whole flow on a throwaway Postgres', { skip: !DB_URL && 'set
     reqId = out.request.id;
     assert.equal(reqId, 'REQ1');
     assert.equal(out.request.status, 'Active');
-    assert.equal(out.post.id, 'POST1');
+    assert.equal(out.post.id, 'POST2', 'POST1 is the system-created line');
     assert.equal(out.post.writtenBy, 'Claude');
     assert.equal(out.post.createdBy.email, 'michele@blakes.test');
     assert.deepEqual(out.steps.map((s) => [s.id, s.side, s.personName]), [

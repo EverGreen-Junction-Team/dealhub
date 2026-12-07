@@ -57,9 +57,12 @@ oauthRouter.get('/callback', async (req, res, next) => {
     if (!tokens.locationId && tokens.companyId
         && String(tokens.userType || '').toLowerCase() === 'company') {
       await upsertAgencyInstall(tokens);
-      let synced = { wanted: 0, minted: 0, kept: 0, removed: 0, failed: [] };
+      let synced = { wanted: 0, minted: 0, reminted: 0, kept: 0, removed: 0, failed: [] };
       let listFailed = false;
-      try { synced = await syncAgencyLocations(tokens.companyId); }
+      // remint: this callback is also the app UPDATE (new permissions
+      // approved). Existing sub-account tokens keep their old scopes until
+      // they are minted again from the new agency token.
+      try { synced = await syncAgencyLocations(tokens.companyId, { remint: true }); }
       catch (err) {
         listFailed = true;
         logger.warn({ err, status: err.response?.status, body: err.response?.data, companyId: tokens.companyId },

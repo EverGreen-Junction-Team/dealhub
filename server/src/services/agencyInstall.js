@@ -244,17 +244,27 @@ export async function listInstalledLocations(companyId) {
  * for every installed sub-account we do not hold an active row for, and
  * mark uninstalled any agency-minted row whose location is no longer in
  * the list. Direct (oauth) rows are never touched by the second half.
+ *
+ * `remint: true` re-mints the sub-accounts we already hold too. The OAuth
+ * callback passes it: it runs on an app UPDATE as well as a first install,
+ * and a sub-account token keeps the scopes it was minted with — so after
+ * the agency approved new permissions, every existing sub-account carried
+ * on with the old ones until it was re-minted (Blakes, 7 Dec: custom-field
+ * writes still refused after the update). A sub-account whose re-mint fails
+ * keeps the token it had.
  */
-export async function syncAgencyLocations(companyId) {
+export async function syncAgencyLocations(companyId, { remint = false } = {}) {
   const wanted = await listInstalledLocations(companyId);
-  let minted = 0; let kept = 0; let removed = 0; const failed = [];
+  let minted = 0; let kept = 0; let reminted = 0; let removed = 0; const failed = [];
   for (const locationId of wanted) {
     const existing = await getActiveInstall(locationId);
-    if (existing) { kept++; continue; }
-    try { await mintLocationInstall(companyId, locationId); minted++; }
-    catch (err) {
-      failed.push(locationId);
-      logger.warn({ err, companyId, locationId }, 'agencyInstall: could not mint sub-account token');
+    if (existing && !remint) { kept++; continue; }
+    try {
+      await mintLocationInstall(companyId, locationId);
+      if (existing) reminted++; else minted++;
+    } catch (err) {
+      if (existing) kept++; else failed.push(locationId);
+      logger.warn({ err, companyId, locationId, hadToken: Boolean(existing) }, 'agencyInstall: could not mint sub-account token');
     }
   }
   const { rows } = await rawQuery(
@@ -265,9 +275,9 @@ export async function syncAgencyLocations(companyId) {
   );
   for (const r of rows) { if (await markUninstalled(r.location_id)) removed++; }
   await rawQuery(`UPDATE agency_installs SET last_location_sync_at = now() WHERE company_id = $1`, [companyId]);
-  logger.info({ companyId, wanted: wanted.length, minted, kept, removed, failed },
+  logger.info({ companyId, wanted: wanted.length, minted, reminted, kept, removed, failed },
     'agencyInstall: locations synced');
-  return { wanted: wanted.length, minted, kept, removed, failed };
+  return { wanted: wanted.length, minted, reminted, kept, removed, failed };
 }
 
 /**

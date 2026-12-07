@@ -21,7 +21,7 @@ export default function SystemPage({ id, onBack, onOpenRequest, onChanged }) {
 
   const load = useCallback(async () => {
     try {
-      const { data: d } = await supportAPI.getSystem(id)
+      const d = await supportAPI.getSystem(id)
       setData(d); setError(null)
     } catch (err) {
       setError(errText(err))

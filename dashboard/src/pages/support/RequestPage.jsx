@@ -20,7 +20,7 @@ export default function RequestPage({ id, me, onBack, onOpenSystem, onChanged })
 
   const load = useCallback(async () => {
     try {
-      const { data: d } = await supportAPI.getRequest(id)
+      const d = await supportAPI.getRequest(id)
       setData(d); setError(null)
     } catch (err) {
       setError(errText(err))

@@ -34,7 +34,7 @@ export function NewRequestForm({ systems = [], onCancel, onCreated }) {
       systemId, title: title.trim(), requestType, description: description.trim(),
       steps: ejStep.trim() ? [{ side: 'Evergreen Junction', description: ejStep.trim() }] : []
     }),
-    ({ data }) => onCreated(data.request.id)
+    (data) => onCreated(data.request.id)
   )
 
   return (
@@ -85,7 +85,7 @@ export function NewSystemForm({ people = [], onCancel, onCreated }) {
       title: title.trim(), systemType, whatItDoes: whatItDoes.trim(), goal: goal.trim(),
       people: who, instructionsLink: link.trim() || undefined
     }),
-    ({ data }) => onCreated(data.system.id)
+    (data) => onCreated(data.system.id)
   )
 
   return (

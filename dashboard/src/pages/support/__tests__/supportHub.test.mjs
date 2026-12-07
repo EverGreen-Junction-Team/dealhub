@@ -142,3 +142,13 @@ test('small words: sides, how a post was written, links and names', () => {
   assert.equal(personName([ann], ann.id), 'Ann Client')
   assert.equal(personName([ann], 'u-x'), 'u-x')
 })
+
+// apiClient already hands back the response body (client.js: response => response.data).
+// Taking `.data` off it again gave undefined, and the tab drew an empty page with no error.
+test('support pages use the body apiClient returns, not a .data on it', () => {
+  for (const f of ['SupportHubTab.jsx', 'SystemPage.jsx', 'RequestPage.jsx', 'SupportForms.jsx']) {
+    const src = readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
+    assert.doesNotMatch(src, /\{\s*data(\s*:\s*\w+)?\s*\}\s*=\s*await supportAPI/, f)
+    assert.doesNotMatch(src, /\(\{\s*data\s*\}\)\s*=>/, f)
+  }
+})

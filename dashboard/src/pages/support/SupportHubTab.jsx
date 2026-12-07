@@ -41,7 +41,7 @@ export default function SupportHubTab() {
 
   const load = useCallback(async () => {
     try {
-      const { data } = await supportAPI.state()
+      const data = await supportAPI.state()
       setState(data)
       setError(null)
     } catch (err) {

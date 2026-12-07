@@ -300,3 +300,26 @@ test('Home: +N more opens the other problems; a booked remedial says so', async 
   assert.deepEqual(remedialBoardBadge({ stageKey: 'ready_to_book', stageLabel: 'Ready to book', visit: '2026-12-07T13:00:00Z' }), { tone: 'ok', text: 'Booked 7 Dec' })
   assert.deepEqual(remedialBadge({ stageKey: 'ready_to_book', stageLabel: 'Ready to book' }), { tone: 'wa', text: 'Ready to book' })
 })
+
+test('people fields: no placeholder choice, no stale error, no "GHL" (James, 7 Dec)', () => {
+  const kit = readFileSync(new URL('../opsKit.jsx', import.meta.url), 'utf8')
+  // The placeholder is never offered, and a record still holding it reads empty.
+  assert.match(kit, /const shown = opts\.filter\(\(o\) => !isPlaceholder\(o\)\)/)
+  assert.match(kit, /value=\{held && isPlaceholder\(held\) \? '' : value\}/)
+  assert.match(kit, /if \(o && isPlaceholder\(o\)\) return '–'/)
+  const tabs = readFileSync(new URL('../JobTabs.jsx', import.meta.url), 'utf8')
+  assert.match(tabs, /personF\.options\.filter\(\(o\) => !isPlaceholder\(o\)\)/)
+  // An old refusal is cleared when the dialog opens again.
+  assert.match(kit, /useEffect\(\(\) => \{ if \(open\) setError\(null\) \}, \[open\]\)/)
+  // White label: no user-facing GHL / HighLevel in the hub's screens or the
+  // server's ops messages (comments, log lines and error codes aside).
+  const visible = (src) => src.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l) && !/logger\.|GHL_SCOPE_MISSING|'GHL [0-9]/.test(l))
+  for (const f of readdirSync(new URL('../', import.meta.url)).filter((x) => x.endsWith('.jsx'))) {
+    for (const l of visible(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'))) {
+      assert.doesNotMatch(l.replace(/\{\/\*.*?\*\/\}/g, ''), /['"`>][^'"`<]*\b(GHL|HighLevel)\b[^'"`<]*['"`<]/, `${f}: ${l.trim()}`)
+    }
+  }
+  for (const l of visible(route)) {
+    if (/OpsError\(|warnings\.push\(|error: '/.test(l)) assert.doesNotMatch(l, /\bGHL\b|HighLevel/, l.trim())
+  }
+})

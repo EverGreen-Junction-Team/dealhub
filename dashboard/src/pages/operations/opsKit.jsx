@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { DatePicker, Modal, Select } from 'antd'
 import dayjs from 'dayjs'
 import { opsAPI } from '../../api/operations'
@@ -376,11 +376,14 @@ export function FieldInput({ field, value, onChange, autoFocus }) {
   const t = field.dataType
   const opts = field.options || []
   if (opts.length && t !== 'CHECKBOX') {
-    // GHL's "Placeholder …" option is not a choice, only kept so a record
-    // still set to it reads; people fields list the sub-account's users.
-    const shown = opts.filter((o) => !/^placeholder\b/i.test(o.label || '') || o.key === value)
+    // The "Placeholder …" option is never a choice, and a record still set to
+    // it reads as empty (James, 7 Dec): people fields list the sub-account's
+    // users. The form's value is untouched, so it is not cleared unless the
+    // person picks something.
+    const shown = opts.filter((o) => !isPlaceholder(o))
+    const held = opts.find((o) => o.key === value)
     return (
-      <OpsSelect value={value} onChange={onChange} autoFocus={autoFocus} width="100%" ariaLabel={field.name}
+      <OpsSelect value={held && isPlaceholder(held) ? '' : value} onChange={onChange} autoFocus={autoFocus} width="100%" ariaLabel={field.name}
         options={[{ value: '', label: '—' }, ...shown.map((o) => ({ value: o.key, label: o.label }))]} />
     )
   }
@@ -405,13 +408,20 @@ export function FieldInput({ field, value, onChange, autoFocus }) {
 /** Show a field's value the way it reads (label for options, £ for money…). */
 export function showValue(field, value, label) {
   if (value == null || value === '' || (Array.isArray(value) && !value.length)) return '–'
-  if (label) return label
+  if (label) return /^placeholder\b/i.test(String(label)) ? '–' : label
   const t = field?.dataType
   if (t === 'DATE') return fmtDM(value)
   if (t === 'MONETORY' || t === 'MONETARY') return fmtMoney(value)
-  if (field?.options?.length) return field.options.find((o) => o.key === value)?.label || String(value)
+  if (field?.options?.length) {
+    const o = field.options.find((x) => x.key === value)
+    if (o && isPlaceholder(o)) return '–'
+    return o?.label || String(value)
+  }
   return String(value)
 }
+
+/** The CRM's "Placeholder user / fitter (replace with …)" option: not a person. */
+export const isPlaceholder = (o) => /^placeholder\b/i.test(String(o?.label || ''))
 
 // ── Dialog ───────────────────────────────────────────────────────────
 
@@ -422,6 +432,9 @@ export function showValue(field, value, label) {
 export function Dialog({ title, open, onClose, onSave, saveLabel = 'Save', children, width = 560, canSave = true }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  // A refusal belongs to the attempt that got it: opening the dialog again
+  // starts clean, so an old error is never read as the new save's answer.
+  useEffect(() => { if (open) setError(null) }, [open])
   const save = async () => {
     setBusy(true); setError(null)
     try { await onSave() } catch (e) { setError(e?.message || 'That did not save') } finally { setBusy(false) }

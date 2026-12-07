@@ -275,7 +275,7 @@ export async function addFieldOption(install, locationId, field, label) {
   if (!field?.id) throw Object.assign(new Error(`${field?.name || 'That field'} has no id in the cached schema — run Sync now`), { status: 409 });
   let current = null;
   try {
-    const { data } = await ghlRequest(install, { method: 'GET', url: `/custom-fields/${encodeURIComponent(field.id)}`, headers: FIELDS_VERSION });
+    const { data } = await ghlRequest(install, { method: 'GET', url: `/custom-fields/${encodeURIComponent(field.id)}`, headers: FIELDS_VERSION, scopeOptional: true });
     current = data?.field || data;
   } catch (err) {
     logger.debug({ err, fieldId: field.id }, 'ops: reading the field before adding an option failed — using the cached options');
@@ -286,7 +286,12 @@ export async function addFieldOption(install, locationId, field, label) {
     method: 'PUT',
     url: `/custom-fields/${encodeURIComponent(field.id)}`,
     headers: FIELDS_VERSION,
-    data: { locationId, showInForms: current?.showInForms ?? false, options }
+    data: { locationId, showInForms: current?.showInForms ?? false, options },
+    // A refusal here means this app may not change fields — not that the
+    // connection died. Without this, one refused option flagged the whole
+    // sub-account for reconnection and every write after it failed with
+    // "no working connection" (Blakes, 7 Dec).
+    scopeOptional: true
   });
   const after = shapeOptions((data?.field || data)?.options);
   return after.length ? after : shapeOptions(options);

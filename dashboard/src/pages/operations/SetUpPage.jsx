@@ -47,7 +47,7 @@ export default function SetUpPage({ say }) {
           </p>
         )}
       </Card>
-      <Card title="Custom objects in your CRM" sub="The Operations Hub reads and writes these six objects. A missing field is hidden on the screens until it is added in GHL.">
+      <Card title="Custom objects in your CRM" sub="The Operations Hub reads and writes these six objects. A missing field is hidden on the screens until it is added in your CRM.">
         <div className="row rh" style={{ gridTemplateColumns: COLS }}><span>Object</span><span>Found</span><span>Fields</span><span>Links</span><span>Records</span><span>Missing fields</span></div>
         {!data ? <Empty>Loading…</Empty> : data.objects.map((o) => (
           <div key={o.kind} className="row" style={{ gridTemplateColumns: COLS }}>
@@ -61,7 +61,7 @@ export default function SetUpPage({ say }) {
         ))}
       </Card>
       {data && (
-        <Card title="Stages" sub="Read from each object's stage dropdown, in GHL's order.">
+        <Card title="Stages" sub="Read from each object's stage dropdown, in your CRM's order.">
           <p style={{ margin: 0, fontSize: 13.5 }}><b>Projects:</b> {data.stages.project.map((s) => s.label).join(' → ') || '–'}</p>
           <p style={{ margin: 0, fontSize: 13.5 }}><b>Remedials:</b> {data.stages.remedial.map((s) => s.label).join(' → ') || '–'}</p>
         </Card>

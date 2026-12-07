@@ -581,3 +581,14 @@ test('remedials: an unpaid additional payment needs attention', async () => {
   assert.equal(att[0].severe, true);
   assert.equal(needsAttention({ kind: 'project', props: owed, schema, today: '2026-12-04' }).length, 0);
 });
+
+test('adding a person to a dropdown never flags the whole sub-account (Blakes, 7 Dec)', () => {
+  const ghl = read('../opsGhl.js');
+  const fn = ghl.slice(ghl.indexOf('export async function addFieldOption'), ghl.indexOf('export const optionKey'));
+  // Both the read and the write: a refusal means "may not change fields",
+  // not "the connection died" — so no reconnect flag, no "no working connection".
+  assert.equal((fn.match(/scopeOptional: true/g) || []).length, 2);
+  const route = read('../../routes/operations.js');
+  assert.match(route, /Deal Hub is not yet allowed to add people to that field\. Ask your admin to reconnect Deal Hub with the custom fields permission\. Nothing was saved\./);
+  assert.doesNotMatch(read('../opsSync.js'), /reconnect the app in GHL/);
+});

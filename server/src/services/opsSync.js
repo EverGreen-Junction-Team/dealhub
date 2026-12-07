@@ -32,7 +32,7 @@ export class OpsSetupError extends Error {
 
 export async function installFor(locationId) {
   const install = await getActiveInstall(locationId);
-  if (!install) throw new OpsSetupError('Deal Hub has no working connection to this sub-account — reconnect the app in GHL.', 'no_install');
+  if (!install) throw new OpsSetupError('Deal Hub has no working connection to this sub-account — ask your admin to reconnect Deal Hub.', 'no_install');
   return install;
 }
 
@@ -180,7 +180,7 @@ export async function fullSync(locationId, { relations = true } = {}) {
       await inPool(jobs, 4, (id) => syncRelationsFor(locationId, id, install));
       stats.relationsFor = jobs.length;
     }
-    await setSyncState(locationId, missing.length ? 'partial' : 'success', missing.length ? `Missing in GHL: ${missing.join(', ')}` : null);
+    await setSyncState(locationId, missing.length ? 'partial' : 'success', missing.length ? `Missing in your CRM: ${missing.join(', ')}` : null);
     await recordSyncRun({ jobName: 'opsSync', objectType: 'ops_records', locationId, scope: 'location', status: missing.length ? 'partial' : 'success', startedAt, stats });
     logger.info({ locationId, stats }, 'ops: full sync done');
     return { stats, missing };

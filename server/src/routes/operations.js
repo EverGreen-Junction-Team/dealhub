@@ -111,7 +111,7 @@ function sendError(res, next, err, what, ctx) {
     return res.status(err.status || 400).json({ error: err.message, field: err.field || null, reason: err.reason || null });
   }
   if (err?.code === 'GHL_SCOPE_MISSING') {
-    return res.status(403).json({ error: 'Deal Hub needs the custom-object permissions in this sub-account — re-authorise the app in GHL.', reason: 'scope_missing' });
+    return res.status(403).json({ error: 'Deal Hub needs the custom-object permissions in this sub-account — ask your admin to reconnect Deal Hub.', reason: 'scope_missing' });
   }
   const refused = ghlRefusal(err);
   if (refused) {
@@ -134,7 +134,7 @@ const today = () => isoDay(Date.now());
 async function loadCtx(locationId, { userId } = {}) {
   const schemas = await getSchemas(locationId);
   if (!schemas.project || !schemas.remedial) {
-    throw new OpsError('The Projects and Remedials custom objects were not found in this sub-account. Set them up in GHL (Settings → Objects), then Sync now.', 409, null, 'objects_missing');
+    throw new OpsError('The Projects and Remedials custom objects were not found in this sub-account. Set them up in your CRM (Settings → Objects), then Sync now.', 409, null, 'objects_missing');
   }
   // First visit: nothing copied yet — fetch it now rather than show empty lists.
   const state = await syncState(locationId);
@@ -534,7 +534,7 @@ export function stepsInOrder(steps, templateTitles) {
 async function jobDetail(locationId, userId, id) {
   const ctx = await loadCtx(locationId, { userId });
   const row = ctx.recordById.get(id);
-  if (!row || !JOB_KINDS.includes(row.kind)) throw new OpsError('That project or remedial was not found — it may have been deleted in GHL.', 404);
+  if (!row || !JOB_KINDS.includes(row.kind)) throw new OpsError('That project or remedial was not found — it may have been deleted in your CRM.', 404);
   const kind = row.kind;
   const job = ctx.shape(row);
   const kids = ctx.kidsOf(row);
@@ -742,9 +742,9 @@ async function addPeopleOptions(locationId, schema, kind, patch) {
       const status = err?.response?.status || err?.status;
       logger.warn({ err, locationId, field: field.key }, 'ops: adding a person to a people dropdown failed');
       if (status === 401 || status === 403 || err?.code === 'GHL_SCOPE_MISSING') {
-        throw new OpsError(`${email} is not an option on ${field.name} yet, and Deal Hub is not allowed to add it. Re-authorise the app with the custom fields permission, or add the email to ${field.name} in GHL Settings › Objects.`, 409, field.key, 'scope_missing');
+        throw new OpsError(`${email} could not be saved as ${field.name}: Deal Hub is not yet allowed to add people to that field. Ask your admin to reconnect Deal Hub with the custom fields permission. Nothing was saved.`, 409, field.key, 'scope_missing');
       }
-      throw new OpsError(`${email} could not be added to ${field.name} in GHL. Try again, or add it in GHL Settings › Objects.`, 502, field.key);
+      throw new OpsError(`${email} could not be added to ${field.name}. Nothing was saved. Try again.`, 502, field.key);
     }
   }
   getSchemas(locationId, { force: true }).catch((err) => logger.warn({ err, locationId }, 'ops: schema refresh after adding a person failed'));
@@ -760,7 +760,7 @@ export function buildProps(schema, allowed, patch) {
   for (const [k, v] of Object.entries(patch)) {
     if (!allowed.includes(k)) throw new OpsError(`${k} cannot be changed here`, 400, k);
     const f = fm.get(k);
-    if (!f) throw new OpsError(`${k} does not exist on this object in GHL — check Set up`, 400, k);
+    if (!f) throw new OpsError(`${k} does not exist on this object in your CRM — check Set up`, 400, k);
     props[k] = toGhl(f, v);
   }
   if (!Object.keys(props).length) throw new OpsError('Nothing to change');
@@ -781,7 +781,7 @@ export function buildPropsLenient(schema, allowed, patch) {
 
 async function loadRow(locationId, id) {
   const row = await withTenant(locationId, (client) => getRow(client, locationId, id));
-  if (!row) throw new OpsError('That record was not found — it may have been deleted in GHL. Try Sync now.', 404);
+  if (!row) throw new OpsError('That record was not found — it may have been deleted in your CRM. Try Sync now.', 404);
   return row;
 }
 
@@ -1091,12 +1091,12 @@ operationsRouter.post('/projects', async (req, res, next) => {
     const warnings = [];
     if (opp) {
       try { await link(locationId, install, associationToStandard(schema, schema.objectKey, /opportunit/i), row, opp.opportunity_id); } catch (err) {
-        warnings.push('The project was made, but GHL would not link it to the deal.');
+        warnings.push('The project was made, but it could not be linked to the deal.');
         logger.warn({ err, project: rec.id, opp: opp.opportunity_id }, 'ops: won-deal link failed');
       }
       if (opp.contact_id) {
         try { await link(locationId, install, associationToStandard(schema, schema.objectKey, /contact/i), row, opp.contact_id); } catch (err) {
-          warnings.push('The project was made, but GHL would not link the client contact.');
+          warnings.push('The project was made, but the client contact could not be linked.');
           logger.warn({ err, project: rec.id }, 'ops: project contact link failed');
         }
       }
@@ -1104,7 +1104,7 @@ operationsRouter.post('/projects', async (req, res, next) => {
     // The company picked on the form (blank is fine — James, 4 Dec).
     if (body.businessId) {
       try { await setJobCompany(locationId, install, schemas, row, String(body.businessId)); } catch (err) {
-        warnings.push('The project was made, but GHL would not link the company.');
+        warnings.push('The project was made, but the company could not be linked.');
         logger.warn({ err, project: rec.id }, 'ops: project company link failed');
       }
     }
@@ -1156,7 +1156,7 @@ operationsRouter.post('/remedials', async (req, res, next) => {
     try {
       await link(locationId, install, associationBetween(schema, schema.objectKey, project.object_key), row, project.record_id);
     } catch (err) {
-      warnings.push('The remedial was made, but GHL would not link it to its project (its number still does).');
+      warnings.push('The remedial was made, but it could not be linked to its project (its number still does).');
       logger.warn({ err, remedial: rec.id, project: project.record_id }, 'ops: remedial→project link failed');
     }
     // The client contact(s) of the project, on the remedial too.
@@ -1181,7 +1181,7 @@ operationsRouter.post('/remedials', async (req, res, next) => {
     });
     if (companyId) {
       try { await setJobCompany(locationId, install, schemas, row, companyId); } catch (err) {
-        warnings.push('The remedial was made, but GHL would not link the company.');
+        warnings.push('The remedial was made, but the company could not be linked.');
         logger.warn({ err, remedial: rec.id }, 'ops: remedial company link failed');
       }
     }
@@ -1203,7 +1203,7 @@ operationsRouter.post('/jobs/:id/contacts', async (req, res, next) => {
     if (!contactId) throw new OpsError('Pick a contact', 400, 'contactId');
     const schemas = await getSchemas(req.locationId);
     const assoc = associationToStandard(schemas[row.kind], row.object_key, /contact/i);
-    if (!assoc) throw new OpsError('There is no contact link defined for this object in GHL', 409);
+    if (!assoc) throw new OpsError('There is no contact link defined for this object in your CRM', 409);
     const install = await installFor(req.locationId);
     await link(req.locationId, install, assoc, row, contactId);
     describeAudit(res, { entityType: auditType(row.kind), entityId: row.record_id, action: `${auditType(row.kind)}.add_contact`, detail: { number: row.number, contactId } });
@@ -1278,7 +1278,7 @@ operationsRouter.post('/jobs/:id/:childPath(tasks|notes|orders|time)', async (re
     if (!JOB_KINDS.includes(job.kind)) throw new OpsError('Not a project or remedial', 400);
     const schemas = await getSchemas(req.locationId);
     const schema = schemas[kind];
-    if (!schema) throw new OpsError(`The ${KINDS[kind].label} object was not found in GHL — check Set up`, 409);
+    if (!schema) throw new OpsError(`The ${KINDS[kind].label} object was not found in your CRM — check Set up`, 409);
     const patch = { ...(req.body?.props || {}) };
     if (kind === 'time') {
       const h = parseHours(patch.hours);
@@ -1309,7 +1309,7 @@ operationsRouter.post('/jobs/:id/:childPath(tasks|notes|orders|time)', async (re
 /** An order line's supplier: one company. Replaces any earlier supplier link. */
 async function setSupplier(locationId, install, schemas, orderRow, businessId) {
   const assoc = associationToStandard(schemas.order, orderRow.object_key, /business|compan/i);
-  if (!assoc) throw new OpsError('There is no supplier link defined for order lines in GHL', 409);
+  if (!assoc) throw new OpsError('There is no supplier link defined for order lines in your CRM', 409);
   await setOneCompany(locationId, install, assoc, orderRow, businessId);
 }
 
@@ -1334,7 +1334,7 @@ async function setOneCompany(locationId, install, assoc, row, businessId) {
       await withTenant(locationId, (client) => deleteRelationRow(client, locationId, r.relation_id));
     } catch (err) {
       logger.warn({ err, relation: r.relation_id }, 'ops: old company link not removed');
-      if (!businessId) throw new OpsError('The company could not be removed in GHL. Try again.', 502);
+      if (!businessId) throw new OpsError('The company could not be removed. Try again.', 502);
     }
   }
 }
@@ -1342,7 +1342,7 @@ async function setOneCompany(locationId, install, assoc, row, businessId) {
 /** A project's or remedial's company (Project company / Remedial company in GHL). */
 async function setJobCompany(locationId, install, schemas, row, businessId) {
   const assoc = associationToStandard(schemas[row.kind], row.object_key, /business|compan/i);
-  if (!assoc) throw new OpsError(`There is no company link defined for ${row.kind === 'remedial' ? 'remedials' : 'projects'} in GHL`, 409);
+  if (!assoc) throw new OpsError(`There is no company link defined for ${row.kind === 'remedial' ? 'remedials' : 'projects'} in your CRM`, 409);
   await setOneCompany(locationId, install, assoc, row, businessId || null);
 }
 
@@ -1454,7 +1454,7 @@ operationsRouter.post('/jobs/:id/orders/import', async (req, res, next) => {
     if (!rows.length) throw new OpsError('The file has no rows to import', 400, 'rows');
     if (rows.length > MAX_IMPORT_ROWS) throw new OpsError(`Up to ${MAX_IMPORT_ROWS} rows at a time — this file has ${rows.length}`, 400, 'rows');
     const schemas = await getSchemas(req.locationId);
-    if (!schemas.order) throw new OpsError('The Order lines object was not found in GHL — check Set up', 409);
+    if (!schemas.order) throw new OpsError('The Order lines object was not found in your CRM — check Set up', 409);
 
     const [existing, companies] = await withTenant(req.locationId, async (client) => {
       const { rows: ex } = await client.query(

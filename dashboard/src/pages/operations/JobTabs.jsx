@@ -3,7 +3,7 @@ import { opsAPI } from '../../api/operations'
 import { businessesAPI } from '../../api/businesses'
 import {
   Card, Tone, Tick, confirmDone, opsConfirm, Empty, Chips, Dialog, Label, FieldInput, fieldOf, showValue,
-  fmtDM, fmtDay, fmtMoney, fmtHours, todayIso, orderTone, orderLineTone, datesIn, errText, OpsSelect, OpsDate, fieldLabel, isLinkField, webLink, checkLinks, personName
+  fmtDM, fmtDay, fmtMoney, fmtHours, todayIso, orderTone, orderLineTone, datesIn, errText, OpsSelect, OpsDate, fieldLabel, isLinkField, webLink, checkLinks, personName, isPlaceholder
 } from './opsKit'
 import { NewTaskDialog, EditTaskDialog } from './TasksPage'
 import { CompanyPicker } from './OpsDialogs'
@@ -643,9 +643,9 @@ export function AddTimeTab({ d, job, kind, meta, after, say }) {
       <Card title="Add time" sub={`Log time against ${[job.number, job.address].filter(Boolean).join(' · ')}`}>
         <div className="form2">
           <Label text={fieldLabel(meta, 'time', 'person')}>
-            {personF?.options?.length
-              ? <Chips value={form.person} onChange={set('person')} options={personF.options.map((o) => ({ value: o.key, label: o.label }))} />
-              : <span className="muted">Add people to the Time entry "Person" dropdown in GHL.</span>}
+            {personF?.options?.some((o) => !isPlaceholder(o))
+              ? <Chips value={form.person} onChange={set('person')} options={personF.options.filter((o) => !isPlaceholder(o)).map((o) => ({ value: o.key, label: o.label }))} />
+              : <span className="muted">Add people to the Time entry "Person" dropdown in your CRM.</span>}
           </Label>
           <Label text="Date"><OpsDate value={form.entry_date} onChange={set('entry_date')} allowClear={false} ariaLabel="Date" /></Label>
           <Label text="Hours">
@@ -659,7 +659,7 @@ export function AddTimeTab({ d, job, kind, meta, after, say }) {
           <Label text={fieldLabel(meta, 'time', 'activity_type')}>
             {actF?.options?.length
               ? <Chips value={form.activity_type} onChange={set('activity_type')} options={actF.options.map((o) => ({ value: o.key, label: o.label }))} />
-              : <span className="muted">No activities in GHL yet.</span>}
+              : <span className="muted">No activities set up yet.</span>}
           </Label>
           <Label text={fieldLabel(meta, 'time', 'entry_description')} span><input className="inp" value={form.entry_description || ''} onChange={(e) => set('entry_description')(e.target.value)} placeholder="e.g. Rebooked appliances after the client moved 1st fix" /></Label>
         </div>

@@ -592,3 +592,36 @@ test('adding a person to a dropdown never flags the whole sub-account (Blakes, 7
   assert.match(route, /Deal Hub is not yet allowed to add people to that field\. Ask your admin to reconnect Deal Hub with the custom fields permission\. Nothing was saved\./);
   assert.doesNotMatch(read('../opsSync.js'), /reconnect the app in GHL/);
 });
+
+test('people dropdowns: an option added by hand under a rewritten key is that user (Blakes, 7 Dec)', async () => {
+  const { missingPeople, peopleOptions, pointPeopleAtOptions, optionForEmail } = await import('../opsSpec.js');
+  // As Blakes holds it: name labels, keys with the "@" stripped by the CRM.
+  const options = [
+    { key: 'placeholder_user', label: 'Placeholder user (replace with sign-in emails)' },
+    { key: 'jamesevergreenjunction.co', label: 'James .Co' },
+    { key: 'jamesevergreenjunction.co.uk', label: 'james .co.uk' }
+  ];
+  const schema = { fields: [{ key: 'project_manager', name: 'Project manager', dataType: 'SINGLE_OPTIONS', options }] };
+  const users = [
+    { id: 'U1', name: 'James .Co', email: 'james@evergreenjunction.co' },
+    { id: 'U2', name: 'james .co.uk', email: 'james@evergreenjunction.co.uk' },
+    { id: 'U3', name: 'Ann', email: 'ann@x.com' }
+  ];
+  // .co and .co.uk stay apart.
+  assert.equal(optionForEmail(options, 'james@evergreenjunction.co').key, 'jamesevergreenjunction.co');
+  assert.equal(optionForEmail(options, 'james@evergreenjunction.co.uk').key, 'jamesevergreenjunction.co.uk');
+  assert.equal(optionForEmail(options, 'James .Co'), null, 'a name is not an email');
+  // One row per person: the existing options named, then users not in it yet.
+  const opts = peopleOptions(options, users);
+  assert.deepEqual(opts.map((o) => [o.key, o.label]), [
+    ['placeholder_user', 'Placeholder user (replace with sign-in emails)'],
+    ['jamesevergreenjunction.co', 'James .Co (james@evergreenjunction.co)'],
+    ['jamesevergreenjunction.co.uk', 'james .co.uk (james@evergreenjunction.co.uk)'],
+    ['ann@x.com', 'Ann (ann@x.com)']
+  ]);
+  // Picked by email, saved as the existing option, nothing added.
+  const patch = pointPeopleAtOptions(schema, 'project', { project_manager: 'james@evergreenjunction.co' });
+  assert.equal(patch.project_manager, 'jamesevergreenjunction.co');
+  assert.deepEqual(missingPeople(schema, 'project', { project_manager: 'james@evergreenjunction.co' }, users), []);
+  assert.deepEqual(missingPeople(schema, 'project', { project_manager: 'ann@x.com' }, users).map((m) => m.email), ['ann@x.com']);
+});

@@ -81,6 +81,38 @@ export const isPlaceholderOption = (o) => /^placeholder\b/i.test(String(o?.label
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+// An email with every non-letter-or-digit dropped: 'James@EGJ.co' → 'jamesegjco'.
+// The CRM rewrites an option's key as it likes ('james@x.co' was stored as
+// 'jamesx.co' on Blakes, 7 Dec; ours are 'james_x_co'), so a key or label
+// is matched to an email on letters and digits alone.
+const bare = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+
+/** Pure: the option of a people field that stands for this email, if any. */
+export function optionForEmail(options, email) {
+  const want = bare(email);
+  if (!want || !EMAIL.test(String(email || '').trim())) return null;
+  return (options || []).find((o) => bare(o.label) === want || bare(o.key) === want) || null;
+}
+
+/**
+ * Pure: people values sent as a user's email are pointed at the field's
+ * existing option for that email, so a person already in the dropdown is
+ * never added again. Returns the patch (changed in place).
+ */
+export function pointPeopleAtOptions(schema, kind, patch) {
+  const fm = fieldMap(schema);
+  for (const key of PEOPLE_FIELDS[kind] || []) {
+    const v = patch?.[key];
+    if (v == null || v === '') continue;
+    const f = fm.get(key);
+    if (!f || !['SINGLE_OPTIONS', 'RADIO'].includes(f.dataType)) continue;
+    if ((f.options || []).some((o) => o.key === v)) continue;
+    const o = optionForEmail(f.options, v);
+    if (o) patch[key] = o.key;
+  }
+  return patch;
+}
+
 /**
  * Pure: the people values in a patch that are not options of their field
  * yet, and are the sign-in email of one of `users` → [{ field, email }].
@@ -95,7 +127,7 @@ export function missingPeople(schema, kind, patch, users) {
     if (v == null || v === '') continue;
     const f = fm.get(key);
     if (!f || !['SINGLE_OPTIONS', 'RADIO'].includes(f.dataType)) continue;
-    if (findOption(f.options || [], v)) continue;
+    if (findOption(f.options || [], v) || optionForEmail(f.options, v)) continue;
     const email = String(v).trim().toLowerCase();
     if (EMAIL.test(email) && emails.has(email)) out.push({ field: f, email });
   }
@@ -110,9 +142,12 @@ export function missingPeople(schema, kind, patch, users) {
  */
 export function peopleOptions(options, users) {
   const byEmail = new Map((users || []).filter((u) => u.email).map((u) => [String(u.email).toLowerCase(), u]));
+  const byBare = new Map([...byEmail.values()].map((u) => [bare(u.email), u]));
   const seen = new Set();
   const out = (options || []).map((o) => {
-    const u = byEmail.get(String(o.label || '').toLowerCase()) || byEmail.get(String(o.key || '').toLowerCase());
+    // By email in the label or the key, however the CRM rewrote the key —
+    // else an option added by hand showed beside the same user (Blakes, 7 Dec).
+    const u = byBare.get(bare(o.label)) || byBare.get(bare(o.key));
     if (u) seen.add(String(u.email).toLowerCase());
     return u ? { key: o.key, label: personLabel(u), email: u.email } : o;
   });

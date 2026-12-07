@@ -42,7 +42,7 @@ import {
   KINDS, JOB_KINDS, CHILD_KINDS, JOB_FACTS, CHILD_FIELDS, OWNER_FIELDS,
   fieldMap, stagesOf, nextStage, findOption, toGhl, OpsValueError, templateSteps,
   nextJobNumber, nextRemedialNumber, parseHours, fromGhl, isTicked,
-  PEOPLE_FIELDS, missingPeople, peopleOptions, isPlaceholderOption
+  PEOPLE_FIELDS, missingPeople, peopleOptions, isPlaceholderOption, pointPeopleAtOptions
 } from '../services/opsSpec.js';
 import {
   shapeJob, readFacts, labelOf, isMine, isoDay, taskIsDone, isStepFor, stageComplete,
@@ -727,6 +727,9 @@ async function subAccountUsers(locationId) {
  */
 async function addPeopleOptions(locationId, schema, kind, patch) {
   if (!patch || !(PEOPLE_FIELDS[kind] || []).some((k) => patch[k])) return;
+  // A person already in the dropdown (under whatever key the CRM gave
+  // them) is saved as that option, not added again.
+  pointPeopleAtOptions(schema, kind, patch);
   const missing = missingPeople(schema, kind, patch, await subAccountUsers(locationId));
   if (!missing.length) return;
   const install = await installFor(locationId);

@@ -399,12 +399,17 @@ async function performRefresh(client, install) {
     );
   }
 
+  // The scopes the token now carries: after the app is updated with new
+  // permissions, a refresh is where they show up. NULL (no scope in the
+  // reply) keeps what we had.
+  const scopes = typeof data.scope === 'string' && data.scope.trim() ? data.scope.split(' ').filter(Boolean) : null;
   await client.query(
     `UPDATE installs
         SET access_token=$1, token_expires_at=$2,
+            scopes = COALESCE($4::text[], scopes),
             reauth_required_at = NULL
       WHERE location_id=$3`,
-    [accessToken, expiresAt, install.location_id]
+    [accessToken, expiresAt, install.location_id, scopes]
   );
   logger.info({ locationId: install.location_id }, 'GHL token refreshed');
   // No refresh_token on the returned object: it is not a column any more, and

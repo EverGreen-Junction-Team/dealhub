@@ -1,7 +1,7 @@
 import express from 'express';
 import { verifyGhlWebhook } from '../utils/verifySignature.js';
 import { getActiveInstall, markUninstalled } from '../services/ghlClient.js';
-import { getAgencyInstall, mintLocationInstall, markAgencyUninstalled, noteAgencyInstallEvent } from '../services/agencyInstall.js';
+import { getAgencyInstall, mintLocationInstall, markAgencyUninstalled, noteAgencyInstallEvent, syncAgencyLocations } from '../services/agencyInstall.js';
 import { handleOpportunityEvent } from '../services/stageHistoryWriter.js';
 import { enqueue, dequeue } from '../services/orphanQueue.js';
 import { handleUserUpsert, handleUserDelete } from '../services/userWriter.js';
@@ -223,19 +223,43 @@ webhooksRouter.post('/ghl', async (req, res) => {
       throw err;
     }
 
+    if (eventType === 'INSTALL' && companyOnly) {
+      // Before the general INSTALL branch, which returns for every INSTALL
+      // and left this one unreachable. It dates the agency install (so an
+      // older UNINSTALL redelivered later is known to be stale) and, as this
+      // is also how an app UPDATE arrives, re-mints every sub-account token
+      // so new permissions reach them.
+      await noteAgencyInstallEvent(event.companyId, event.timestamp).catch((err) =>
+        logger.warn({ err, companyId: event.companyId }, 'webhook: could not note agency INSTALL'));
+      const agency = await getAgencyInstall(event.companyId).catch(() => null);
+      if (agency) {
+        syncAgencyLocations(event.companyId, { remint: true })
+          .then((r) => logger.notice({ companyId: event.companyId, eventId, ...r }, 'webhook: agency INSTALL — sub-account tokens re-minted'))
+          .catch((err) => logger.warn({ err, companyId: event.companyId, eventId }, 'webhook: agency INSTALL — re-minting failed'));
+      }
+      logger.notice({ companyId: event.companyId, eventId }, 'webhook: agency INSTALL noted');
+      return res.json({ ok: true, type: 'agency_install_noted' });
+    }
+
     if (eventType === 'INSTALL') {
       // Under an AGENCY install this is how a sub-account announces itself —
       // no OAuth callback runs for it — so mint its token from the agency's.
       // A direct sub-account install has its row already (the callback wrote
       // it) and is left alone.
+      //
+      // An INSTALL for a sub-account we already hold through the agency is
+      // the app being UPDATED there (new permissions approved): its token
+      // keeps the old scopes until minted again, so it is re-minted too.
       if (locationId && event.companyId) {
         try {
           const existing = await getActiveInstall(locationId);
-          const agency = existing ? null : await getAgencyInstall(event.companyId);
+          const fromAgency = !existing || existing.token_source === 'agency';
+          const agency = fromAgency ? await getAgencyInstall(event.companyId) : null;
           if (agency) {
             await mintLocationInstall(event.companyId, locationId);
-            logger.notice({ locationId, companyId: event.companyId, eventId }, 'webhook: INSTALL — sub-account token minted from agency');
-            return res.json({ ok: true, type: 'install_minted' });
+            logger.notice({ locationId, companyId: event.companyId, eventId, reminted: Boolean(existing) },
+              existing ? 'webhook: INSTALL — sub-account token re-minted from agency (app updated)' : 'webhook: INSTALL — sub-account token minted from agency');
+            return res.json({ ok: true, type: existing ? 'install_reminted' : 'install_minted' });
           }
         } catch (err) {
           logger.error({ err, locationId, companyId: event.companyId, eventId }, 'webhook: INSTALL mint failed');
@@ -246,15 +270,6 @@ webhooksRouter.post('/ghl', async (req, res) => {
         'webhook: INSTALL notification received (OAuth callback handles credentials)'
       );
       return res.json({ ok: true, type: 'install_notification' });
-    }
-
-    if (eventType === 'INSTALL' && companyOnly) {
-      // The OAuth callback already recorded the agency; this just dates it,
-      // so an older UNINSTALL redelivered later is known to be stale.
-      await noteAgencyInstallEvent(event.companyId, event.timestamp).catch((err) =>
-        logger.warn({ err, companyId: event.companyId }, 'webhook: could not note agency INSTALL'));
-      logger.notice({ companyId: event.companyId, eventId }, 'webhook: agency INSTALL noted');
-      return res.json({ ok: true, type: 'agency_install_noted' });
     }
 
     if (eventType === 'UNINSTALL' && companyOnly) {

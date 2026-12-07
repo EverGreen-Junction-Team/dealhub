@@ -93,6 +93,12 @@ export async function upsertAgencyInstall(tokens) {
   });
 }
 
+/** Pure: the scopes in `after` that `before` did not have. */
+export function newScopes(before, after) {
+  const had = new Set(before || []);
+  return [...new Set(after || [])].filter((s) => !had.has(s));
+}
+
 /** The agency token, refreshed if it is within five minutes of expiry. */
 export async function ensureFreshAgencyToken(companyId, { force = false } = {}) {
   return withCompanyLock(companyId, async (client, row) => {
@@ -135,13 +141,28 @@ export async function ensureFreshAgencyToken(companyId, { force = false } = {}) 
     if (data.refresh_token && data.refresh_token !== refresh) {
       await writeRefreshToken(client, { ...row, location_id: `company_${companyId}` }, data.refresh_token);
     }
+    // The agency token's scopes as they are NOW. After the app is updated
+    // with new permissions they arrive here; the sub-account tokens minted
+    // from the old agency token do not have them until minted again.
+    const scopes = typeof data.scope === 'string' && data.scope.trim() ? data.scope.split(' ').filter(Boolean) : null;
+    const gained = scopes ? newScopes(row.scopes, scopes) : [];
     await client.query(
-      `UPDATE agency_installs SET access_token = $1, token_expires_at = $2, reauth_required_at = NULL
+      `UPDATE agency_installs SET access_token = $1, token_expires_at = $2, reauth_required_at = NULL,
+              scopes = COALESCE($4::text[], scopes)
         WHERE company_id = $3`,
-      [accessToken, expiresAt, companyId]
+      [accessToken, expiresAt, companyId, scopes]
     );
-    logger.info({ companyId }, 'agencyInstall: agency token refreshed');
-    return { ...row, access_token: accessToken, token_expires_at: expiresAt };
+    logger.info({ companyId, gained }, 'agencyInstall: agency token refreshed');
+    if (gained.length) {
+      // After this lock is released: re-minting asks for the agency token,
+      // which takes the same lock.
+      setImmediate(() => {
+        syncAgencyLocations(companyId, { remint: true })
+          .then((r) => logger.notice({ companyId, gained, ...r }, 'agencyInstall: new permissions — sub-account tokens re-minted'))
+          .catch((err) => logger.warn({ err, companyId, gained }, 'agencyInstall: new permissions, but re-minting the sub-accounts failed'));
+      });
+    }
+    return { ...row, access_token: accessToken, token_expires_at: expiresAt, scopes: scopes || row.scopes };
   });
 }
 

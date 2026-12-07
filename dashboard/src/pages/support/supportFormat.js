@@ -143,6 +143,9 @@ export function buildFeed(posts = []) {
       who: p.createdBy?.name || p.createdBy?.email || 'Someone',
       tag: p.createdBy ? sideTag(p.createdBy.side) : null,
       via: p.type === 'Action' ? null : viaLabel(p.writtenBy),
+      side: p.createdBy?.side || null,
+      writtenBy: p.writtenBy || null,
+      byLine: byLine(p.createdBy, p.writtenBy),
       at: p.createdAt
     }))
 }
@@ -204,4 +207,80 @@ export function toneFor(status) {
 /** Only http(s) links open; anything else is shown as text. */
 export function safeLink(link) {
   return /^https?:\/\//i.test(String(link || '')) ? link : null
+}
+
+// ── The design's wording (James's Support Hub mockup) ─────────────────
+
+/**
+ * Who did something, as the design writes it: "Evergreen Junction" for
+ * anyone on our side, "Michele's Claude" when a client's Claude wrote it,
+ * "Michele" when they typed it themselves.
+ */
+export function byLine(person, writtenBy) {
+  if (!person) return 'Support hub'
+  if (person.side === 'ej') return EJ_NAME
+  const name = person.name || person.email || 'Someone'
+  return writtenBy === 'Claude' ? `${name}'s Claude` : name
+}
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+
+/** "1 open request · 3 people" under a system on the list. */
+export function systemMeta(system) {
+  const open = system?.activeRequests || 0
+  const people = (system?.people || []).length
+  return `${open ? plural(open, 'open request', 'open requests') : 'No open requests'} · ${people ? plural(people, 'person', 'people') : 'no people yet'}`
+}
+
+/** "SYS3 Weekly marketing dashboard · raised by Michele's Claude · 2 Dec, 14:10" under a request. */
+export function requestMeta(request, systems = [], at = shortWhen) {
+  const sys = (systems || []).find((s) => s.id === request?.systemId)
+  return [
+    `${request?.systemId || ''}${sys ? ` ${sys.title}` : ''}`.trim(),
+    `raised by ${byLine(request?.createdBy, request?.raisedVia)}`,
+    at(request?.createdAt)
+  ].filter(Boolean).join(' · ')
+}
+
+/** "Blakes' next steps", "Support EGJ's next steps". */
+export function possessive(name) {
+  const n = String(name || '').trim() || 'The client'
+  return /s$/i.test(n) ? `${n}'` : `${n}'s`
+}
+
+/** Which systems and requests link a tutorial, in words. */
+export function tutorialLinks(tutorialId, systems = [], requests = []) {
+  const ids = [
+    ...(systems || []).filter((s) => (s.linkedTutorials || []).includes(tutorialId)).map((s) => s.id),
+    ...(requests || []).filter((r) => (r.linkedTutorials || []).includes(tutorialId)).map((r) => r.id)
+  ]
+  return ids.length ? `Linked to ${ids.join(', ')}` : 'Not linked to a system or request'
+}
+
+/**
+ * A system's change log in the design's words, newest first: "Request
+ * raised" for a request's first post, "Post added" for the rest, an
+ * Action's own line otherwise; each with the request it belongs to.
+ */
+export function changeLines(posts = []) {
+  const seen = new Set()
+  const lines = buildFeed(posts).map((it) => {
+    let text = it.text
+    if (it.kind === 'post') {
+      text = it.requestId && !seen.has(it.requestId) ? 'Request raised' : 'Post added'
+      if (it.requestId) seen.add(it.requestId)
+    }
+    return { id: it.id, main: `${it.requestId ? `${it.requestId} · ` : ''}${text}`, at: it.at, who: it.byLine }
+  })
+  return lines.reverse()
+}
+
+/** "2 Dec, 14:10" in UK time, as the design writes it. */
+export function shortWhen(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const day = d.toLocaleString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short' })
+  const t = d.toLocaleString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' })
+  return `${day}, ${t}`
 }

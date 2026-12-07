@@ -203,6 +203,10 @@ test('database: the whole flow on a throwaway Postgres', { skip: !DB_URL && 'set
       ['Action', 'Evergreen Junction set'],
     ]);
     assert.equal(r.system.id, 'SYS1');
+    // Raised by Michele's Claude: the first post's, not the reply typed by hand.
+    assert.equal(r.request.raisedVia, 'Claude');
+    const state = await hub.getState(LOC_A, await hub.resolveActor(LOC_A, 'jamesEJ1'));
+    assert.equal(state.requests.find((q) => q.id === reqId).raisedVia, 'Claude');
   });
 
   await t.test('my open steps: my own, plus Evergreen Junction\'s for an EJ user', async () => {

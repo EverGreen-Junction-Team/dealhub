@@ -140,18 +140,37 @@ TABS.push(AUDIT_TAB)
 const withAudit = (menu, on) => (on
   ? menu.flatMap((t) => (t.id === 'control' ? [AUDIT_TAB, t] : [t]))
   : menu)
-// ── SUPPORT HUB ──────────────────────────────────────────────────────
+// ── SUPPORT HUB (James's Support Hub design) ─────────────────────────
 //
-// The same switch as the Audit log, for its own named people:
-// session.features.support (`npm run feature -- <loc> support --users …`).
-// The server refuses /api/support for anyone else. Sits before Control
-// panel in both menus, next to the Audit log, and keeps whichever menu you
-// opened it from.
-const SUPPORT_TAB = { id: 'support', label: 'Support hub', icon: 'support_agent' }
-TABS.push(SUPPORT_TAB)
-const withSupport = (menu, on) => (on
-  ? menu.flatMap((t) => (t.id === 'control' ? [SUPPORT_TAB, t] : [t]))
+// For the people named on session.features.support
+// (`npm run feature -- <loc> support --users …`); the server refuses
+// /api/support for anyone else. A third hub beside the Deal hub and the
+// Operations hub: its pill sits with theirs, and on any Support page the menu
+// becomes Home · Deal hub · Operations hub · Support hub | Business systems ·
+// Requests · Tutorials, each with its count — the hub solid, the page you are
+// on pale green, as the design has it.
+const SUPPORT_HUB = { id: 'support', label: 'Support hub', icon: 'support_agent' }
+const SUPPORT_TABS = [
+  { id: 'supportSystems',   label: 'Business systems', icon: 'settings_suggest', section: 'systems' },
+  { id: 'supportRequests',  label: 'Requests',         icon: 'support',          section: 'requests' },
+  { id: 'supportTutorials', label: 'Tutorials',        icon: 'school',           section: 'tutorials' }
+]
+// 'support' itself (the hub pill, or a position remembered before the pages
+// had their own ids) opens Business systems.
+const SUPPORT_IDS = new Set([SUPPORT_HUB.id, ...SUPPORT_TABS.map((t) => t.id)])
+for (const t of [SUPPORT_HUB, ...SUPPORT_TABS]) TABS.push(t)
+const supportSection = (tab) => SUPPORT_TABS.find((t) => t.id === tab)?.section || 'systems'
+// The hub pill in the other menus: after the Operations hub, or after the
+// Deal hub where there is no Operations hub.
+const withSupportHub = (menu, on) => (on
+  ? menu.flatMap((t) => (t.id === OPS_HUB.id || (t.id === 'hub' && !menu.some((m) => m.id === OPS_HUB.id)) ? [t, SUPPORT_HUB] : [t]))
   : menu)
+const supportMenu = (opsOn) => [
+  ...TABS.filter((t) => t.id === 'home' || t.id === 'hub'),
+  ...(opsOn ? [OPS_HUB] : []),
+  SUPPORT_HUB,
+  ...SUPPORT_TABS
+]
 const OPS_MENU = [
   ...TABS.filter((t) => t.id === 'home' || t.id === 'hub'),
   OPS_HUB,
@@ -256,7 +275,7 @@ export default function DealHubShell() {
   const [inOps, setInOps] = useState(() => OPS_IDS.has(activeTab) || restored?.inOps === true)
   // Control panel and the Audit log belong to both hubs: they keep the menu
   // they were opened from.
-  const SHARED_TABS = ['control', 'audit', 'support']
+  const SHARED_TABS = ['control', 'audit']
   useEffect(() => {
     if (OPS_IDS.has(activeTab)) setInOps(true)
     else if (!SHARED_TABS.includes(activeTab)) setInOps(false)
@@ -276,8 +295,15 @@ export default function DealHubShell() {
   // Support Hub, for the people named for it here (the server's switch).
   const supportOn = session?.features?.support === true
   useEffect(() => {
-    if (session && !supportOn && activeTab === 'support') setActiveTab('home')
+    if (session && !supportOn && SUPPORT_IDS.has(activeTab)) setActiveTab('home')
   }, [session, supportOn, activeTab])
+  const inSupport = supportOn && SUPPORT_IDS.has(activeTab)
+  // The counts on Business systems · Requests · Tutorials, reported by the
+  // Support hub page from what it loaded.
+  const [supportCounts, setSupportCounts] = useState(null)
+  // A Support page's chip clicked: back from an open system or request to
+  // that page's list.
+  const [supportReselect, setSupportReselect] = useState(0)
   // Location-wide totals for the top-nav pill counters. One fetch on mount.
   // Matches what each tab actually shows (Deals 343 = every open opp, etc).
   const [counts, setCounts] = useState(null)
@@ -569,14 +595,23 @@ export default function DealHubShell() {
             NAME any more, so the binding went with the markup. */}
         {/* Tab chips */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', flex: '1 1 auto', minWidth: 0 }}>
-          {withSupport(withAudit(opsMenu ? OPS_MENU : (opsOn ? SALES_MENU_WITH_OPS : VISIBLE_TABS), auditOn), supportOn).map((t) => {
-            const active = activeTab === t.id
+          {(inSupport ? supportMenu(opsOn) : withSupportHub(withAudit(opsMenu ? OPS_MENU : (opsOn ? SALES_MENU_WITH_OPS : VISIBLE_TABS), auditOn), supportOn)).map((t, i, menu) => {
+            // On the Support pages the hub is the solid chip and the page you
+            // are on the pale one (the Support Hub design); elsewhere the page
+            // is solid and its hub pale.
+            const supportPage = inSupport && SUPPORT_TABS.some((x) => x.id === t.id)
+            const onSupportPage = supportPage && (activeTab === t.id || (activeTab === SUPPORT_HUB.id && t.id === SUPPORT_TABS[0].id))
+            const active = inSupport ? t.id === SUPPORT_HUB.id : activeTab === t.id
             // TWO LEVELS. The hub you are in (Operations hub on Projects,
             // Tasks, Control panel opened from it…; Deal hub on Contacts,
             // Deals…) stays marked — a pale green chip — while the page you
             // are on is the solid one. Home belongs to neither.
-            const parentHub = activeTab === 'home' ? null : (opsMenu ? OPS_HUB.id : (opsOn ? 'hub' : null))
-            const inHub = !active && t.id === parentHub
+            const parentHub = activeTab === 'home' || inSupport ? null : (opsMenu ? OPS_HUB.id : (opsOn ? 'hub' : null))
+            const inHub = !active && (t.id === parentHub || onSupportPage)
+            // The rule after the last hub pill, so places to work read apart
+            // from the pages after them.
+            const hubIds = ['hub', OPS_HUB.id, SUPPORT_HUB.id]
+            const lastHub = hubIds.includes(t.id) && !menu.slice(i + 1).some((m) => hubIds.includes(m.id)) && menu.slice(i + 1).length > 0
             // Location-wide count on each section chip. Deal-hub + Control
             // centre chips don't have a meaningful total, so we skip them.
             const countMap = {
@@ -584,7 +619,12 @@ export default function DealHubShell() {
               contacts: counts?.contacts,
               deals:    counts?.deals,
               tasks:    counts?.tasks,
-              notes:    counts?.notes
+              notes:    counts?.notes,
+              ...(inSupport ? {
+                supportSystems: supportCounts?.systems,
+                supportRequests: supportCounts?.requests,
+                supportTutorials: supportCounts?.tutorials
+              } : {})
             }
             const count = countMap[t.id]
             return (
@@ -592,7 +632,11 @@ export default function DealHubShell() {
               <button
                 // The tab you are on, clicked again: an Operations hub item
                 // goes back from an open job to its list.
-                onClick={() => { if (active && OPS_IDS.has(t.id)) setOpsReselect((n) => n + 1); navigate({ tab: t.id }) }}
+                onClick={() => {
+                  if (active && OPS_IDS.has(t.id)) setOpsReselect((n) => n + 1)
+                  if (SUPPORT_IDS.has(t.id)) setSupportReselect((n) => n + 1)
+                  navigate({ tab: t.id === SUPPORT_HUB.id ? SUPPORT_TABS[0].id : t.id })
+                }}
                 style={{
                   display: 'inline-flex', alignItems: 'center', gap: 7,
                   cursor: 'pointer',
@@ -632,7 +676,7 @@ export default function DealHubShell() {
               {t.id === 'home' && backButton}
               {/* A rule after the two hubs (Deal hub, Operations hub), so
                   the places to work read apart from the sections after them. */}
-              {t.id === OPS_HUB.id && <span aria-hidden style={{ alignSelf: 'center', width: 1, height: 22, margin: '0 4px', background: 'var(--border-strong)' }} />}
+              {lastHub && <span aria-hidden style={{ alignSelf: 'center', width: 1, height: 22, margin: '0 4px', background: 'var(--border-strong)' }} />}
               </React.Fragment>
             )
           })}
@@ -787,7 +831,14 @@ export default function DealHubShell() {
             onOpenBusiness={openBusiness}
           />
         )}
-        {supportOn && activeTab === 'support' && <SupportHubTab />}
+        {inSupport && (
+          <SupportHubTab
+            section={supportSection(activeTab)}
+            reselect={supportReselect}
+            onSection={(section) => navigate({ tab: SUPPORT_TABS.find((t) => t.section === section)?.id || SUPPORT_TABS[0].id })}
+            onCounts={setSupportCounts}
+          />
+        )}
         {activeTab === 'control' && <ControlCentreTab appearanceOnly={opsMenu} />}
       </main>
     </div>

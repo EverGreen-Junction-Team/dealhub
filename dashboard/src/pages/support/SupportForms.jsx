@@ -2,7 +2,8 @@ import React, { useState } from 'react'
 import { Select } from 'antd'
 import { supportAPI } from '../../api/support'
 import { REQUEST_TYPES, SYSTEM_TYPES } from './supportFormat'
-import { Card, Button, Field, TextInput, TextArea, ErrorLine, BackLink, selectProps, errText } from './supportUi'
+import { Button, Field, TextInput, TextArea, ErrorLine, selectProps, errText } from './supportUi'
+import { PageHead, PillButton, Card } from './supportDesign'
 
 // Simple forms for a new request and a new business system. The server
 // checks every field; its message is shown under the form.
@@ -38,9 +39,9 @@ export function NewRequestForm({ systems = [], onCancel, onCreated }) {
   )
 
   return (
-    <div style={{ display: 'grid', gap: 10, maxWidth: 680 }}>
-      <span><BackLink onClick={onCancel}>Requests</BackLink></span>
-      <Card title="New request">
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18, maxWidth: 720 }}>
+      <PageHead title="New request"><div><PillButton onClick={onCancel}>← Requests</PillButton></div></PageHead>
+      <Card>
         <div style={{ display: 'grid', gap: 10 }}>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <Field label="Business system">
@@ -89,9 +90,9 @@ export function NewSystemForm({ people = [], onCancel, onCreated }) {
   )
 
   return (
-    <div style={{ display: 'grid', gap: 10, maxWidth: 680 }}>
-      <span><BackLink onClick={onCancel}>Business systems</BackLink></span>
-      <Card title="New business system">
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18, maxWidth: 720 }}>
+      <PageHead title="New business system"><div><PillButton onClick={onCancel}>← Business systems</PillButton></div></PageHead>
+      <Card>
         <div style={{ display: 'grid', gap: 10 }}>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <Field label="Type">

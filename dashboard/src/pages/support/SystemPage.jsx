@@ -1,202 +1,190 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { Select } from 'antd'
-import { StateMessage, relativeTime } from '../shared/ListChrome'
+import React, { useCallback, useEffect, useState } from 'react'
 import { supportAPI } from '../../api/support'
-import { changeLog, SYSTEM_STATUSES, REQUEST_FILTERS, safeLink } from './supportFormat'
+import { SYSTEM_STATUSES, changeLines, shortWhen, safeLink } from './supportFormat'
+import { errText } from './supportUi'
 import {
-  Card, Pill, IdTag, LinkButton, Button, ErrorLine, StatusSelect, Muted, BackLink,
-  TutorialBox, FilterPill, selectProps, ukTime, errText
-} from './supportUi'
+  PageHead, PillButton, Tag, Label, Sel, Card, Hint, FilterChips, RowButton, Num, OpenArrow,
+  Line, Columns, TutorialLine, Problem, Empty, C
+} from './supportDesign'
 
-// One business system: its status, what it does, its requests, its change
-// log (newest first), the people on it, linked tutorials and the link to its
-// instructions.
+// One business system, as the design lays it out: what it does and its goal,
+// its requests (Active / Completed), the change log; on the right its
+// people, linked tutorials and the instructions link. Status is changed at
+// the top; every change is written to the log by the server.
 
 export default function SystemPage({ id, onBack, onOpenRequest, onChanged }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
-  const [statusError, setStatusError] = useState(null)
-  const [saving, setSaving] = useState(false)
-  const [reqFilter, setReqFilter] = useState('Active')
+  const [problem, setProblem] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [filter, setFilter] = useState('Active')
 
   const load = useCallback(async () => {
     try {
       const d = await supportAPI.getSystem(id)
-      setData(d); setError(null)
+      setData(d)
+      setError(null)
     } catch (err) {
       setError(errText(err))
     }
   }, [id])
   useEffect(() => { load() }, [load])
 
-  const log = useMemo(() => changeLog(data?.changeLog), [data])
-
-  if (!data) {
-    return (
-      <div style={{ display: 'grid', gap: 10 }}>
-        <span><BackLink onClick={onBack}>Business systems</BackLink></span>
-        <StateMessage loading={!error} error={error} loadingText="Loading the business system…" />
-      </div>
-    )
-  }
-
-  const { system, requests = [], tutorials = [], people = [] } = data
-  const shown = requests.filter((r) => r.status === reqFilter)
-  const count = (s) => requests.filter((r) => r.status === s).length
-
-  const setStatus = async (status) => {
-    setSaving(true); setStatusError(null)
+  const change = async (patch) => {
+    setBusy(true); setProblem(null)
     try {
-      await supportAPI.updateSystem(system.id, { status })
-      await load(); onChanged?.()
+      await supportAPI.updateSystem(id, patch)
+      await load()
+      onChanged()
     } catch (err) {
-      setStatusError(errText(err))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const instructions = safeLink(system.instructionsLink)
-
-  return (
-    <div style={{ display: 'grid', gap: 14 }}>
-      <span><BackLink onClick={onBack}>Business systems</BackLink></span>
-      <header style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <IdTag id={system.id} />
-        <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600, color: 'var(--text-heading)' }}>{system.title}</h2>
-        <Pill tone="plain">{system.systemType}</Pill>
-        <span style={{ marginLeft: 'auto', display: 'grid', justifyItems: 'end' }}>
-          <StatusSelect label="System status" value={system.status} options={SYSTEM_STATUSES}
-            onChange={setStatus} disabled={saving} width={190} />
-          <ErrorLine>{statusError}</ErrorLine>
-        </span>
-      </header>
-
-      <div style={{ display: 'grid', gap: 14, gridTemplateColumns: 'minmax(0, 2fr) minmax(260px, 1fr)', alignItems: 'start' }}>
-        <div style={{ display: 'grid', gap: 14 }}>
-          <Card title="Description of what the system does">
-            <div style={{ display: 'grid', gap: 10 }}>
-              <span style={{ whiteSpace: 'pre-wrap' }}>{system.whatItDoes || <Muted>Not written yet.</Muted>}</span>
-              <span>
-                <strong style={{ display: 'block', fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>Goal</strong>
-                <span style={{ whiteSpace: 'pre-wrap' }}>{system.goal || <Muted>Not written yet.</Muted>}</span>
-              </span>
-            </div>
-          </Card>
-
-          <Card title="Requests on this business system" action={(
-            <span style={{ display: 'flex', gap: 6 }}>
-              {REQUEST_FILTERS.map((s) => (
-                <FilterPill key={s} on={reqFilter === s} onClick={() => setReqFilter(s)}>
-                  {s} <span style={{ opacity: 0.75 }}>{count(s)}</span>
-                </FilterPill>
-              ))}
-            </span>
-          )} pad={false}>
-            {shown.length === 0 ? (
-              <div style={{ padding: '12px 16px' }}><Muted>No {reqFilter.toLowerCase()} requests on this system.</Muted></div>
-            ) : (
-              <div role="list">
-                {shown.map((r) => (
-                  <div role="listitem" key={r.id} style={{
-                    display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px',
-                    borderBottom: '1px solid var(--border-default)'
-                  }}>
-                    <IdTag id={r.id} />
-                    <LinkButton onClick={() => onOpenRequest(r.id)} style={{ color: 'var(--text-heading)' }}>{r.title}</LinkButton>
-                    <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
-                      <Pill>{r.requestType}</Pill>
-                      <Pill>{r.status}</Pill>
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Card>
-
-          <Card title="Change log" subtitle="Every action on this business system and its requests, newest first. Added automatically.">
-            {log.length === 0 ? <Muted>Nothing yet.</Muted> : (
-              <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'grid', gap: 6 }}>
-                {log.map((e) => (
-                  <li key={e.id} style={{ fontSize: 'var(--text-sm)', color: 'var(--text-body)' }}>
-                    {e.requestId && <><IdTag id={e.requestId} />{' '}</>}
-                    <span style={{ color: 'var(--text-heading)' }}>
-                      {e.kind === 'action' ? e.text : `Post: ${e.title}`}
-                    </span>
-                    <span style={{ color: 'var(--text-muted)' }} title={ukTime(e.at)}> · {relativeTime(e.at)} · {e.who}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-        </div>
-
-        <div style={{ display: 'grid', gap: 14 }}>
-          <PeopleCard system={system} people={people} onChanged={async () => { await load(); onChanged?.() }} />
-
-          <Card title="Linked tutorials">
-            {tutorials.length === 0 ? <Muted>None linked.</Muted> : (
-              <div style={{ display: 'grid', gap: 8 }}>
-                {tutorials.map((t) => <TutorialBox key={t.id} tutorial={t} />)}
-              </div>
-            )}
-          </Card>
-
-          <Card title="Instructions and custom field map">
-            {instructions
-              ? <a href={instructions} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--brand-primary)', fontWeight: 600 }}>Open the Google Drive file →</a>
-              : <Muted>No instructions linked yet.</Muted>}
-          </Card>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function PeopleCard({ system, people, onChanged }) {
-  const [adding, setAdding] = useState(false)
-  const [pick, setPick] = useState(undefined)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(null)
-  const names = system.peopleNames || system.people || []
-  const options = people
-    .filter((p) => !(system.people || []).includes(p.id))
-    .map((p) => ({ value: p.id, label: `${p.name || p.email || p.id}${p.side === 'ej' ? ' (Evergreen Junction)' : ''}` }))
-
-  const add = async () => {
-    if (!pick) return
-    setBusy(true); setError(null)
-    try {
-      await supportAPI.updateSystem(system.id, { addPeople: [pick] })
-      setPick(undefined); setAdding(false)
-      await onChanged()
-    } catch (err) {
-      setError(errText(err))
+      setProblem(errText(err))
     } finally {
       setBusy(false)
     }
   }
 
-  return (
-    <Card title="People" action={!adding && <LinkButton onClick={() => setAdding(true)}>Add a person</LinkButton>}>
-      <div style={{ display: 'grid', gap: 8 }}>
-        {names.length === 0 ? <Muted>No one yet.</Muted> : (
-          <ul style={{ margin: 0, paddingLeft: 18 }}>
-            {names.map((n, i) => <li key={`${n}-${i}`}>{n}</li>)}
-          </ul>
-        )}
-        {adding && (
-          <div style={{ display: 'grid', gap: 8 }}>
-            <Select aria-label="Person to add" value={pick} onChange={setPick} options={options}
-              placeholder="Choose a person" showSearch optionFilterProp="label" {...selectProps} />
-            <span style={{ display: 'flex', gap: 8 }}>
-              <Button onClick={add} disabled={!pick || busy}>{busy ? 'Adding…' : 'Add person'}</Button>
-              <Button primary={false} onClick={() => { setAdding(false); setError(null) }}>Cancel</Button>
-            </span>
-          </div>
-        )}
-        <ErrorLine>{error}</ErrorLine>
+  const back = <div><PillButton onClick={onBack}>← Business systems</PillButton></div>
+
+  if (!data) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+        {back}
+        {error ? <Empty><span style={{ color: '#A4452C' }}>{error}</span></Empty> : <Hint>Loading {id}…</Hint>}
       </div>
-    </Card>
+    )
+  }
+
+  const { system, requests = [], changeLog = [], tutorials = [], people = [] } = data
+  const active = requests.filter((r) => r.status === 'Active')
+  const done = requests.filter((r) => r.status === 'Completed')
+  const shown = filter === 'Completed' ? done : active
+  const names = system.peopleNames || system.people || []
+  const addable = people.filter((p) => !(system.people || []).includes(p.id))
+  const log = changeLines(changeLog)
+  const drive = safeLink(system.instructionsLink)
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      <PageHead
+        title={system.title}
+        side={
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <Label htmlFor="sys-status">Status</Label>
+            <Sel
+              id="sys-status" value={system.status} disabled={busy}
+              onChange={(status) => change({ status })}
+              style={{ minWidth: 210, fontSize: 16, fontWeight: 700, border: `2px solid ${C.ink}` }}
+            >
+              {SYSTEM_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+            </Sel>
+          </div>
+        }
+      >
+        {back}
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 2 }}>
+          <span style={{ fontSize: 14, fontWeight: 700, color: C.green }}>{system.id}</span>
+          <Tag>{system.systemType}</Tag>
+        </div>
+      </PageHead>
+      <Problem>{problem}</Problem>
+
+      <Columns
+        main={<>
+          <Card title="Description of what the system does">
+            <Field label="What it does">{system.whatItDoes || '—'}</Field>
+            <Field label="Goal">{system.goal || '—'}</Field>
+          </Card>
+
+          <Card title="Requests on this business system">
+            <FilterChips
+              value={filter} onChange={setFilter}
+              options={[
+                { id: 'Active', label: 'Active', count: active.length },
+                { id: 'Completed', label: 'Completed', count: done.length }
+              ]}
+            />
+            {shown.length === 0 && (
+              <span style={{ fontSize: 14, color: C.muted }}>
+                {filter === 'Completed'
+                  ? 'No completed requests on this business system yet.'
+                  : 'No active requests. Nothing has gone wrong and nothing needs changing.'}
+              </span>
+            )}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {shown.map((r) => (
+                <RowButton key={r.id} compact onClick={() => onOpenRequest(r.id)}>
+                  <Num>{r.id}</Num>
+                  <span style={{ fontSize: 15, fontWeight: 600, flex: '1 1 280px', minWidth: 0 }}>{r.title}</span>
+                  <OpenArrow />
+                </RowButton>
+              ))}
+            </div>
+          </Card>
+
+          <Card title="Change log">
+            <Hint>Every action on this business system and its requests, newest first. Added automatically.</Hint>
+            <div>
+              {log.length === 0 && <Hint>Nothing yet.</Hint>}
+              {log.map((it, i) => (
+                <Line key={it.id} first={i === 0}>
+                  <span style={{ fontWeight: 600, flex: '1 1 320px', minWidth: 0 }}>{it.main}</span>
+                  <span style={{ color: C.muted }}>{shortWhen(it.at)} · {it.who}</span>
+                </Line>
+              ))}
+            </div>
+          </Card>
+        </>}
+        side={<>
+          <Card title="People">
+            <div>
+              {names.length === 0 && <Hint>Nobody yet.</Hint>}
+              {names.map((n, i) => <Line key={`${n}-${i}`} first={i === 0} style={{ fontWeight: 600 }}>{n}</Line>)}
+            </div>
+            {addable.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingTop: 12, borderTop: `1px solid ${C.lineSoft}` }}>
+                <Label htmlFor="sys-add-person">Add a person</Label>
+                <Sel id="sys-add-person" value="" disabled={busy}
+                  onChange={(pid) => pid && change({ addPeople: [pid] })}>
+                  <option value="">Choose a person</option>
+                  {addable.map((p) => <option key={p.id} value={p.id}>{p.name || p.email || p.id}</option>)}
+                </Sel>
+              </div>
+            )}
+          </Card>
+
+          {tutorials.length > 0 && (
+            <Card title="Linked tutorials">
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {tutorials.map((t) => <TutorialLine key={t.id} tutorial={t} />)}
+              </div>
+            </Card>
+          )}
+
+          <Card title="Instructions and custom field map">
+            <Hint>The full instructions for Claude and the custom fields this system uses.</Hint>
+            {drive
+              ? (
+                <div>
+                  <a href={drive} target="_blank" rel="noopener noreferrer" style={{
+                    display: 'inline-flex', alignItems: 'center', fontSize: 14, fontWeight: 600, padding: '8px 14px',
+                    minHeight: 44, boxSizing: 'border-box', borderRadius: 10, border: `1px solid ${C.greenMid}`,
+                    color: C.green, textDecoration: 'none', background: '#fff'
+                  }}>Open the Google Drive file →</a>
+                </div>
+              )
+              : <span style={{ fontSize: 14, color: C.muted }}>No instructions link yet.</span>}
+          </Card>
+        </>}
+      />
+    </div>
+  )
+}
+
+function Field({ label, children }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <span style={{ fontSize: 12, fontWeight: 600, color: C.muted }}>{label}</span>
+      <span style={{ fontSize: 15, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{children}</span>
+    </div>
   )
 }

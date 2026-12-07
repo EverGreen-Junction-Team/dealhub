@@ -403,7 +403,8 @@ export async function getState(locationId, actor) {
     const { rows: steps } = await client.query(
       'SELECT * FROM support_steps WHERE location_id = $1 ORDER BY num', [locationId]);
     const { rows: postCounts } = await client.query(
-      `SELECT request_id, count(*)::int AS n, max(created_at) AS last
+      `SELECT request_id, count(*)::int AS n, max(created_at) AS last,
+              (array_agg(written_by ORDER BY num) FILTER (WHERE post_type = 'Post'))[1] AS first_via
          FROM support_posts WHERE location_id = $1 AND request_id IS NOT NULL
         GROUP BY request_id`, [locationId]);
     const { rows: tutorials } = await client.query(
@@ -421,6 +422,8 @@ export async function getState(locationId, actor) {
       return requestOut(r, st, {
         steps: st,
         postCount: p?.n || 0,
+        // How the request was raised: its first post, by a Claude or by hand.
+        raisedVia: p?.first_via || null,
         lastActivity: iso(p?.last && p.last > r.updated_at ? p.last : r.updated_at)
       });
     });
@@ -500,8 +503,9 @@ export async function getRequest(locationId, requestIdRaw) {
       `SELECT * FROM support_tutorials WHERE ${TUT_VISIBLE} AND record_id = ANY($2)`,
       [locationId, req.linked_tutorials || []]);
     const st = steps.map((s) => stepOut(s, names));
+    const first = posts.find((p) => p.post_type === 'Post');
     return {
-      request: requestOut(req, st),
+      request: requestOut(req, st, { raisedVia: first?.written_by || null }),
       system: systemOut(sys),
       posts: posts.map(postOut),
       steps: st,

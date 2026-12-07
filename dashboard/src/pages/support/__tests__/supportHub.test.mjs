@@ -8,7 +8,8 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
   TUTORIAL_SECTIONS, idNum, groupTutorials, filterRequests, countRequests, filterSystems,
-  requestInvolves, buildFeed, changeLog, groupSteps, sideTag, viaLabel, safeLink, personName
+  requestInvolves, buildFeed, changeLog, groupSteps, sideTag, viaLabel, safeLink, personName,
+  byLine, systemMeta, requestMeta, possessive, tutorialLinks, changeLines, shortWhen
 } from '../supportFormat.js'
 
 const shell = readFileSync(new URL('../../DealHubShell.jsx', import.meta.url), 'utf8')
@@ -29,18 +30,26 @@ const requests = [
   { id: 'REQ10', status: 'Completed', createdBy: ej, steps: [step('STEP4', 'Client', ann.id, 'Done')] }
 ]
 
-test('the tab is shown only with the support feature, and a remembered visit falls back to Home', () => {
+test('Support hub is a hub of its own, only with the support feature', () => {
   assert.match(shell, /const supportOn = session\?\.features\?\.support === true/)
-  assert.match(shell, /if \(session && !supportOn && activeTab === 'support'\) setActiveTab\('home'\)/)
-  assert.match(shell, /\{supportOn && activeTab === 'support' && <SupportHubTab \/>\}/)
-  // Both menus, before Control panel, next to the Audit log.
-  assert.match(shell, /withSupport\(withAudit\(opsMenu \? OPS_MENU : \(opsOn \? SALES_MENU_WITH_OPS : VISIBLE_TABS\), auditOn\), supportOn\)/)
-  assert.match(shell, /t\.id === 'control' \? \[SUPPORT_TAB, t\]/)
-  assert.match(shell, /const SUPPORT_TAB = \{ id: 'support', label: 'Support hub', icon: 'support_agent' \}/)
-  // Like Control panel, it keeps the menu it was opened from.
-  assert.match(shell, /const SHARED_TABS = \[[^\]]*'support'[^\]]*\]/)
+  // A remembered visit to any Support page falls back to Home when it is off.
+  assert.match(shell, /if \(session && !supportOn && SUPPORT_IDS\.has\(activeTab\)\) setActiveTab\('home'\)/)
+  assert.match(shell, /const inSupport = supportOn && SUPPORT_IDS\.has\(activeTab\)/)
+  assert.match(shell, /\{inSupport && \(\s*<SupportHubTab/)
+  // Its three pages, in the design's order, each told to the page as a section.
+  assert.match(shell, /id: 'supportSystems',\s+label: 'Business systems'[^}]*section: 'systems'/)
+  assert.match(shell, /id: 'supportRequests',\s+label: 'Requests'[^}]*section: 'requests'/)
+  assert.match(shell, /id: 'supportTutorials',\s+label: 'Tutorials'[^}]*section: 'tutorials'/)
+  // On a Support page the menu is Home · Deal hub · (Operations hub) · Support hub · its pages.
+  assert.match(shell, /const supportMenu = \(opsOn\) => \[\s*\.\.\.TABS\.filter\(\(t\) => t\.id === 'home' \|\| t\.id === 'hub'\),\s*\.\.\.\(opsOn \? \[OPS_HUB\] : \[\]\),\s*SUPPORT_HUB,\s*\.\.\.SUPPORT_TABS\s*\]/)
+  // Elsewhere, its pill sits with the other hubs, not by Control panel.
+  assert.match(shell, /inSupport \? supportMenu\(opsOn\) : withSupportHub\(withAudit\(/)
+  assert.doesNotMatch(shell, /\[SUPPORT_TAB, t\]/)
+  // Its counts come from the page; clicking its pages again goes back to the list.
+  assert.match(shell, /onCounts=\{setSupportCounts\}/)
+  assert.match(shell, /if \(SUPPORT_IDS\.has\(t\.id\)\) setSupportReselect/)
   // Not in the always-visible list (Alt+number shortcuts index it).
-  assert.doesNotMatch(shell.slice(shell.indexOf('const TABS = ['), shell.indexOf('const VISIBLE_TABS')), /'support'/)
+  assert.doesNotMatch(shell.slice(shell.indexOf('const TABS = ['), shell.indexOf('const VISIBLE_TABS')), /'support/)
 })
 
 test('the API client covers every /api/support route', () => {
@@ -151,4 +160,43 @@ test('support pages use the body apiClient returns, not a .data on it', () => {
     assert.doesNotMatch(src, /\{\s*data(\s*:\s*\w+)?\s*\}\s*=\s*await supportAPI/, f)
     assert.doesNotMatch(src, /\(\{\s*data\s*\}\)\s*=>/, f)
   }
+})
+
+test("the design's words: who did it, what a row says, whose next steps", () => {
+  assert.equal(byLine({ name: 'Michele', side: 'client' }, 'Claude'), "Michele's Claude")
+  assert.equal(byLine({ name: 'Michele', side: 'client' }, 'By hand'), 'Michele')
+  assert.equal(byLine({ name: 'James', side: 'ej' }, 'Claude'), 'Evergreen Junction')
+  assert.equal(byLine(null), 'Support hub')
+
+  assert.equal(systemMeta({ activeRequests: 1, people: ['a', 'b', 'c'] }), '1 open request · 3 people')
+  assert.equal(systemMeta({ activeRequests: 0, people: ['a'] }), 'No open requests · 1 person')
+  assert.equal(systemMeta({ activeRequests: 2, people: [] }), '2 open requests · no people yet')
+
+  const req = { systemId: 'SYS3', createdBy: { name: 'Michele', side: 'client' }, raisedVia: 'Claude', createdAt: '2026-12-02T14:10:00Z' }
+  assert.equal(requestMeta(req, [{ id: 'SYS3', title: 'Weekly marketing dashboard' }]),
+    "SYS3 Weekly marketing dashboard · raised by Michele's Claude · 2 Dec, 14:10")
+  assert.equal(shortWhen('2026-07-01T08:05:00Z'), '1 Jul, 09:05') // summer time
+
+  assert.equal(possessive('Blakes'), "Blakes'")
+  assert.equal(possessive('Support EGJ'), "Support EGJ's")
+
+  assert.equal(tutorialLinks('TUT1', [{ id: 'SYS2', linkedTutorials: ['TUT1'] }], [{ id: 'REQ1', linkedTutorials: ['TUT1'] }]), 'Linked to SYS2, REQ1')
+  assert.equal(tutorialLinks('TUT9', [], []), 'Not linked to a system or request')
+})
+
+test("a system's change log: request raised, posts added, actions, newest first", () => {
+  const hugh = { name: 'Hugh', side: 'client' }
+  const ejP = { name: 'James', side: 'ej' }
+  const lines = changeLines([
+    { id: 'POST1', type: 'Post', requestId: 'REQ1', createdBy: hugh, writtenBy: 'Claude', description: 'Could not read', createdAt: '2026-12-01T07:42:00Z' },
+    { id: 'POST2', type: 'Post', requestId: 'REQ1', createdBy: ejP, writtenBy: 'By hand', description: 'Connect Gmail', createdAt: '2026-12-01T08:20:00Z' },
+    { id: 'POST3', type: 'Action', requestId: 'REQ1', createdBy: hugh, writtenBy: 'Claude', description: 'Hugh set to Done', createdAt: '2026-12-01T09:05:00Z' },
+    { id: 'POST4', type: 'Action', requestId: null, createdBy: ejP, writtenBy: 'By hand', description: 'Status set to Live', createdAt: '2026-12-01T09:06:00Z' }
+  ])
+  assert.deepEqual(lines.map((l) => [l.main, l.who]), [
+    ['Status set to Live', 'Evergreen Junction'],
+    ['REQ1 · Hugh set to Done', "Hugh's Claude"],
+    ['REQ1 · Post added', 'Evergreen Junction'],
+    ['REQ1 · Request raised', "Hugh's Claude"]
+  ])
 })

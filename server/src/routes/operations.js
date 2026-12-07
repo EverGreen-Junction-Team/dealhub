@@ -42,7 +42,8 @@ import {
   KINDS, JOB_KINDS, CHILD_KINDS, JOB_FACTS, CHILD_FIELDS, OWNER_FIELDS,
   fieldMap, stagesOf, nextStage, findOption, toGhl, OpsValueError, templateSteps,
   nextJobNumber, nextRemedialNumber, parseHours, fromGhl, isTicked,
-  PEOPLE_FIELDS, missingPeople, peopleOptions, isPlaceholderOption, pointPeopleAtOptions
+  PEOPLE_FIELDS, missingPeople, peopleOptions, isPlaceholderOption, pointPeopleAtOptions,
+  peopleAsEmails, userForPeopleValue
 } from '../services/opsSpec.js';
 import {
   shapeJob, readFacts, labelOf, isMine, isoDay, taskIsDone, isStepFor, stageComplete,
@@ -132,13 +133,17 @@ const today = () => isoDay(Date.now());
 // screen's numbers consistent with each other.
 
 async function loadCtx(locationId, { userId } = {}) {
-  const schemas = await getSchemas(locationId);
-  if (!schemas.project || !schemas.remedial) {
+  const cached = await getSchemas(locationId);
+  if (!cached.project || !cached.remedial) {
     throw new OpsError('The Projects and Remedials custom objects were not found in this sub-account. Set them up in your CRM (Settings → Objects), then Sync now.', 409, null, 'objects_missing');
   }
   // First visit: nothing copied yet — fetch it now rather than show empty lists.
   const state = await syncState(locationId);
   if (!state.lastSyncAt) await fullSync(locationId);
+  // A person reads as their sign-in email, whatever the CRM keyed or
+  // labelled their option ('James Stevens', 'jamesx.co'), so the hub shows
+  // one name for them and its people filters match (Blakes, 7 Dec).
+  const schemas = peopleAsEmails(cached, await subAccountUsers(locationId));
 
   return withTenant(locationId, async (client) => {
     const rows = await listRecords(client, locationId, ['project', 'remedial', 'task', 'order', 'note', 'time']);
@@ -1120,6 +1125,44 @@ operationsRouter.post('/projects', async (req, res, next) => {
 
 // ── Log remedial (from a project) ────────────────────────────────────
 
+const PROJECT_TEAM = ['project_manager', 'lead_designer', 'technical_designer'];
+
+/**
+ * A new remedial gets its project's team. A person is the project field's
+ * option, keyed the CRM's way on that object only, so each is carried as
+ * the user they stand for and set as the remedial field's option for them
+ * (added if it has none yet). Someone who cannot be placed is left off with
+ * a warning — the remedial is still logged. → warnings
+ */
+async function carryProjectTeam(locationId, schemas, project, props) {
+  const schema = schemas.remedial;
+  const from = fieldMap(schemas.project);
+  const to = fieldMap(schema);
+  const users = await subAccountUsers(locationId);
+  const team = {};
+  for (const k of PROJECT_TEAM) {
+    const v = project.props?.[k];
+    if (v == null || v === '' || !to.has(k)) continue;
+    const u = userForPeopleValue(from.get(k), v, users);
+    if (u) team[k] = u.email;
+    else if (findOption(to.get(k).options || [], v)) team[k] = findOption(to.get(k).options || [], v).key;
+  }
+  if (!Object.keys(team).length) return [];
+  const warnings = [];
+  try {
+    await addPeopleOptions(locationId, schema, 'remedial', team);
+  } catch (err) {
+    logger.warn({ err, locationId }, 'ops: carrying the project team onto a remedial failed');
+  }
+  for (const [k, v] of Object.entries(team)) {
+    const o = findOption(to.get(k).options || [], v);
+    if (o) props[k] = o.key;
+    else warnings.push(`${to.get(k).name} was left blank: ${v} is not an option on remedials yet.`);
+  }
+  return warnings;
+}
+
+
 operationsRouter.post('/remedials', async (req, res, next) => {
   const locationId = req.locationId;
   describeAudit(res, { entityType: 'remedial', action: 'remedial.create' });
@@ -1142,10 +1185,11 @@ operationsRouter.post('/remedials', async (req, res, next) => {
     const stages = stagesOf(schema, 'remedial');
     if (stages[0]) props.remedial_pipeline_stage = stages[0].key;
     // Carried over from the original project, where both objects have the field.
-    for (const k of ['site_address', 'postcode', 'project_manager', 'lead_designer', 'technical_designer', 'workshop']) {
+    for (const k of ['site_address', 'postcode', 'workshop']) {
       const v = project.props?.[k];
       if (v != null && v !== '' && fm.has(k)) props[k] = v;
     }
+    const warnings = await carryProjectTeam(locationId, schemas, project, props);
     if (fm.has('reported_date')) props.reported_date = today();
     await addPeopleOptions(locationId, schema, 'remedial', body.props);
     Object.assign(props, buildPropsLenient(schema, JOB_FACTS.remedial, body.props));
@@ -1155,7 +1199,6 @@ operationsRouter.post('/remedials', async (req, res, next) => {
     if (!rec?.id) throw new OpsError('Your CRM did not return the new remedial', 502);
     const row = await withTenant(locationId, (client) => upsertRecord(client, locationId, 'remedial', { ...rec, properties: { ...props, ...rec.properties } }, schema));
 
-    const warnings = [];
     try {
       await link(locationId, install, associationBetween(schema, schema.objectKey, project.object_key), row, project.record_id);
     } catch (err) {

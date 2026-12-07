@@ -27,9 +27,14 @@ export function filterChoices({ meta, kind, field, values = [], people = false }
   return [...seen.values()].sort((a, b) => personName(meta, a).localeCompare(personName(meta, b)))
 }
 
-/** A person's name for a value that is their sign-in email; anything else as it is. */
+// An email with only its letters and digits: the CRM keys a person's option
+// that way ('james_x_co', 'jamesx.co'), and a fresh save can read as the key.
+const bare = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '')
+
+/** A person's name for a value that is their sign-in email (or the CRM's key for it); anything else as it is. */
 export function personName(meta, value) {
   const v = String(value ?? '')
-  const u = v.includes('@') ? (meta?.users || []).find((x) => String(x.email || '').toLowerCase() === v.toLowerCase()) : null
+  const want = bare(v)
+  const u = want ? (meta?.users || []).find((x) => x.email && (String(x.email).toLowerCase() === v.toLowerCase() || bare(x.email) === want)) : null
   return u?.name || v
 }

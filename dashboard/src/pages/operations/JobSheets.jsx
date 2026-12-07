@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { opsAPI } from '../../api/operations'
-import { fieldOf, showValue, fmtDM, fmtTime, fmtLong, errText } from './opsKit'
+import { fieldOf, showValue, fmtDM, fmtTime, fmtLong, errText, personName } from './opsKit'
 
 // Remedial job sheets: one A4 page per remedial, for the fitter to take on
 // site. What they need to find the place and do the work (address, client,
@@ -91,7 +91,7 @@ export default function JobSheetsPrint({ ids, loaded = {}, meta, onDone }) {
 
 export function Sheet({ d, meta }) {
   const { job, facts = {}, labels = {} } = d
-  const show = (k) => showValue(fieldOf(meta, 'remedial', k), facts[k], labels[k])
+  const show = (k) => personName(meta, showValue(fieldOf(meta, 'remedial', k), facts[k], labels[k]))
   const client = d.people?.contacts?.[0]
   const now = Date.now() - 12 * 3600e3
   const visit = (d.appointments || []).find((a) => new Date(a.startsAt).getTime() >= now)
@@ -146,7 +146,7 @@ export function Sheet({ d, meta }) {
       {openTasks.length > 0 && (
         <>
           <h2>To do</h2>
-          {openTasks.map((t) => <div key={t.id}>{box} {t.title}{t.due ? <span className="js-muted"> · due {fmtDM(t.due)}</span> : null}{t.assignee ? <span className="js-muted"> · {t.assignee}</span> : null}</div>)}
+          {openTasks.map((t) => <div key={t.id}>{box} {t.title}{t.due ? <span className="js-muted"> · due {fmtDM(t.due)}</span> : null}{t.assignee ? <span className="js-muted"> · {personName(meta, t.assignee)}</span> : null}</div>)}
         </>
       )}
 

@@ -323,3 +323,22 @@ test('people fields: no placeholder choice, no stale error, no "GHL" (James, 7 D
     if (/OpsError\(|warnings\.push\(|error: '/.test(l)) assert.doesNotMatch(l, /\bGHL\b|HighLevel/, l.trim())
   }
 })
+
+test('people fields read as the person\'s name, not their email (Blakes, 7 Dec)', async () => {
+  const { personName } = await import('../opsFilters.js')
+  const meta = { users: [{ id: 'U1', name: 'James .Co', email: 'james@evergreenjunction.co' }] }
+  assert.equal(personName(meta, 'james@evergreenjunction.co'), 'James .Co')
+  assert.equal(personName(meta, 'Workshop 1'), 'Workshop 1')
+  assert.equal(personName(meta, 'james_evergreenjunction_co'), 'James .Co', 'the CRM key for them')
+  assert.equal(personName(meta, 'jamesevergreenjunction.co'), 'James .Co')
+  assert.equal(personName(meta, ''), '')
+  const src = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
+  // The job strip and the remedial sheet, every field through personName.
+  assert.match(src('JobPage.jsx'), /const show = \(k\) => personName\(meta, showValue\(/)
+  assert.match(src('JobSheets.jsx'), /const show = \(k\) => personName\(meta, showValue\(/)
+  const tabs = src('JobTabs.jsx')
+  for (const v of ['s.assignee', 'd.project.installTeam', 't.person', 'n.by']) {
+    assert.match(tabs, new RegExp(`${v.replace('.', '\\.')} \\? personName\\(meta, ${v.replace('.', '\\.')}\\)`), v)
+  }
+  assert.match(src('JobListPage.jsx'), /j\.assignedTo \? personName\(meta, j\.assignedTo\)/)
+})

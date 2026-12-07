@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { opsAPI } from '../../api/operations'
 import { useTabState } from '../../hooks/useTabState'
-import { Tone, StageBar, Empty, fieldOf, showValue, fmtDM, fmtMoney, errText, moveJobStage, stageMovedText } from './opsKit'
+import { Tone, StageBar, Empty, fieldOf, showValue, fmtDM, fmtMoney, errText, moveJobStage, stageMovedText, personName } from './opsKit'
 import { EditFactsDialog, LogRemedialDialog } from './OpsDialogs'
 import {
   OverviewTab, TasksTab, OrdersTab, ScheduleTab, MoneyTab, FilesTab, ActivityTab, AddTimeTab, FIELD_SETS
@@ -36,7 +36,8 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, backLabel, o
   const kind = d?.job?.kind || kindHint || 'project'
   const job = d?.job
   const f = (k) => fieldOf(meta, kind, k)
-  const show = (k) => showValue(f(k), d?.facts?.[k], d?.labels?.[k])
+  // A person's value is their sign-in email: shown as their name.
+  const show = (k) => personName(meta, showValue(f(k), d?.facts?.[k], d?.labels?.[k]))
 
   const moveTo = async (stage, { complete = false, cautions } = {}) => {
     if (!job || stage.key === job.stage?.key) return

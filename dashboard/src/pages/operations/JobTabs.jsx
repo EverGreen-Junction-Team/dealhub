@@ -85,7 +85,7 @@ export function OverviewTab({ d, job, kind, meta, after, say, setTab, edit, show
               <div key={s.id} className="row" style={{ gridTemplateColumns: '28px 1fr 120px 90px 110px 30px' }}>
                 <Tick on={busy === s.id ? !s.done : s.done} disabled={busy === s.id} onClick={() => toggle(s)} label={s.done ? 'Mark not done' : 'Mark done'} />
                 <span className={s.done ? 'struck' : undefined}>{s.title}</span>
-                <span>{s.assignee || '–'}</span>
+                <span>{s.assignee ? personName(meta, s.assignee) : '–'}</span>
                 <span>{s.due ? fmtDM(s.due) : '–'}</span>
                 <Tone tone={st.tone}>{st.text}</Tone>
                 <button className="link muted" title="Remove — does not apply" onClick={() => remove(s)}>✕</button>
@@ -172,7 +172,7 @@ export function OverviewTab({ d, job, kind, meta, after, say, setTab, edit, show
               <Kv k="Job" v={<button className="link" onClick={() => onOpenJob({ id: d.project.id, kind: 'project' })}>{[d.project.number, d.project.address].filter(Boolean).join(' · ')}</button>} />
               <Kv k="Project manager" v={d.project.pm ? personName(meta, d.project.pm) : '–'} />
               <Kv k="Workshop" v={d.project.workshop || '–'} />
-              <Kv k="Install team" v={d.project.installTeam || '–'} />
+              <Kv k="Install team" v={d.project.installTeam ? personName(meta, d.project.installTeam) : '–'} />
               <Kv k="Postcode" v={d.project.postcode || '–'} />
             </div>
           </Card>
@@ -473,7 +473,7 @@ export function MoneyTab({ d, kind, meta, edit, setTab, show }) {
         <div className="row rh" style={{ gridTemplateColumns: '80px 0.8fr 1.4fr 60px' }}><span>Date</span><span>Who</span><span>Activity</span><span>Hours</span></div>
         {d.time.length === 0 ? <Empty>No time logged yet.</Empty> : d.time.slice(0, 8).map((t) => (
           <div key={t.id} className="row" style={{ gridTemplateColumns: '80px 0.8fr 1.4fr 60px' }}>
-            <span>{fmtDM(t.date)}</span><span>{t.person || '–'}</span><span>{t.activity || '–'}{t.facts.entry_description ? ` · ${t.facts.entry_description}` : ''}</span><span>{fmtHours(t.hours)}</span>
+            <span>{fmtDM(t.date)}</span><span>{t.person ? personName(meta, t.person) : '–'}</span><span>{t.activity || '–'}{t.facts.entry_description ? ` · ${t.facts.entry_description}` : ''}</span><span>{fmtHours(t.hours)}</span>
           </div>
         ))}
       </Card>
@@ -505,7 +505,7 @@ export function FilesTab({ d, job, kind, meta, edit, after, say }) {
         {d.notes.length === 0 ? <Empty>No notes yet.</Empty> : d.notes.map((n) => (
           <div key={n.id} className="note" style={{ cursor: 'pointer' }} onClick={() => setNoteOpen(n)}>
             <p style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-              <span>{[n.type, n.by, n.date ? fmtDM(n.date) : null].filter(Boolean).join(' · ')}</span>
+              <span>{[n.type, n.by ? personName(meta, n.by) : null, n.date ? fmtDM(n.date) : null].filter(Boolean).join(' · ')}</span>
               <span className="acts" onClick={(e) => e.stopPropagation()}>
                 <button className="del ed" onClick={() => setNoteOpen(n)}>Edit</button>
                 <button className="del" aria-label={`Delete ${n.title}`} onClick={() => askDelete(n, 'this note', after, say)}>Delete</button>
@@ -675,7 +675,7 @@ export function AddTimeTab({ d, job, kind, meta, after, say }) {
       </Card>
 
       <Card title={`Time logged on this ${kind}`} sub={`Every time entry for this ${kind}, newest first.${kind === 'remedial' ? ' Counts towards the cost of the remedial.' : ''}`}>
-        <Chips value={who} onChange={setWho} options={[{ value: '', label: 'Everyone' }, ...[...new Set(d.time.map((t) => t.person).filter(Boolean))].map((p) => ({ value: p, label: p }))]} />
+        <Chips value={who} onChange={setWho} options={[{ value: '', label: 'Everyone' }, ...[...new Set(d.time.map((t) => t.person).filter(Boolean))].map((p) => ({ value: p, label: personName(meta, p) }))]} />
         <div className="kpis" style={{ gridTemplateColumns: 'repeat(4,minmax(0,1fr))' }}>
           <div className="k"><span className="lbl">Total logged</span><b>{fmtHours(total)} hrs</b></div>
           <div className="k"><span className="lbl">This week</span><b>{fmtHours(week)} hrs</b></div>
@@ -686,7 +686,7 @@ export function AddTimeTab({ d, job, kind, meta, after, say }) {
         {time.length === 0 ? <Empty>No time logged yet.</Empty> : time.map((t) => (
           <div key={t.id} id={`time-${t.id}`} className="row"
             style={{ gridTemplateColumns: COLS_TIME, ...(justSaved?.id === t.id ? { background: '#E3F3E8', boxShadow: '-10px 0 0 #E3F3E8, 10px 0 0 #E3F3E8', borderRadius: 2 } : null) }}>
-            <span>{fmtDay(t.date)}</span><span>{t.person || '–'}</span><span>{t.activity || '–'}</span><span>{fmtHours(t.hours)}</span>
+            <span>{fmtDay(t.date)}</span><span>{t.person ? personName(meta, t.person) : '–'}</span><span>{t.activity || '–'}</span><span>{fmtHours(t.hours)}</span>
             <span>{t.facts.entry_description || ''}</span>
             <span className="acts"><button className="del ed" onClick={() => setEditing(t)}>Edit</button><button className="del" aria-label="Delete this time entry" onClick={() => askDelete(t, 'this time entry', after, say)}>Delete</button></span>
           </div>

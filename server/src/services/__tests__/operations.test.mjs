@@ -625,3 +625,34 @@ test('people dropdowns: an option added by hand under a rewritten key is that us
   assert.deepEqual(missingPeople(schema, 'project', { project_manager: 'james@evergreenjunction.co' }, users), []);
   assert.deepEqual(missingPeople(schema, 'project', { project_manager: 'ann@x.com' }, users).map((m) => m.email), ['ann@x.com']);
 });
+
+test('people: a project person is carried onto a remedial as the user, not the project key (Blakes, 7 Dec)', async () => {
+  const { userForPeopleValue, peopleAsEmails } = await import('../opsSpec.js');
+  const users = [
+    { id: 'U1', name: 'James Stevens', email: 'james@evergreenjunction.com' },
+    { id: 'U2', name: 'J srini', email: 'jaladanki@evergreenjunction.com' }
+  ];
+  // The project's option, keyed the CRM's way; the remedial has no such key.
+  const pm = { key: 'project_manager', name: 'Project manager', dataType: 'SINGLE_OPTIONS', options: [
+    { key: 'jamesevergreenjunction.com', label: 'James Stevens' },
+    { key: 'jaladanki_evergreenjunction_com', label: 'jaladanki@evergreenjunction.com' },
+    { key: 'placeholder_user', label: 'Placeholder user (replace with sign-in emails)' }
+  ] };
+  assert.equal(userForPeopleValue(pm, 'jamesevergreenjunction.com', users).email, 'james@evergreenjunction.com');
+  assert.equal(userForPeopleValue(pm, 'jaladanki_evergreenjunction_com', users).email, 'jaladanki@evergreenjunction.com');
+  assert.equal(userForPeopleValue(pm, 'placeholder_user', users), null);
+  assert.equal(userForPeopleValue(pm, '', users), null);
+
+  // Read as emails, whatever the label; the cached schemas are untouched.
+  const schemas = { project: { objectKey: 'p', fields: [pm, { key: 'workshop', dataType: 'SINGLE_OPTIONS', options: [{ key: 'w1', label: 'Workshop 1' }] }] } };
+  const asRead = peopleAsEmails(schemas, users);
+  assert.deepEqual(asRead.project.fields[0].options.map((o) => o.label),
+    ['james@evergreenjunction.com', 'jaladanki@evergreenjunction.com', 'Placeholder user (replace with sign-in emails)']);
+  assert.equal(asRead.project.fields[1].options[0].label, 'Workshop 1', 'not a people field');
+  assert.equal(pm.options[0].label, 'James Stevens', 'cache not changed');
+
+  const route = read('../../routes/operations.js');
+  assert.match(route, /const warnings = await carryProjectTeam\(locationId, schemas, project, props\)/);
+  assert.doesNotMatch(route, /\['site_address', 'postcode', 'project_manager'/);
+  assert.match(route, /peopleAsEmails\(cached, await subAccountUsers\(locationId\)\)/);
+});

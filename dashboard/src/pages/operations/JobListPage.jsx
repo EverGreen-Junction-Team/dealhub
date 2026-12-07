@@ -203,7 +203,7 @@ export default function JobListPage({ kind, meta, onOpenJob, say }) {
                         <button className="link" onClick={() => onOpenJob({ id: j.id, kind: 'remedial' })}>{j.number}</button>
                         <span>{j.name || '–'}</span>
                         <span>{j.reason || '–'}</span>
-                        <span>{j.assignedTo || '–'}</span>
+                        <span>{j.assignedTo ? personName(meta, j.assignedTo) : '–'}</span>
                         <span>{j.visits?.next ? fmtDM(j.visits.next.startsAt) : '–'}</span>
                         {(() => { const b = remedialBadge({ stageKey: j.stage?.key, stageLabel: j.stage?.label, daysOpen: j.daysOpen, late: j.statusTone === 'bad', visit: j.visits?.next?.startsAt }); return <Tone tone={b.tone}>{b.text}</Tone> })()}
                       </div>

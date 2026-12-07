@@ -135,6 +135,44 @@ export function missingPeople(schema, kind, patch, users) {
 }
 
 /**
+ * Pure: the user a people value stands for — matched on their sign-in email
+ * against the value, or its option's key or label — else null. The CRM keys
+ * an option as it likes, so a project's key is not a remedial's.
+ */
+export function userForPeopleValue(field, value, users) {
+  if (value == null || value === '') return null;
+  const o = findOption(field?.options || [], value);
+  const wanted = [value, o?.key, o?.label].map(bare).filter(Boolean);
+  return (users || []).find((u) => u.email && wanted.includes(bare(u.email))) || null;
+}
+
+/**
+ * Pure: schemas for reading, where each people option that is a user reads
+ * as that user's sign-in email — the one value the hub filters on and turns
+ * into a name, however the option was keyed or labelled. The schemas given
+ * are not changed (they are the cache).
+ */
+export function peopleAsEmails(schemas, users) {
+  const byBare = new Map((users || []).filter((u) => u.email).map((u) => [bare(u.email), u]));
+  const out = { ...schemas };
+  for (const [kind, keys] of Object.entries(PEOPLE_FIELDS)) {
+    const s = schemas?.[kind];
+    if (!s?.fields || !keys.length) continue;
+    out[kind] = {
+      ...s,
+      fields: s.fields.map((f) => (!keys.includes(f.key) || !f.options?.length ? f : {
+        ...f,
+        options: f.options.map((o) => {
+          const u = byBare.get(bare(o.label)) || byBare.get(bare(o.key));
+          return u ? { ...o, label: u.email } : o;
+        })
+      }))
+    };
+  }
+  return out;
+}
+
+/**
  * Pure: a people field's options for the hub — its own (without the
  * placeholder) with each user's name shown, then every user not an option
  * yet, by email. A record still holding the placeholder keeps it, so it

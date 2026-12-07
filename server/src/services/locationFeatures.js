@@ -14,8 +14,9 @@ import { writeAuditRow } from './auditLog.js';
 
 // lost_tasks: complete a deal's open tasks when it is marked Lost
 // (lostDealTasks.js). A sub-account switch: no user list.
-// support: Support Hub (routes/support.js, migration 153) — the tab and the
-// EGJ MCP's Support Hub tools. Named people only while it is being tried out.
+// support: Support Hub (routes/support.js, migration 153). The dashboard tab
+// is for the people named; the EGJ MCP's Support Hub tools only need the
+// sub-account switched on (subAccountHas), whoever's Claude is calling.
 export const FEATURES = ['operations', 'audit', 'lost_tasks', 'support'];
 
 // Features ON in every sub-account that has no row for them, including one
@@ -31,8 +32,8 @@ export function effectiveRow(feature, row) {
 // Features that are only ever for NAMED people. The audit log shows who
 // changed what across the whole sub-account, so an empty user list means
 // NOBODY, not everyone — switching it on without names cannot open it up.
-// Support Hub is the same while it is tried out: on for the people named, and
-// for nobody else, even with the switch on.
+// Support Hub's tab is the same while it is tried out: on for the people
+// named, and for nobody else, even with the switch on.
 export const NAMED_USERS_ONLY = new Set(['audit', 'support']);
 
 /** Pure: is this row on for this user? */
@@ -59,6 +60,13 @@ export async function featuresFor(locationId, userId) {
 
 export async function hasFeature(locationId, feature, userId) {
   return (await featuresFor(locationId, userId))[feature] === true;
+}
+
+/** Is the feature switched on for the sub-account at all, whoever is named? */
+export async function subAccountHas(locationId, feature) {
+  if (!locationId || !FEATURES.includes(feature)) return false;
+  const row = effectiveRow(feature, await getFeatureRow(locationId, feature));
+  return row?.enabled === true;
 }
 
 /** Turn a feature on or off for a sub-account. userIds: [] = everyone. */

@@ -15,9 +15,11 @@ import { fileURLToPath } from 'node:url';
 
 const DB_URL = process.env.SUPPORT_TEST_DATABASE_URL || '';
 process.env.DATABASE_URL = DB_URL || process.env.DATABASE_URL || 'postgres://nobody@127.0.0.1:1/none';
+process.env.INTERNAL_API_KEY = process.env.INTERNAL_API_KEY || 'k-support-test';
+process.env.SESSION_JWT_SECRET = process.env.SESSION_JWT_SECRET || 'support-test-secret';
 
 const hub = await import('../supportHub.js');
-const { internalCaller } = await import('../../routes/support.js');
+const { internalCaller, supportRouter } = await import('../../routes/support.js');
 const { featureAllows, FEATURES, NAMED_USERS_ONLY } = await import('../locationFeatures.js');
 
 // ── Pure ────────────────────────────────────────────────────────────────
@@ -268,5 +270,40 @@ test('database: the whole flow on a throwaway Postgres', { skip: !DB_URL && 'set
     assert.deepEqual(b.requests[0].title, 'B');
     await assert.rejects(hub.getSystem(LOC_B, 'SYS1'), (e) => e.status === 404);
     await assert.rejects(hub.updateStep(LOC_B, other, 'STEP1', { status: 'Done' }), (e) => e.status === 404);
+  });
+
+  await t.test('the switch: the tab for the people named, the MCP for anyone in a switched-on account', async () => {
+    const { default: express } = await import('express');
+    const { default: jwt } = await import('jsonwebtoken');
+    const app = express();
+    app.use('/api/support', express.json(), supportRouter);
+    const server = app.listen(0);
+    const base = `http://127.0.0.1:${server.address().port}/api/support`;
+    const tab = (userId) => fetch(`${base}/state`, { headers: {
+      Authorization: `Bearer ${jwt.sign({ locationId: LOC_A, userId }, process.env.SESSION_JWT_SECRET, { issuer: 'pipelinepulse-server' })}`
+    } }).then((r) => r.status);
+    const mcp = (userId) => fetch(`${base}/state`, { headers: {
+      'X-Internal-Key': process.env.INTERNAL_API_KEY, 'X-Location-Id': LOC_A, 'X-User-Id': userId
+    } }).then((r) => r.status);
+    const setRow = (enabled, users) => pool.query(
+      `INSERT INTO location_features (location_id, feature, enabled, user_ids) VALUES ($1, 'support', $2, $3)
+       ON CONFLICT (location_id, feature) DO UPDATE SET enabled = $2, user_ids = $3`, [LOC_A, enabled, users]);
+    try {
+      await pool.query("DELETE FROM location_features WHERE location_id = $1 AND feature = 'support'", [LOC_A]);
+      assert.deepEqual([await tab('jamesEJ1'), await mcp('micheleU1')], [403, 403], 'no row: shut for both');
+      await setRow(true, ['jamesEJ1']);
+      assert.equal(await tab('jamesEJ1'), 200, 'the named person has the tab');
+      assert.equal(await tab('micheleU1'), 403, 'nobody else has the tab');
+      assert.equal(await mcp('micheleU1'), 200, 'anyone\'s Claude can use it in a switched-on account');
+      await setRow(true, []);
+      assert.equal(await tab('jamesEJ1'), 403, 'on with nobody named: no tab for anyone');
+      assert.equal(await mcp('hughU2'), 200, 'the MCP needs no names');
+      await setRow(false, ['jamesEJ1']);
+      assert.deepEqual([await tab('jamesEJ1'), await mcp('micheleU1')], [403, 403], 'switched off: shut for both');
+      const wrongKey = await fetch(`${base}/state`, { headers: { 'X-Internal-Key': 'nope', 'X-Location-Id': LOC_A, 'X-User-Id': 'micheleU1' } });
+      assert.equal(wrongKey.status, 401);
+    } finally {
+      server.close();
+    }
   });
 });

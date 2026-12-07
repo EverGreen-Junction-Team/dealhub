@@ -11,10 +11,12 @@
 //   X-User-Email and X-User-Type (URI-encoded) are only used when our users
 //   table has no row for that user yet.
 //
-// Either way, the user must be named on the 'support' feature for that
-// sub-account (`npm run feature -- <loc> support --users …`): it is for
-// named people only while it is tried out, and the server refuses everyone
-// else — hiding the tab and the tools is not the guard.
+// THE SWITCH (`npm run feature -- <loc> support --users …`):
+//   - the tab: only the people named on it, in that sub-account.
+//   - the EGJ MCP: anyone's Claude in a sub-account where it is switched on.
+//     What each call may then do is decided below (a client changes only
+//     their own steps, only Evergreen Junction writes tutorials, …).
+// Hiding the tab is not the guard: the server refuses everyone else.
 //
 //   GET   /api/support/state                   systems, requests, tutorials, people, me
 //   GET   /api/support/my-steps                steps waiting on me
@@ -36,7 +38,7 @@ import { config } from '../config.js';
 import { logger } from '../utils/logger.js';
 import { requireSession } from './auth.js';
 import { keyMatches } from './internal.js';
-import { hasFeature } from '../services/locationFeatures.js';
+import { hasFeature, subAccountHas } from '../services/locationFeatures.js';
 import * as hub from '../services/supportHub.js';
 
 export const supportRouter = express.Router();
@@ -92,9 +94,15 @@ supportRouter.use((req, res, next) => {
 supportRouter.use(async (req, res, next) => {
   try {
     const userId = req.session?.userId;
-    if (!(await hasFeature(req.locationId, 'support', userId))) {
+    const viaMcp = req.supportVia === 'Claude';
+    const on = viaMcp
+      ? await subAccountHas(req.locationId, 'support')
+      : await hasFeature(req.locationId, 'support', userId);
+    if (!on) {
       return res.status(403).json({
-        error: 'Support Hub is not switched on for you in this sub-account.',
+        error: viaMcp
+          ? 'Support Hub is not switched on in this sub-account.'
+          : 'Support Hub is not switched on for you in this sub-account.',
         reason: 'support_disabled'
       });
     }

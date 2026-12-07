@@ -13,6 +13,7 @@ import NotesTab from './tabs/NotesTab'
 import ControlCentreTab from './tabs/ControlCentreTab'
 import HomeTab from './tabs/HomeTab'
 import AuditLogTab from './tabs/AuditLogTab'
+import SupportHubTab from './support/SupportHubTab'
 import { summaryAPI } from '../api/summary'
 import { useAuth } from '../context/AuthContext'
 
@@ -139,6 +140,18 @@ TABS.push(AUDIT_TAB)
 const withAudit = (menu, on) => (on
   ? menu.flatMap((t) => (t.id === 'control' ? [AUDIT_TAB, t] : [t]))
   : menu)
+// ── SUPPORT HUB ──────────────────────────────────────────────────────
+//
+// The same switch as the Audit log, for its own named people:
+// session.features.support (`npm run feature -- <loc> support --users …`).
+// The server refuses /api/support for anyone else. Sits before Control
+// panel in both menus, next to the Audit log, and keeps whichever menu you
+// opened it from.
+const SUPPORT_TAB = { id: 'support', label: 'Support hub', icon: 'support_agent' }
+TABS.push(SUPPORT_TAB)
+const withSupport = (menu, on) => (on
+  ? menu.flatMap((t) => (t.id === 'control' ? [SUPPORT_TAB, t] : [t]))
+  : menu)
 const OPS_MENU = [
   ...TABS.filter((t) => t.id === 'home' || t.id === 'hub'),
   OPS_HUB,
@@ -243,7 +256,7 @@ export default function DealHubShell() {
   const [inOps, setInOps] = useState(() => OPS_IDS.has(activeTab) || restored?.inOps === true)
   // Control panel and the Audit log belong to both hubs: they keep the menu
   // they were opened from.
-  const SHARED_TABS = ['control', 'audit']
+  const SHARED_TABS = ['control', 'audit', 'support']
   useEffect(() => {
     if (OPS_IDS.has(activeTab)) setInOps(true)
     else if (!SHARED_TABS.includes(activeTab)) setInOps(false)
@@ -260,6 +273,11 @@ export default function DealHubShell() {
   useEffect(() => {
     if (session && !auditOn && activeTab === 'audit') setActiveTab('home')
   }, [session, auditOn, activeTab])
+  // Support Hub, for the people named for it here (the server's switch).
+  const supportOn = session?.features?.support === true
+  useEffect(() => {
+    if (session && !supportOn && activeTab === 'support') setActiveTab('home')
+  }, [session, supportOn, activeTab])
   // Location-wide totals for the top-nav pill counters. One fetch on mount.
   // Matches what each tab actually shows (Deals 343 = every open opp, etc).
   const [counts, setCounts] = useState(null)
@@ -551,7 +569,7 @@ export default function DealHubShell() {
             NAME any more, so the binding went with the markup. */}
         {/* Tab chips */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', flex: '1 1 auto', minWidth: 0 }}>
-          {withAudit(opsMenu ? OPS_MENU : (opsOn ? SALES_MENU_WITH_OPS : VISIBLE_TABS), auditOn).map((t) => {
+          {withSupport(withAudit(opsMenu ? OPS_MENU : (opsOn ? SALES_MENU_WITH_OPS : VISIBLE_TABS), auditOn), supportOn).map((t) => {
             const active = activeTab === t.id
             // TWO LEVELS. The hub you are in (Operations hub on Projects,
             // Tasks, Control panel opened from it…; Deal hub on Contacts,
@@ -769,6 +787,7 @@ export default function DealHubShell() {
             onOpenBusiness={openBusiness}
           />
         )}
+        {supportOn && activeTab === 'support' && <SupportHubTab />}
         {activeTab === 'control' && <ControlCentreTab appearanceOnly={opsMenu} />}
       </main>
     </div>

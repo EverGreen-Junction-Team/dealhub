@@ -26,6 +26,7 @@ import { aiRouter } from './routes/ai.js';
 import { callsRouter } from './routes/calls.js';
 import { callWebhooksRouter } from './routes/callWebhooks.js';
 import { auditRouter } from './routes/audit.js';
+import { supportRouter } from './routes/support.js';
 import { auditMiddleware } from './services/auditLog.js';
 import { startOrphanSweepCron } from './services/orphanSweep.js';
 import { startPipelineSnapshotCron } from './services/pipelineSnapshot.js';
@@ -123,6 +124,8 @@ async function main() {
   // the routers, so it sees every one; it reads the session they verify.
   app.use('/api', auditMiddleware());
   app.use('/api/audit', dashboardCors, express.json(), auditRouter);
+  // Support Hub: the tab (session) and the EGJ MCP (internal key). routes/support.js
+  app.use('/api/support', dashboardCors, express.json({ limit: '1mb' }), supportRouter);
 
   app.use('/auth', dashboardCors, express.json(), authRouter);
   app.use('/api/deals',    dashboardCors, express.json(), dealsRouter);

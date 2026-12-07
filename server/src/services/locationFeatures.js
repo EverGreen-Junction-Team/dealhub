@@ -14,7 +14,9 @@ import { writeAuditRow } from './auditLog.js';
 
 // lost_tasks: complete a deal's open tasks when it is marked Lost
 // (lostDealTasks.js). A sub-account switch: no user list.
-export const FEATURES = ['operations', 'audit', 'lost_tasks'];
+// support: Support Hub (routes/support.js, migration 153) — the tab and the
+// EGJ MCP's Support Hub tools. Named people only while it is being tried out.
+export const FEATURES = ['operations', 'audit', 'lost_tasks', 'support'];
 
 // Features ON in every sub-account that has no row for them, including one
 // installed later. A row still wins: `--off` switches one sub-account off.
@@ -29,7 +31,9 @@ export function effectiveRow(feature, row) {
 // Features that are only ever for NAMED people. The audit log shows who
 // changed what across the whole sub-account, so an empty user list means
 // NOBODY, not everyone — switching it on without names cannot open it up.
-export const NAMED_USERS_ONLY = new Set(['audit']);
+// Support Hub is the same while it is tried out: on for the people named, and
+// for nobody else, even with the switch on.
+export const NAMED_USERS_ONLY = new Set(['audit', 'support']);
 
 /** Pure: is this row on for this user? */
 export function featureAllows(row, userId) {

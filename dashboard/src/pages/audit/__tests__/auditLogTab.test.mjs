@@ -17,7 +17,7 @@ test('the tab is shown only with the audit feature, and a remembered visit falls
   // In both menus: the Deal hub's and the Operations hub's.
   assert.match(shell, /withAudit\(opsMenu \? OPS_MENU : \(opsOn \? SALES_MENU_WITH_OPS : VISIBLE_TABS\), auditOn\)/)
   // Like Control panel, it keeps the menu it was opened from.
-  assert.match(shell, /const SHARED_TABS = \['control', 'audit'\]/)
+  assert.match(shell, /const SHARED_TABS = \['control', 'audit'(, '[a-z]+')*\]/)
   assert.match(shell, /SHARED_TABS\.includes\(activeTab\) && inOps/)
   assert.match(shell, /\{auditOn && activeTab === 'audit' && \(/)
   assert.match(shell, /if \(session && !auditOn && activeTab === 'audit'\) setActiveTab\('home'\)/)

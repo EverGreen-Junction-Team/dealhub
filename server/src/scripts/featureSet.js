@@ -8,8 +8,9 @@
 //   npm run feature -- <locationId|all> <feature> --show
 //   npm run feature -- <locationId> --list-users          who is in that sub-account
 //
-// Features: operations, audit. `audit` is for NAMED people only — with no
-// --users it stays shut for everyone (see locationFeatures.js).
+// Features: operations, audit, lost_tasks, support. `audit` and `support` are
+// for NAMED people only — with no --users they stay shut for everyone (see
+// locationFeatures.js).
 //
 // --users takes GHL user ids, emails or full names, comma-separated. Each is
 // looked up in that sub-account's users; a name that matches nobody, or more

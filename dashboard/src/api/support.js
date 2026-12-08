@@ -26,13 +26,19 @@ export const supportAPI = {
   // { title?, linkedTutorials? } → { request, actions }
   updateRequest: (id, body) => apiClient.patch(`/api/support/requests/${enc(id)}`, body),
   // Files for a post, before it is written: multipart `files` → { attachments }.
-  // Their ids go in the post's or request's `attachments`. No JSON Content-Type
-  // (axios sets the multipart boundary itself), and no 60 s timeout: a screen
-  // recording on a slow line takes longer.
+  // Their ids go in the post's or request's `attachments`. No 60 s timeout: a
+  // screen recording on a slow line takes longer.
+  //
+  // The multipart header is REQUIRED. apiClient defaults every request to
+  // application/json, and axios 1.x answers FormData + a JSON content type by
+  // turning the form into a JSON string: the files are dropped and the server
+  // says "No file was sent". Naming multipart keeps the form; the browser adds
+  // the boundary (as uploadMessageAttachments in deals.js does).
   upload: (files, onProgress) => {
     const form = new FormData()
     for (const f of files) form.append('files', f)
     return apiClient.post('/api/support/uploads', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
       timeout: 0,
       onUploadProgress: onProgress ? (e) => onProgress(e.total ? e.loaded / e.total : 0) : undefined
     })

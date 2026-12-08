@@ -238,3 +238,26 @@ test('uploads: multipart with no JSON type and no timeout; posts and new request
   assert.ok(!/<Field label="Screenshots/.test(forms), 'the attach box is not inside a <label>')
 })
 
+
+// The tab's upload went out as JSON text with no file in it ("No file was
+// sent"): apiClient defaults to application/json, and axios 1.x turns a
+// FormData sent under that header into a JSON string. Checked with axios
+// itself, and in the upload call.
+test('uploads go as multipart, not as a JSON string', async () => {
+  const { default: axios } = await import('axios')
+  const { readFileSync } = await import('node:fs')
+  const sent = []
+  const client = axios.create({
+    headers: { 'Content-Type': 'application/json' },
+    adapter: async (config) => { sent.push(config.data); return { data: {}, status: 200, statusText: 'OK', headers: {}, config } }
+  })
+  const form = () => { const f = new FormData(); f.append('files', new Blob(['x'], { type: 'image/png' }), 'a.png'); return f }
+  await client.post('/u', form())
+  assert.equal(typeof sent[0], 'string', 'the trap: under the JSON default the file is gone')
+  await client.post('/u', form(), { headers: { 'Content-Type': 'multipart/form-data' } })
+  assert.ok(sent[1] instanceof FormData, 'naming multipart keeps the form')
+
+  const src = readFileSync(new URL('../../../api/support.js', import.meta.url), 'utf8')
+  const call = src.slice(src.indexOf("'/api/support/uploads'"), src.indexOf('})', src.indexOf("'/api/support/uploads'")))
+  assert.match(call, /'Content-Type': 'multipart\/form-data'/)
+})

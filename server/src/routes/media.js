@@ -8,6 +8,7 @@
 import express from 'express';
 import { Readable } from 'node:stream';
 import { verifyAttachmentQuery } from '../services/attachmentProxy.js';
+import { verifyFileQuery, openFile, disposition } from '../services/supportFiles.js';
 import { getActiveInstall, explainInactiveInstall, ghlRequest } from '../services/ghlClient.js';
 import { verifyRecordingQuery, openRecordingStream } from '../conversationPoint/recordingStore.js';
 import { rawQuery } from '../db.js';
@@ -15,6 +16,33 @@ import { isSecureFileUrl, resolveSecureFile, SecureFileError } from '../services
 import { logger } from '../utils/logger.js';
 
 export const mediaRouter = express.Router();
+
+// Support Hub attachments — files people attached to a request, on this box
+// (services/supportFiles.js). Signed link, like the recordings: an <img> or
+// <video> tag cannot send a Bearer header. sendFile answers Range requests,
+// which a video needs to seek (and Safari needs to play at all).
+mediaRouter.get('/support-file', async (req, res) => {
+  const ok = verifyFileQuery(req.query);
+  if (!ok) return res.status(403).send('This link is not valid or has expired. Reopen the request for a fresh one.');
+  try {
+    const file = await openFile(ok.locationId, ok.id);
+    if (!file) return res.status(404).send('This file is no longer available.');
+    const inline = file.inline && req.query.dl !== '1';
+    return res.sendFile(file.path, {
+      headers: {
+        'Content-Type': file.contentType,
+        'Content-Disposition': disposition(file.name, inline),
+        'Cache-Control': 'private, max-age=3600',
+        'X-Content-Type-Options': 'nosniff'
+      }
+    }, (err) => {
+      if (err && !res.headersSent) res.status(err.status || 500).end();
+    });
+  } catch (err) {
+    logger.warn({ err, id: ok.id }, 'media: support file failed');
+    return res.status(502).send('Could not read this file.');
+  }
+});
 
 // Conversation Point recordings — our own copy, by signed link (same idea as
 // /attachment: an <audio> tag cannot send a bearer header). Served from local

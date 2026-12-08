@@ -21,11 +21,23 @@ export const supportAPI = {
 
   // → { request, system, posts, steps, tutorials, people }
   getRequest: (id) => apiClient.get(`/api/support/requests/${enc(id)}`),
-  // { systemId, title, requestType, description, steps[]?, linkedTutorials? } → { request, post, steps }
+  // { systemId, title, requestType, description, steps[]?, linkedTutorials?, attachments?, links? } → { request, post, steps }
   createRequest: (body) => apiClient.post('/api/support/requests', body),
   // { title?, linkedTutorials? } → { request, actions }
   updateRequest: (id, body) => apiClient.patch(`/api/support/requests/${enc(id)}`, body),
-  // { description, title? } → { post }
+  // Files for a post, before it is written: multipart `files` → { attachments }.
+  // Their ids go in the post's or request's `attachments`. No JSON Content-Type
+  // (axios sets the multipart boundary itself), and no 60 s timeout: a screen
+  // recording on a slow line takes longer.
+  upload: (files, onProgress) => {
+    const form = new FormData()
+    for (const f of files) form.append('files', f)
+    return apiClient.post('/api/support/uploads', form, {
+      timeout: 0,
+      onUploadProgress: onProgress ? (e) => onProgress(e.total ? e.loaded / e.total : 0) : undefined
+    })
+  },
+  // { description, title?, attachments?: [uploadId], links?: [url | { url, name }] } → { post }
   addPost: (id, body) => apiClient.post(`/api/support/requests/${enc(id)}/posts`, body),
   // { side, personId?, description, title? } → { step }
   addStep: (id, body) => apiClient.post(`/api/support/requests/${enc(id)}/steps`, body),

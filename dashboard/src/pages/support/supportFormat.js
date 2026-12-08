@@ -146,6 +146,7 @@ export function buildFeed(posts = []) {
       side: p.createdBy?.side || null,
       writtenBy: p.writtenBy || null,
       byLine: byLine(p.createdBy, p.writtenBy),
+      attachments: Array.isArray(p.attachments) ? p.attachments : [],
       at: p.createdAt
     }))
 }
@@ -284,3 +285,25 @@ export function shortWhen(iso) {
   const t = d.toLocaleString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' })
   return `${day}, ${t}`
 }
+
+// ── Attachments ───────────────────────────────────────────────────────
+
+/** "2.4 MB", as a person reads a file size. */
+export function fileSize(bytes) {
+  const n = Number(bytes)
+  if (!Number.isFinite(n) || n < 0) return ''
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`
+  return `${(n / (1024 * 1024)).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB`
+}
+
+/** A post's attachments in the order the page shows them: pictures, videos, then files and links. */
+export function sortAttachments(list = []) {
+  const rank = (a) => (a.kind === 'file' && a.isImage ? 0 : a.kind === 'file' && a.isVideo ? 1 : a.kind === 'file' ? 2 : 3)
+  return [...(list || [])].map((a, i) => ({ a, i })).sort((x, y) => rank(x.a) - rank(y.a) || x.i - y.i).map((x) => x.a)
+}
+
+/** The same limits the server keeps (services/supportFiles.js), checked before sending. */
+export const ATTACH_LIMITS = { maxBytes: 100 * 1024 * 1024, maxPerPost: 10 }
+export const ATTACH_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp,image/heic,.heic,video/mp4,video/quicktime,video/webm,.mov,.m4v,' +
+  'application/pdf,text/plain,text/csv,.doc,.docx,.xls,.xlsx,.pptx'

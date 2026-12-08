@@ -17,6 +17,7 @@
 // Requests store no status: requestStatus() works it out from the steps.
 
 import { withTenant } from '../db.js';
+import { parseAttachmentInput, attachToPost, loadAttachments, attachmentOut, FileError } from './supportFiles.js';
 
 export const SIDE_EJ = 'ej';
 export const SIDE_CLIENT = 'client';
@@ -341,7 +342,7 @@ function stepOut(r, names) {
   };
 }
 
-function postOut(r) {
+function postOut(r, attachments = []) {
   return {
     id: r.record_id,
     type: r.post_type === 'Action' ? 'Action' : 'Post',
@@ -350,9 +351,30 @@ function postOut(r) {
     writtenBy: r.written_by,
     title: r.title,
     description: r.description,
+    attachments: attachments.map(attachmentOut),
     createdBy: by(r),
     createdAt: iso(r.created_at)
   };
+}
+
+/** The checked attachments of a post or request, as a SupportError when they are wrong. */
+function attachmentInput(input) {
+  try {
+    return parseAttachmentInput(input);
+  } catch (err) {
+    if (err instanceof FileError) throw bad(err.message);
+    throw err;
+  }
+}
+
+/** attachToPost, with its refusals as SupportErrors. */
+async function attach(client, locationId, actor, postId, att) {
+  try {
+    return await attachToPost(client, locationId, actor, postId, att);
+  } catch (err) {
+    if (err instanceof FileError) throw bad(err.message);
+    throw err;
+  }
 }
 
 function requestOut(r, steps, extra = {}) {
@@ -479,7 +501,7 @@ export async function getSystem(locationId, systemIdRaw) {
         const st = steps.filter((s) => s.request_id === r.record_id).map((s) => stepOut(s, names));
         return requestOut(r, st, { steps: st });
       }),
-      changeLog: log.map(postOut),
+      changeLog: log.map((p) => postOut(p)),
       tutorials: tuts.sort(byNum).map(tutorialOut),
       people
     };
@@ -504,10 +526,11 @@ export async function getRequest(locationId, requestIdRaw) {
       [locationId, req.linked_tutorials || []]);
     const st = steps.map((s) => stepOut(s, names));
     const first = posts.find((p) => p.post_type === 'Post');
+    const atts = await loadAttachments(client, locationId, posts.map((p) => p.record_id));
     return {
       request: requestOut(req, st, { raisedVia: first?.written_by || null }),
       system: systemOut(sys),
-      posts: posts.map(postOut),
+      posts: posts.map((p) => postOut(p, atts.get(p.record_id))),
       steps: st,
       tutorials: tuts.sort(byNum).map(tutorialOut),
       people
@@ -664,6 +687,7 @@ export async function createRequest(locationId, actor, input = {}) {
   const title = cleanText(input.title, 'title', { max: LIMITS.title });
   const requestType = oneOf(input.requestType, REQUEST_TYPES, 'requestType');
   const description = cleanText(input.description, 'description');
+  const att = attachmentInput(input);
   const postTitle = cleanText(input.postTitle, 'postTitle', { required: false, max: LIMITS.title })
     || (requestType === 'Issue' ? 'What went wrong' : 'What needs changing');
   const tuts = tutorialIds(input.linkedTutorials);
@@ -687,6 +711,7 @@ export async function createRequest(locationId, actor, input = {}) {
     const post = await insertPost(client, locationId, actor, {
       systemId, requestId: id, type: 'Post', title: postTitle, description
     });
+    const postAtts = await attach(client, locationId, actor, post.record_id, att);
     const made = [];
     for (const s of steps) {
       made.push(await insertStep(client, locationId, actor, { systemId, requestId: id, ...s }));
@@ -694,7 +719,7 @@ export async function createRequest(locationId, actor, input = {}) {
     await touch(client, locationId, { systemId });
     const names = new Map(steps.filter((s) => s.person).map((s) => [s.person.id, s.person.name]));
     const st = made.map((s) => stepOut(s, names));
-    return { request: requestOut(r, st), post: postOut(post), steps: st };
+    return { request: requestOut(r, st), post: postOut(post, postAtts), steps: st };
   });
 }
 
@@ -732,15 +757,19 @@ export async function updateRequest(locationId, actor, requestIdRaw, patch = {})
 /** A reply on a request's notice board. Posts are never edited afterwards. */
 export async function addPost(locationId, actor, requestIdRaw, input = {}) {
   const requestId = requireId(requestIdRaw, 'REQ', 'requestId');
-  const description = cleanText(input.description, 'description');
+  const att = attachmentInput(input);
+  // A screen recording can say it all: with something attached, the words may be left out.
+  const hasAtt = att.attachments.length + att.links.length > 0;
+  const description = cleanText(input.description, 'description', { required: !hasAtt }) || '';
   const title = cleanText(input.title, 'title', { required: false, max: LIMITS.title }) || 'Reply';
   return withTenant(locationId, async (client) => {
     const req = await loadRequest(client, locationId, requestId);
     const post = await insertPost(client, locationId, actor, {
       systemId: req.system_id, requestId, type: 'Post', title, description
     });
+    const atts = await attach(client, locationId, actor, post.record_id, att);
     await touch(client, locationId, { systemId: req.system_id, requestId });
-    return { post: postOut(post) };
+    return { post: postOut(post, atts) };
   });
 }
 

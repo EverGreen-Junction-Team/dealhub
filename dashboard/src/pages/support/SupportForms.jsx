@@ -4,6 +4,7 @@ import { supportAPI } from '../../api/support'
 import { REQUEST_TYPES, SYSTEM_TYPES } from './supportFormat'
 import { Button, Field, TextInput, TextArea, ErrorLine, selectProps, errText } from './supportUi'
 import { PageHead, PillButton, Card } from './supportDesign'
+import { AttachBox } from './SupportAttachments'
 
 // Simple forms for a new request and a new business system. The server
 // checks every field; its message is shown under the form.
@@ -30,10 +31,12 @@ export function NewRequestForm({ systems = [], onCancel, onCreated }) {
   const [requestType, setRequestType] = useState('Issue')
   const [description, setDescription] = useState('')
   const [ejStep, setEjStep] = useState('')
+  const [att, setAtt] = useState({ ids: [], links: [], uploading: false, count: 0 })
   const { busy, error, submit } = useSubmit(
     () => supportAPI.createRequest({
       systemId, title: title.trim(), requestType, description: description.trim(),
-      steps: ejStep.trim() ? [{ side: 'Evergreen Junction', description: ejStep.trim() }] : []
+      steps: ejStep.trim() ? [{ side: 'Evergreen Junction', description: ejStep.trim() }] : [],
+      attachments: att.ids, links: att.links
     }),
     (data) => onCreated(data.request.id)
   )
@@ -58,13 +61,20 @@ export function NewRequestForm({ systems = [], onCancel, onCreated }) {
           <Field label={requestType === 'Issue' ? 'What went wrong' : 'What needs changing'}>
             <TextArea label="Description" value={description} onChange={setDescription} rows={5} />
           </Field>
+          {/* Not a Field: that is a <label>, and a click anywhere in it would open the file picker. */}
+          <div role="group" aria-labelledby="new-request-attach" style={{ display: 'grid', gap: 5 }}>
+            <span id="new-request-attach" style={{
+              fontSize: 11, fontWeight: 600, letterSpacing: '.05em', textTransform: 'uppercase', color: '#4a515c'
+            }}>Screenshots, recordings or links (optional)</span>
+            <AttachBox onChange={setAtt} disabled={busy} idPrefix="new-request" />
+          </div>
           <Field label="Evergreen Junction's next step (optional)">
             <TextArea label="Evergreen Junction's next step" value={ejStep} onChange={setEjStep} rows={2} />
           </Field>
           <ErrorLine>{error}</ErrorLine>
           <span style={{ display: 'flex', gap: 8 }}>
-            <Button onClick={submit} disabled={busy || !systemId || !title.trim() || !description.trim()}>
-              {busy ? 'Creating…' : 'Create request'}
+            <Button onClick={submit} disabled={busy || att.uploading || !systemId || !title.trim() || !description.trim()}>
+              {busy ? 'Creating…' : att.uploading ? 'Uploading…' : 'Create request'}
             </Button>
             <Button primary={false} onClick={onCancel}>Cancel</Button>
           </span>

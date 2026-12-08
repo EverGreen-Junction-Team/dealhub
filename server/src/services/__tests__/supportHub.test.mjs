@@ -93,8 +93,9 @@ test('database: the whole flow on a throwaway Postgres', { skip: !DB_URL && 'set
   const { pool } = await import('../../db.js');
   const here = path.dirname(fileURLToPath(import.meta.url));
   const migration = await fs.readFile(path.resolve(here, '../../../migrations/153_support_hub.sql'), 'utf8');
+  const attachments = await fs.readFile(path.resolve(here, '../../../migrations/154_support_attachments.sql'), 'utf8');
   await pool.query(`
-    DROP TABLE IF EXISTS support_posts, support_steps, support_requests, support_systems,
+    DROP TABLE IF EXISTS support_attachments, support_posts, support_steps, support_requests, support_systems,
                          support_tutorials, support_counters, users, location_features CASCADE;
     CREATE TABLE users (location_id TEXT, user_id TEXT, name TEXT, email TEXT, user_type TEXT,
                         active BOOLEAN DEFAULT true, deleted_at TIMESTAMPTZ,
@@ -104,6 +105,7 @@ test('database: the whole flow on a throwaway Postgres', { skip: !DB_URL && 'set
                                     PRIMARY KEY (location_id, feature));
   `);
   await pool.query(migration);
+  await pool.query(attachments);
   await pool.query(
     `INSERT INTO users (location_id, user_id, name, email, user_type) VALUES
        ($1, 'micheleU1', 'Michele', 'michele@blakes.test', 'account'),

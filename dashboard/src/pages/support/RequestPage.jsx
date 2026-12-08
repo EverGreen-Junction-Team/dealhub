@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { supportAPI } from '../../api/support'
 import { STEP_STATUSES, EJ_NAME, buildFeed, groupSteps, byLine, possessive, shortWhen } from './supportFormat'
 import { errText } from './supportUi'
+import { AttachmentList, AttachBox } from './SupportAttachments'
 import {
   PageHead, PillButton, Tag, Label, Sel, Card, Hint, RowButton, OpenArrow, Columns,
   TutorialLine, Problem, Empty, GreenButton, Area, C
@@ -23,6 +24,9 @@ export default function RequestPage({ id, me, place, onBack, onOpenSystem, onCha
   const [draft, setDraft] = useState('')
   const [newPerson, setNewPerson] = useState('')
   const [newTask, setNewTask] = useState('')
+  const NO_ATT = { ids: [], links: [], uploading: false, count: 0 }
+  const [att, setAtt] = useState(NO_ATT)
+  const [attKey, setAttKey] = useState(0)
 
   const load = useCallback(async () => {
     try {
@@ -71,9 +75,10 @@ export default function RequestPage({ id, me, place, onBack, onOpenSystem, onCha
 
   const setStep = (step, status) => run(() => supportAPI.updateStep(step.id, { status }))
   const post = () => run(
-    () => supportAPI.addPost(id, { description: draft.trim() }),
-    () => setDraft('')
+    () => supportAPI.addPost(id, { description: draft.trim(), attachments: att.ids, links: att.links }),
+    () => { setDraft(''); setAtt(NO_ATT); setAttKey((k) => k + 1) }
   )
+  const canPost = !busy && !att.uploading && (draft.trim() !== '' || att.ids.length + att.links.length > 0)
   const addPerson = () => run(
     () => supportAPI.addStep(id, { side: 'Client', personId: newPerson, description: newTask.trim() }),
     () => { setNewPerson(''); setNewTask('') }
@@ -135,8 +140,16 @@ export default function RequestPage({ id, me, place, onBack, onOpenSystem, onCha
                       <span style={{ fontSize: 13, color: C.body }}>{shortWhen(it.at)}</span>
                     </div>
                     <div style={{ padding: '12px 16px 14px', display: 'flex', flexDirection: 'column', gap: 4 }}>
-                      <span style={{ fontSize: 12, fontWeight: 600, color: C.muted }}>Description</span>
-                      <div style={{ fontSize: 14.5, lineHeight: 1.65, whiteSpace: 'pre-wrap' }}>{it.text}</div>
+                      {it.text && <>
+                        <span style={{ fontSize: 12, fontWeight: 600, color: C.muted }}>Description</span>
+                        <div style={{ fontSize: 14.5, lineHeight: 1.65, whiteSpace: 'pre-wrap' }}>{it.text}</div>
+                      </>}
+                      {it.attachments.length > 0 && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: it.text ? 8 : 0 }}>
+                          <span style={{ fontSize: 12, fontWeight: 600, color: C.muted }}>Attachments</span>
+                          <AttachmentList attachments={it.attachments} />
+                        </div>
+                      )}
                     </div>
                   </div>
                 )
@@ -152,7 +165,8 @@ export default function RequestPage({ id, me, place, onBack, onOpenSystem, onCha
               <Label htmlFor="support-reply">Description</Label>
               <Area id="support-reply" value={draft} onChange={setDraft} rows={3}
                 placeholder="Describe what changed or what needs to happen. It is added to the board as its own post." />
-              <div><GreenButton onClick={post} disabled={busy || !draft.trim()}>Add post</GreenButton></div>
+              <AttachBox key={attKey} onChange={setAtt} disabled={busy} idPrefix="reply" />
+              <div><GreenButton onClick={post} disabled={!canPost}>{att.uploading ? 'Uploading…' : 'Add post'}</GreenButton></div>
             </div>
           </Card>
         }

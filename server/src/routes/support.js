@@ -24,9 +24,10 @@
 //   POST  /api/support/systems                 { title, systemType, whatItDoes, goal, people[], instructionsLink?, linkedTutorials? }
 //   PATCH /api/support/systems/:id             { status?, people?|addPeople?|removePeople?, title?, … }
 //   GET   /api/support/requests/:id            one request: posts, steps, system, tutorials
-//   POST  /api/support/requests                { systemId, title, requestType, description, steps[]?, linkedTutorials? }
+//   POST  /api/support/requests                { systemId, title, requestType, description, steps[]?, linkedTutorials?, attachments?, links? }
 //   PATCH /api/support/requests/:id            { title?, linkedTutorials? }
-//   POST  /api/support/requests/:id/posts      { description, title? }
+//   POST  /api/support/requests/:id/posts      { description, title?, attachments?, links? }
+//   POST  /api/support/uploads                 multipart `files` → { attachments } (ids for a post's `attachments`)
 //   POST  /api/support/requests/:id/steps      { side, personId?, description, title? }
 //   PATCH /api/support/steps/:id               { status?, description? }
 //   GET   /api/support/tutorials?query=&section=
@@ -40,6 +41,7 @@ import { requireSession } from './auth.js';
 import { keyMatches } from './internal.js';
 import { hasFeature, subAccountHas } from '../services/locationFeatures.js';
 import * as hub from '../services/supportHub.js';
+import { uploadMiddleware, uploadErrorMessage, storeUploads, discardIncoming, FileError } from '../services/supportFiles.js';
 
 export const supportRouter = express.Router();
 
@@ -138,6 +140,25 @@ supportRouter.post('/requests', route((req) => hub.createRequest(req.locationId,
 supportRouter.patch('/requests/:id', route((req) => hub.updateRequest(req.locationId, req.actor, req.params.id, req.body)));
 supportRouter.post('/requests/:id/posts', route((req) => hub.addPost(req.locationId, req.actor, req.params.id, req.body)));
 supportRouter.post('/requests/:id/steps', route((req) => hub.addStep(req.locationId, req.actor, req.params.id, req.body)));
+
+// Files for a post, before it is written (services/supportFiles.js). Only the
+// tab sends these: a Claude sends links instead.
+supportRouter.post('/uploads', (req, res, next) => {
+  uploadMiddleware(req, res, async (err) => {
+    if (err) {
+      await discardIncoming(req.files || []);
+      const known = uploadErrorMessage(err);
+      if (known) return res.status(known.status).json({ error: known.message });
+      return next(err);
+    }
+    try {
+      return res.json(await storeUploads(req.locationId, req.actor, req.files || []));
+    } catch (e) {
+      if (e instanceof FileError) return res.status(e.status).json({ error: e.message });
+      return next(e);
+    }
+  });
+});
 
 supportRouter.patch('/steps/:id', route((req) => hub.updateStep(req.locationId, req.actor, req.params.id, req.body)));
 

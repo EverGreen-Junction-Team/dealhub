@@ -161,7 +161,7 @@
     "test:operations": "LOG_LEVEL=silent node --test src/services/__tests__/operations.test.mjs",
     "test:taskphantom": "node src/services/__tests__/taskPhantom.test.mjs",
     "test:losttasks": "node src/services/__tests__/lostDealTasks.test.mjs",
-    "test:supporthub": "node --test src/services/__tests__/supportHub.test.mjs",
+    "test:supporthub": "node --test src/services/__tests__/supportHub.test.mjs && node --test src/services/__tests__/supportFiles.test.mjs",
     "test:agencyremint": "node --test src/services/__tests__/agencyRemint.test.mjs",
     "test:webhookkeys": "node src/utils/__tests__/webhookKeys.test.mjs",
     "test:tasklinkarrival": "node src/services/__tests__/taskLinkArrival.test.mjs",

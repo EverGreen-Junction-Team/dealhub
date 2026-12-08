@@ -9,7 +9,8 @@ import { test } from 'node:test'
 import {
   TUTORIAL_SECTIONS, idNum, groupTutorials, filterRequests, countRequests, filterSystems,
   requestInvolves, buildFeed, changeLog, groupSteps, sideTag, viaLabel, safeLink, personName,
-  byLine, systemMeta, requestMeta, possessive, tutorialLinks, changeLines, shortWhen
+  byLine, systemMeta, requestMeta, possessive, tutorialLinks, changeLines, shortWhen,
+  fileSize, sortAttachments, ATTACH_LIMITS
 } from '../supportFormat.js'
 
 const shell = readFileSync(new URL('../../DealHubShell.jsx', import.meta.url), 'utf8')
@@ -200,3 +201,34 @@ test("a system's change log: request raised, posts added, actions, newest first"
     ['REQ1 · Request raised', "Hugh's Claude"]
   ])
 })
+
+test('attachments: on every feed item, pictures then videos then files then links, sizes in words', () => {
+  const posts = [
+    { id: 'POST1', type: 'Post', description: 'x', createdAt: '2026-12-01T10:00:00Z', createdBy: ann,
+      attachments: [{ id: 'l', kind: 'link' }, { id: 'f', kind: 'file' }, { id: 'v', kind: 'file', isVideo: true }, { id: 'i', kind: 'file', isImage: true }] },
+    { id: 'POST2', type: 'Action', description: 'y', createdAt: '2026-12-01T11:00:00Z', createdBy: ej }
+  ]
+  const feed = buildFeed(posts)
+  assert.equal(feed[0].attachments.length, 4)
+  assert.deepEqual(feed[1].attachments, [], 'an item without them still has a list')
+  assert.deepEqual(sortAttachments(feed[0].attachments).map((a) => a.id), ['i', 'v', 'f', 'l'])
+  assert.equal(fileSize(512), '512 B')
+  assert.equal(fileSize(2048), '2 KB')
+  assert.equal(fileSize(2.45 * 1024 * 1024), '2.5 MB')
+  assert.equal(fileSize(42 * 1024 * 1024), '42 MB')
+  assert.equal(fileSize(undefined), '')
+  assert.equal(ATTACH_LIMITS.maxBytes, 100 * 1024 * 1024, 'the same limit as the server')
+})
+
+test('uploads: multipart with no JSON type and no timeout; posts and new requests send them', () => {
+  assert.match(api, /upload: \(files, onProgress\)/)
+  assert.match(api, /form\.append\('files', f\)/)
+  assert.match(api, /timeout: 0/)
+  const page = readFileSync(new URL('../RequestPage.jsx', import.meta.url), 'utf8')
+  const forms = readFileSync(new URL('../SupportForms.jsx', import.meta.url), 'utf8')
+  assert.match(page, /addPost\(id, \{ description: draft\.trim\(\), attachments: att\.ids, links: att\.links \}\)/)
+  assert.match(page, /<AttachmentList attachments=\{it\.attachments\} \/>/)
+  assert.match(forms, /attachments: att\.ids, links: att\.links/)
+  assert.ok(!/<Field label="Screenshots/.test(forms), 'the attach box is not inside a <label>')
+})
+

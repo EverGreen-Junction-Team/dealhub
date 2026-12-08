@@ -58,6 +58,11 @@ export const config = {
   // Session JWT for the embedded dashboard's iframe auth handshake.
   // 30-day tokens; the dashboard axios client auto-reloads on TOKEN_EXPIRED
   // so nothing crashes when they expire, but the secret MUST be set in prod.
+  // Support Hub attachments: files people upload to a request live here, on
+  // this box (services/supportFiles.js). Keep it outside anything a deploy
+  // wipes; the default is git-ignored.
+  supportFilesDir: process.env.SUPPORT_FILES_DIR || 'data/support-files',
+
   session: {
     jwtSecret: softReq('SESSION_JWT_SECRET'),
     ttlSeconds: Number(process.env.SESSION_TTL_SECONDS || 60 * 60 * 24 * 30)

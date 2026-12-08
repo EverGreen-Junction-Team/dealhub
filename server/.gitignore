@@ -12,3 +12,6 @@ server/evals/ask.json
 
 # Conversation Point — local copies of call recordings
 data/recordings/
+
+# Support Hub — files people attach to requests
+data/support-files/

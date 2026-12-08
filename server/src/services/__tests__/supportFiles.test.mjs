@@ -1,11 +1,12 @@
-// Support Hub attachments (services/supportFiles.js, migration 154).
+// Support Hub attachments (services/supportFiles.js, migrations 154 and 155).
 //
 //   node --test src/services/__tests__/supportFiles.test.mjs
 //
 // The pure half always runs. The database half runs only with
 // SUPPORT_TEST_DATABASE_URL pointing at a THROWAWAY Postgres database (the
 // same one supportHub.test.mjs uses: run the two one after the other, never
-// side by side, since each resets the tables). Files go to a temp folder.
+// side by side, since each resets the tables). GHL's Media Library is a fake
+// here; multer's temp files and the older on-disk files go to a temp folder.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,6 +24,21 @@ process.env.SUPPORT_FILES_DIR = FILES_DIR;
 
 const files = await import('../supportFiles.js');
 const hub = await import('../supportHub.js');
+const { MediaError } = await import('../ghlMedia.js');
+
+// A stand-in for the sub-account's GHL Media Library.
+const ghl = { files: new Map(), deleted: [], refuse: null, next: 0 };
+files.useMediaClient({
+  async installFor(loc) { return { location_id: loc }; },
+  async supportFolder() { return 'folderSUPPORT'; },
+  async uploadFile(install, { path: p, name, contentType, size, parentId }) {
+    if (ghl.refuse?.(name)) throw new MediaError(413, `${name} is too large for the CRM's Media Library.`);
+    const fileId = `ghlFile${++ghl.next}`;
+    ghl.files.set(fileId, { loc: install.location_id, name, contentType, size, parentId, body: await fs.readFile(p, 'utf8') });
+    return { fileId, url: `https://storage.googleapis.com/msgsndr/${install.location_id}/media/${fileId}.bin` };
+  },
+  async deleteFile(install, fileId) { ghl.deleted.push(fileId); ghl.files.delete(fileId); }
+});
 
 // ── Pure ────────────────────────────────────────────────────────────────
 
@@ -78,6 +94,14 @@ test('signed file links: good for a day, for that file in that account only', ()
   assert.equal(new URL(files.signFileUrl(loc, id, { download: true })).searchParams.get('dl'), '1');
 });
 
+test('sizes: GHL takes 500 MB for a video, 25 MB for anything else', () => {
+  const MB = 1024 * 1024;
+  assert.equal(files.sizeProblem('video/quicktime', 400 * MB, 'a.mov'), null);
+  assert.match(files.sizeProblem('video/mp4', 501 * MB, 'a.mp4'), /a.mp4 is over 500 MB/);
+  assert.equal(files.sizeProblem('image/png', 25 * MB, 'a.png'), null);
+  assert.match(files.sizeProblem('application/pdf', 26 * MB, 'big.pdf'), /big.pdf is over 25 MB/);
+});
+
 test('the download header survives any name', () => {
   assert.equal(files.disposition('Café "x".pdf', true),
     `inline; filename="Caf_ _x_.pdf"; filename*=UTF-8''Caf%C3%A9%20%22x%22.pdf`);
@@ -103,6 +127,7 @@ test('database: attachments on posts and requests', { skip: !DB_URL && 'set SUPP
   const here = path.dirname(fileURLToPath(import.meta.url));
   const m153 = await fs.readFile(path.resolve(here, '../../../migrations/153_support_hub.sql'), 'utf8');
   const m154 = await fs.readFile(path.resolve(here, '../../../migrations/154_support_attachments.sql'), 'utf8');
+  const m155 = await fs.readFile(path.resolve(here, '../../../migrations/155_support_attachments_ghl_media.sql'), 'utf8');
   await pool.query(`
     DROP TABLE IF EXISTS support_attachments, support_posts, support_steps, support_requests, support_systems,
                          support_tutorials, support_counters, users, location_features CASCADE;
@@ -116,6 +141,8 @@ test('database: attachments on posts and requests', { skip: !DB_URL && 'set SUPP
   await pool.query(m153);
   await pool.query(m154);
   await pool.query(m154); // runs twice without complaint, as every migration must
+  await pool.query(m155);
+  await pool.query(m155);
   await pool.query(
     `INSERT INTO users (location_id, user_id, name, email, user_type) VALUES
        ($1, 'micheleU1', 'Michele', 'michele@blakes.test', 'account'),
@@ -130,7 +157,10 @@ test('database: attachments on posts and requests', { skip: !DB_URL && 'set SUPP
   const claude = await hub.resolveActor(LOC_A, 'micheleU1', { via: 'Claude' });
 
   let shot; let clip;
-  await t.test('an upload is kept on disk with no post yet, and its temp file is gone', async () => {
+  const ghlUrl = /^https:\/\/storage\.googleapis\.com\//;
+  const rowCount = async () => Number((await pool.query('SELECT count(*) FROM support_attachments')).rows[0].count);
+
+  await t.test('an upload goes to the Support Hub folder in GHL, with no post yet, and its temp file is gone', async () => {
     const a = await incoming('error.png', 'image/png', 'PNGDATA');
     const b = await incoming('Screen Recording.mov', 'application/octet-stream', 'MOVDATA-0123456789');
     const out = await files.storeUploads(LOC_A, michele, [a, b]);
@@ -141,17 +171,37 @@ test('database: attachments on posts and requests', { skip: !DB_URL && 'set SUPP
     assert.equal(clip.contentType, 'video/quicktime');
     assert.equal(clip.bytes, 18);
     assert.equal(shot.postId, null);
-    assert.match(shot.url, /\/api\/media\/support-file\?/);
-    const onDisk = await fs.readdir(path.join(FILES_DIR, LOC_A));
-    assert.equal(onDisk.length, 2);
+    assert.match(shot.url, ghlUrl);
+    assert.equal(shot.downloadUrl, shot.url);
+    assert.deepEqual([...ghl.files.values()].map((f) => [f.loc, f.name, f.parentId, f.body]), [
+      [LOC_A, 'error.png', 'folderSUPPORT', 'PNGDATA'],
+      [LOC_A, 'Screen Recording.mov', 'folderSUPPORT', 'MOVDATA-0123456789']
+    ]);
+    const { rows } = await pool.query(`SELECT ghl_file_id, storage_key FROM support_attachments ORDER BY created_at`);
+    assert.deepEqual(rows, [{ ghl_file_id: 'ghlFile1', storage_key: null }, { ghl_file_id: 'ghlFile2', storage_key: null }]);
     assert.deepEqual(await fs.readdir(path.join(FILES_DIR, '_incoming')), []);
   });
 
-  await t.test('a refused type stores nothing, not even the files before it', async () => {
+  await t.test('a refused type sends nothing to GHL, not even the files before it', async () => {
     const ok = await incoming('fine.pdf', 'application/pdf', '%PDF');
     const bad = await incoming('page.html', 'text/html', '<script>');
     await assert.rejects(files.storeUploads(LOC_A, michele, [ok, bad]), /not a type/);
-    assert.equal((await fs.readdir(path.join(FILES_DIR, LOC_A))).length, 2);
+    assert.equal(ghl.files.size, 2);
+    assert.deepEqual(await fs.readdir(path.join(FILES_DIR, '_incoming')), []);
+  });
+
+  await t.test('a file GHL refuses part-way takes back the ones already sent', async () => {
+    const before = await rowCount();
+    ghl.refuse = (name) => name === 'second.pdf';
+    try {
+      const one = await incoming('first.pdf', 'application/pdf', '%PDF-1');
+      const two = await incoming('second.pdf', 'application/pdf', '%PDF-2');
+      await assert.rejects(files.storeUploads(LOC_A, michele, [one, two]),
+        (err) => err instanceof files.FileError && err.status === 413 && /too large/.test(err.message));
+    } finally { ghl.refuse = null; }
+    assert.equal(ghl.deleted.length, 1, 'first.pdf removed from GHL again');
+    assert.equal(ghl.files.size, 2);
+    assert.equal(await rowCount(), before);
     assert.deepEqual(await fs.readdir(path.join(FILES_DIR, '_incoming')), []);
   });
 
@@ -195,16 +245,17 @@ test('database: attachments on posts and requests', { skip: !DB_URL && 'set SUPP
     assert.ok(!page.posts.some((p) => p.description === 'taking it'));
   });
 
-  await t.test('uploads nobody posted go after a day, file and row', async () => {
+  await t.test('uploads nobody posted go after a day, from GHL and here', async () => {
     await pool.query(`UPDATE support_attachments SET created_at = now() - interval '2 days' WHERE post_id IS NULL`);
-    const before = (await fs.readdir(path.join(FILES_DIR, LOC_A))).length;
+    const { rows: [unposted] } = await pool.query(`SELECT ghl_file_id FROM support_attachments WHERE post_id IS NULL`);
     assert.equal(await files.sweepUnposted(LOC_A), 1);
-    assert.equal((await fs.readdir(path.join(FILES_DIR, LOC_A))).length, before - 1);
+    assert.equal(ghl.deleted.at(-1), unposted.ghl_file_id);
+    assert.equal(ghl.files.has(unposted.ghl_file_id), false);
     const page = await hub.getRequest(LOC_A, reqId);
     assert.equal(page.posts.flatMap((p) => p.attachments).length, 4, 'posted ones stay');
   });
 
-  await t.test('HTTP: upload from the tab, post it, then play it by its signed link', async () => {
+  await t.test('HTTP: upload from the tab, post it, and it plays from GHL; an older file still plays from disk', async () => {
     const { default: express } = await import('express');
     const { default: jwt } = await import('jsonwebtoken');
     const { supportRouter } = await import('../../routes/support.js');
@@ -226,6 +277,8 @@ test('database: attachments on posts and requests', { skip: !DB_URL && 'set SUPP
       assert.equal(up.status, 200);
       const [att] = (await up.json()).attachments;
       assert.equal(att.name, 'clip.mp4');
+      assert.match(att.url, ghlUrl);
+      assert.equal([...ghl.files.values()].at(-1).body, '0123456789abcdef', 'the bytes reached GHL');
 
       const bad = new FormData();
       bad.append('files', new Blob(['<svg/>'], { type: 'image/svg+xml' }), 'logo.svg');
@@ -233,18 +286,38 @@ test('database: attachments on posts and requests', { skip: !DB_URL && 'set SUPP
       assert.equal(refused.status, 400);
       assert.match((await refused.json()).error, /not a type the Support hub takes/);
 
+      ghl.refuse = () => true;
+      const tooBig = new FormData();
+      tooBig.append('files', new Blob(['x'], { type: 'image/png' }), 'huge.png');
+      const said = await fetch(`${origin}/api/support/uploads`, { method: 'POST', headers: auth, body: tooBig });
+      ghl.refuse = null;
+      assert.equal(said.status, 413, 'GHL\'s refusal reaches the tab in words');
+      assert.match((await said.json()).error, /huge.png is too large/);
+
       const posted = await fetch(`${origin}/api/support/requests/${reqId}/posts`, {
         method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' },
         body: JSON.stringify({ attachments: [att.id] })
       });
       assert.equal(posted.status, 200);
       const { post } = await posted.json();
-      const video = post.attachments[0];
+      assert.equal(post.attachments[0].url, att.url);
+
+      // A file uploaded before migration 155 is on this box, and keeps playing.
+      const oldId = '11111111-2222-4333-8444-555555555555';
+      await fs.mkdir(path.join(FILES_DIR, LOC_A), { recursive: true });
+      await fs.writeFile(path.join(FILES_DIR, LOC_A, `${oldId}.mp4`), '0123456789abcdef');
+      await pool.query(
+        `INSERT INTO support_attachments (location_id, id, post_id, kind, name, content_type, bytes, storage_key, created_by_id)
+         VALUES ($1, $2, $3, 'file', 'old.mp4', 'video/mp4', 16, $4, 'micheleU1')`,
+        [LOC_A, oldId, post.id, `${LOC_A}/${oldId}.mp4`]);
+      const page = await hub.getRequest(LOC_A, reqId);
+      const video = page.posts.find((p) => p.id === post.id).attachments.find((a) => a.id === oldId);
+      assert.match(video.url, /\/api\/media\/support-file\?/);
 
       const whole = await fetch(local(video.url));
       assert.equal(whole.status, 200);
       assert.equal(whole.headers.get('content-type'), 'video/mp4');
-      assert.match(whole.headers.get('content-disposition'), /^inline; filename="clip.mp4"/);
+      assert.match(whole.headers.get('content-disposition'), /^inline; filename="old.mp4"/);
       assert.equal(await whole.text(), '0123456789abcdef');
 
       const part = await fetch(local(video.url), { headers: { Range: 'bytes=4-7' } });

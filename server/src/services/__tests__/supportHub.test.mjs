@@ -94,6 +94,7 @@ test('database: the whole flow on a throwaway Postgres', { skip: !DB_URL && 'set
   const here = path.dirname(fileURLToPath(import.meta.url));
   const migration = await fs.readFile(path.resolve(here, '../../../migrations/153_support_hub.sql'), 'utf8');
   const attachments = await fs.readFile(path.resolve(here, '../../../migrations/154_support_attachments.sql'), 'utf8');
+  const ghlMediaCols = await fs.readFile(path.resolve(here, '../../../migrations/155_support_attachments_ghl_media.sql'), 'utf8');
   await pool.query(`
     DROP TABLE IF EXISTS support_attachments, support_posts, support_steps, support_requests, support_systems,
                          support_tutorials, support_counters, users, location_features CASCADE;
@@ -106,6 +107,7 @@ test('database: the whole flow on a throwaway Postgres', { skip: !DB_URL && 'set
   `);
   await pool.query(migration);
   await pool.query(attachments);
+  await pool.query(ghlMediaCols);
   await pool.query(
     `INSERT INTO users (location_id, user_id, name, email, user_type) VALUES
        ($1, 'micheleU1', 'Michele', 'michele@blakes.test', 'account'),

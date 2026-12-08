@@ -303,7 +303,24 @@ export function sortAttachments(list = []) {
   return [...(list || [])].map((a, i) => ({ a, i })).sort((x, y) => rank(x.a) - rank(y.a) || x.i - y.i).map((x) => x.a)
 }
 
-/** The same limits the server keeps (services/supportFiles.js), checked before sending. */
-export const ATTACH_LIMITS = { maxBytes: 100 * 1024 * 1024, maxPerPost: 10 }
+/**
+ * The same limits the server keeps (services/supportFiles.js), checked before
+ * sending. They are GHL's: files go to the sub-account's Media Library, which
+ * takes a video up to 500 MB and anything else up to 25 MB.
+ */
+export const ATTACH_LIMITS = { maxBytes: 25 * 1024 * 1024, maxVideoBytes: 500 * 1024 * 1024, maxPerPost: 10 }
+
+/** Why this picked file is too big to send, or null. Browsers leave some .mov files untyped. */
+export function attachSizeProblem(file) {
+  const video = /^video\//.test(file?.type || '') || /\.(mov|mp4|m4v|webm)$/i.test(file?.name || '')
+  if (video) {
+    return file.size > ATTACH_LIMITS.maxVideoBytes
+      ? `${file.name} is over 500 MB. Trim the recording, or share it as a link instead.`
+      : null
+  }
+  return file?.size > ATTACH_LIMITS.maxBytes
+    ? `${file.name} is over 25 MB. Share it as a link instead.`
+    : null
+}
 export const ATTACH_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp,image/heic,.heic,video/mp4,video/quicktime,video/webm,.mov,.m4v,' +
   'application/pdf,text/plain,text/csv,.doc,.docx,.xls,.xlsx,.pptx'

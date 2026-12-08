@@ -10,7 +10,7 @@ import {
   TUTORIAL_SECTIONS, idNum, groupTutorials, filterRequests, countRequests, filterSystems,
   requestInvolves, buildFeed, changeLog, groupSteps, sideTag, viaLabel, safeLink, personName,
   byLine, systemMeta, requestMeta, possessive, tutorialLinks, changeLines, shortWhen,
-  fileSize, sortAttachments, ATTACH_LIMITS
+  fileSize, sortAttachments, attachSizeProblem, ATTACH_LIMITS
 } from '../supportFormat.js'
 
 const shell = readFileSync(new URL('../../DealHubShell.jsx', import.meta.url), 'utf8')
@@ -217,7 +217,13 @@ test('attachments: on every feed item, pictures then videos then files then link
   assert.equal(fileSize(2.45 * 1024 * 1024), '2.5 MB')
   assert.equal(fileSize(42 * 1024 * 1024), '42 MB')
   assert.equal(fileSize(undefined), '')
-  assert.equal(ATTACH_LIMITS.maxBytes, 100 * 1024 * 1024, 'the same limit as the server')
+  assert.equal(ATTACH_LIMITS.maxBytes, 25 * 1024 * 1024, 'the same limit as the server (GHL\'s)')
+  assert.equal(ATTACH_LIMITS.maxVideoBytes, 500 * 1024 * 1024)
+  const MB = 1024 * 1024
+  assert.equal(attachSizeProblem({ name: 'rec.mov', type: '', size: 300 * MB }), null, 'an untyped .mov is a video')
+  assert.match(attachSizeProblem({ name: 'rec.mp4', type: 'video/mp4', size: 501 * MB }), /over 500 MB/)
+  assert.match(attachSizeProblem({ name: 'deck.pdf', type: 'application/pdf', size: 26 * MB }), /deck.pdf is over 25 MB/)
+  assert.equal(attachSizeProblem({ name: 'shot.png', type: 'image/png', size: 2 * MB }), null)
 })
 
 test('uploads: multipart with no JSON type and no timeout; posts and new requests send them', () => {

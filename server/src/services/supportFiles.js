@@ -1,4 +1,4 @@
-// supportFiles.js — files and links on a Support Hub post (migration 154).
+// supportFiles.js — files and links on a Support Hub post (migrations 154, 155).
 //
 // WHAT PEOPLE CAN ATTACH. Screenshots, screen recordings, PDFs, documents and
 // spreadsheets, uploaded in the Support Hub tab; and links (a Loom, a YouTube
@@ -6,20 +6,24 @@
 // The MCP carries no file bytes, so a Claude only ever sends links.
 //
 // TWO STEPS FOR A FILE.
-//   1. POST /api/support/uploads (multipart, field `files`) writes each file
-//      to disk and a row with no post, and answers its id.
+//   1. POST /api/support/uploads (multipart, field `files`) sends each file
+//      to GHL and writes a row with no post, and answers its id.
 //   2. The post or request is written with `attachments: [ids]`; those rows
 //      get the post's id. Only the person who uploaded a file can post it.
-// An upload never posted is removed, file and row, after a day.
+// An upload never posted is removed, from GHL and here, after a day.
 //
-// WHERE THE BYTES LIVE. On this box, SUPPORT_FILES_DIR/<location>/<id>.<ext>.
-// Never in the database, never at a guessable public URL: the browser gets a
-// signed link to /api/media/support-file (HMAC over location, id and expiry,
-// as the call recordings do) that lasts a day. A <video> or <img> tag cannot
-// send our Bearer header, which is why the link carries its own authority.
+// WHERE THE BYTES LIVE. In the sub-account's own GHL Media Library, in a
+// "Support Hub" folder (services/ghlMedia.js). The row keeps GHL's file id and
+// the URL GHL answered, which the tab shows and plays. multer only holds a
+// file on this box until it has gone up.
+//
+// OLDER FILES, uploaded before migration 155, are still on this box under
+// SUPPORT_FILES_DIR and are served through a signed link to
+// /api/media/support-file (HMAC over location, id and expiry) that lasts a day.
 //
 // WHAT IS REFUSED. Anything not on the list below — notably SVG and HTML,
-// which a browser would run as a page — and anything over 100 MB.
+// which a browser would run as a page — a video over 500 MB, and any other
+// file over 25 MB: GHL's own limits.
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -28,8 +32,10 @@ import multer from 'multer';
 import { config } from '../config.js';
 import { logger } from '../utils/logger.js';
 import { withTenant } from '../db.js';
+import * as ghlMedia from './ghlMedia.js';
 
-export const MAX_FILE_BYTES = 100 * 1024 * 1024;
+export const MAX_FILE_BYTES = 25 * 1024 * 1024;
+export const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
 export const MAX_FILES_PER_UPLOAD = 10;
 export const MAX_ATTACHMENTS_PER_POST = 10;
 const UNPOSTED_HOURS = 24;
@@ -172,8 +178,9 @@ function keyPath(key) {
 }
 
 /**
- * multer, writing straight to disk: a 100 MB recording read into memory would
- * take a fifth of the process's 512 MB ceiling.
+ * multer, writing straight to disk: a 500 MB recording read into memory would
+ * be the whole of the process's 512 MB ceiling. The video limit is multer's;
+ * the smaller one for other files is checked once the type is known.
  */
 export const uploadMiddleware = multer({
   storage: multer.diskStorage({
@@ -184,7 +191,7 @@ export const uploadMiddleware = multer({
       cb(null, `${crypto.randomUUID()}.part`);
     }
   }),
-  limits: { files: MAX_FILES_PER_UPLOAD, fileSize: MAX_FILE_BYTES },
+  limits: { files: MAX_FILES_PER_UPLOAD, fileSize: MAX_VIDEO_BYTES },
   fileFilter(req, file, cb) {
     if (fileKind(file.mimetype, file.originalname)) return cb(null, true);
     return cb(refuse(`${cleanFileName(file.originalname)} is not a type the Support hub takes. Send images, videos, PDFs, documents or spreadsheets.`));
@@ -197,7 +204,7 @@ export function uploadErrorMessage(err) {
     const { status, message: text } = err;
     return { status, message: text };
   }
-  if (err?.code === 'LIMIT_FILE_SIZE') return { status: 413, message: 'A file is over 100 MB. Trim the recording, or share it as a link instead.' };
+  if (err?.code === 'LIMIT_FILE_SIZE') return { status: 413, message: 'A file is over 500 MB. Trim the recording, or share it as a link instead.' };
   if (err?.code === 'LIMIT_FILE_COUNT' || err?.code === 'LIMIT_UNEXPECTED_FILE') {
     return { status: 400, message: `Send at most ${MAX_FILES_PER_UPLOAD} files at a time.` };
   }
@@ -214,29 +221,56 @@ export async function discardIncoming(files = []) {
 const ACTOR_COLS = 'created_by_id, created_by_name, created_by_email, created_by_side';
 const actorVals = (a) => [a.id, a.name, a.email, a.side];
 
+// The GHL side, swappable so the tests need no CRM.
+let media = ghlMedia;
+export function useMediaClient(client) { media = client || ghlMedia; }
+
+/** Pure: why a file cannot go, or null. GHL takes 500 MB for a video, 25 MB for anything else. */
+export function sizeProblem(contentType, bytes, name) {
+  const video = String(contentType || '').startsWith('video/');
+  const limit = video ? MAX_VIDEO_BYTES : MAX_FILE_BYTES;
+  if (Number(bytes) <= limit) return null;
+  return video
+    ? `${name} is over 500 MB. Trim the recording, or share it as a link instead.`
+    : `${name} is over 25 MB, the CRM's limit for files other than videos. Share it as a link instead.`;
+}
+
+const asFileError = (err) => (err?.name === 'MediaError' ? new FileError(err.status, err.message) : err);
+
 /**
- * Keep multer's files: move each into place and write its row, with no post
- * yet. Answers the attachments, so the tab can show them before posting.
+ * Send multer's files to the sub-account's GHL Media Library and write their
+ * rows, with no post yet. All or nothing: if one is refused, the ones already
+ * sent are removed from GHL again. Answers the attachments, so the tab can
+ * show them before posting.
  */
 export async function storeUploads(locationId, actor, files = []) {
   if (!files.length) throw refuse('No file was sent.');
-  const moved = [];
+  const sent = [];
+  let install = null;
   try {
+    const plan = files.map((f) => {
+      const name = cleanFileName(f.originalname);
+      const kind = fileKind(f.mimetype, f.originalname);
+      if (!kind) throw refuse(`${name} is not a type the Support hub takes.`);
+      const tooBig = sizeProblem(kind.contentType, f.size, name);
+      if (tooBig) throw new FileError(413, tooBig);
+      return { f, kind, name };
+    });
+    install = await media.installFor(locationId);
+    const parentId = await media.supportFolder(install);
+    for (const p of plan) {
+      const got = await media.uploadFile(install, {
+        path: p.f.path, name: p.name, contentType: p.kind.contentType, size: p.f.size, parentId
+      });
+      sent.push({ ...p, ...got });
+    }
     const rows = await withTenant(locationId, async (client) => {
       const out = [];
-      for (const f of files) {
-        const kind = fileKind(f.mimetype, f.originalname);
-        if (!kind) throw refuse(`${cleanFileName(f.originalname)} is not a type the Support hub takes.`);
-        const id = crypto.randomUUID();
-        const key = `${locationId}/${id}.${kind.ext}`;
-        const dest = keyPath(key);
-        await fs.mkdir(path.dirname(dest), { recursive: true });
-        await fs.rename(f.path, dest);
-        moved.push(dest);
+      for (const s of sent) {
         const { rows: [r] } = await client.query(
-          `INSERT INTO support_attachments (location_id, id, kind, name, content_type, bytes, storage_key, ${ACTOR_COLS})
-           VALUES ($1, $2, 'file', $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
-          [locationId, id, cleanFileName(f.originalname), kind.contentType, f.size, key, ...actorVals(actor)]
+          `INSERT INTO support_attachments (location_id, kind, name, content_type, bytes, ghl_file_id, url, ${ACTOR_COLS})
+           VALUES ($1, 'file', $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+          [locationId, s.name, s.kind.contentType, s.f.size, s.fileId, s.url, ...actorVals(actor)]
         );
         out.push(r);
       }
@@ -245,24 +279,41 @@ export async function storeUploads(locationId, actor, files = []) {
     sweepUnposted(locationId).catch((err) => logger.warn({ err, locationId }, 'support files: sweep failed'));
     return { attachments: rows.map(attachmentOut) };
   } catch (err) {
-    await Promise.all(moved.map((p) => fs.rm(p, { force: true })));
-    throw err;
+    for (const s of sent) {
+      await media.deleteFile(install, s.fileId).catch((e) =>
+        logger.warn({ err: e, locationId, fileId: s.fileId }, 'support files: could not remove a half-done upload from GHL'));
+    }
+    throw asFileError(err);
   } finally {
     await discardIncoming(files);
   }
 }
 
-/** Uploads nobody posted within a day: the row and the file go. */
+/** Uploads nobody posted within a day: the row goes, and the file in GHL (or on disk, for an old one). */
 export async function sweepUnposted(locationId) {
   const gone = await withTenant(locationId, async (client) => {
     const { rows } = await client.query(
       `DELETE FROM support_attachments
         WHERE location_id = $1 AND post_id IS NULL AND kind = 'file'
           AND created_at < now() - make_interval(hours => $2)
-        RETURNING storage_key`, [locationId, UNPOSTED_HOURS]);
+        RETURNING storage_key, ghl_file_id`, [locationId, UNPOSTED_HOURS]);
     return rows;
   });
-  for (const r of gone) await fs.rm(keyPath(r.storage_key), { force: true }).catch(() => {});
+  for (const r of gone) {
+    if (r.storage_key) await fs.rm(keyPath(r.storage_key), { force: true }).catch(() => {});
+  }
+  const inGhl = gone.filter((r) => r.ghl_file_id);
+  if (inGhl.length) {
+    try {
+      const install = await media.installFor(locationId);
+      for (const r of inGhl) {
+        await media.deleteFile(install, r.ghl_file_id).catch((err) =>
+          logger.warn({ err, locationId, fileId: r.ghl_file_id }, 'support files: unposted upload not removed from GHL'));
+      }
+    } catch (err) {
+      logger.warn({ err, locationId, count: inGhl.length }, 'support files: unposted uploads left in GHL (no install)');
+    }
+  }
   return gone.length;
 }
 
@@ -311,7 +362,10 @@ export async function loadAttachments(client, locationId, postIds) {
 
 // ── Out ────────────────────────────────────────────────────────────────
 
-/** What the tab and the MCP see. A file's url is a signed link that lasts a day. */
+/**
+ * What the tab and the MCP see. A file's url is GHL's; an older file kept on
+ * this box gets a signed link that lasts a day.
+ */
 export function attachmentOut(r) {
   if (r.kind === 'link') {
     return { id: r.id, kind: 'link', name: r.name, url: r.url, postId: r.post_id || null };
@@ -325,8 +379,8 @@ export function attachmentOut(r) {
     bytes: r.bytes === null || r.bytes === undefined ? null : Number(r.bytes),
     isImage: t.startsWith('image/') && t !== 'image/heic',
     isVideo: t.startsWith('video/'),
-    url: signFileUrl(r.location_id, r.id),
-    downloadUrl: signFileUrl(r.location_id, r.id, { download: true }),
+    url: r.storage_key ? signFileUrl(r.location_id, r.id) : r.url,
+    downloadUrl: r.storage_key ? signFileUrl(r.location_id, r.id, { download: true }) : r.url,
     postId: r.post_id || null
   };
 }
@@ -355,7 +409,7 @@ export function verifyFileQuery(q, { now = Date.now() } = {}) {
   return { locationId: String(loc), id: String(id) };
 }
 
-/** For the media route: the file on disk and how to send it, or null. */
+/** For the media route: an older file on disk and how to send it, or null. */
 export async function openFile(locationId, id) {
   const row = await withTenant(locationId, async (client) => {
     const { rows: [r] } = await client.query(
@@ -363,7 +417,7 @@ export async function openFile(locationId, id) {
       [locationId, id]);
     return r || null;
   });
-  if (!row) return null;
+  if (!row?.storage_key) return null;
   const full = keyPath(row.storage_key);
   try { await fs.access(full); } catch { return null; }
   return {

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { supportAPI } from '../../api/support'
-import { fileSize, sortAttachments, safeLink, ATTACH_LIMITS, ATTACH_ACCEPT } from './supportFormat'
+import { fileSize, sortAttachments, safeLink, attachSizeProblem, ATTACH_LIMITS, ATTACH_ACCEPT } from './supportFormat'
 import { errText } from './supportUi'
 import { PillButton, Label, C } from './supportDesign'
 
@@ -129,9 +129,9 @@ export function AttachBox({ onChange, disabled, idPrefix = 'attach' }) {
       setProblem(`A post can carry ${ATTACH_LIMITS.maxPerPost} files and links. Pick ${room > 0 ? `up to ${room} more` : 'fewer'}.`)
       return
     }
-    const tooBig = list.find((f) => f.size > ATTACH_LIMITS.maxBytes)
+    const tooBig = list.map(attachSizeProblem).find(Boolean)
     if (tooBig) {
-      setProblem(`${tooBig.name} is over 100 MB. Trim the recording, or share it as a link instead.`)
+      setProblem(tooBig)
       return
     }
     const batch = list.map((f) => ({ key: nextKey++, name: f.name, size: f.size, status: 'uploading', progress: 0 }))
@@ -219,7 +219,7 @@ export function AttachBox({ onChange, disabled, idPrefix = 'attach' }) {
         </div>
       </div>
       <span style={{ fontSize: 13, color: C.muted }}>
-        Screenshots, screen recordings, PDFs, documents and spreadsheets, up to 100 MB each.
+        Screenshots, screen recordings, PDFs, documents and spreadsheets. Videos up to 500 MB, other files up to 25 MB.
       </span>
       {problem && <span role="alert" style={{ fontSize: 13.5, color: '#A4452C' }}>{problem}</span>}
     </div>

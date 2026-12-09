@@ -53,7 +53,7 @@ import {
 import {
   getSchemas, fullSync, syncState, installFor, syncRelationsFor, OpsSetupError
 } from '../services/opsSync.js';
-import { createRecord, updateRecord, deleteRecord, createRelation, deleteRelation, addFieldOption } from '../services/opsGhl.js';
+import { createRecord, updateRecord, deleteRecord, createRelation, deleteRelation, addFieldOption, readFieldOptions } from '../services/opsGhl.js';
 import { syncOrderCalendar, ordersCalendarId, setOrdersCalendarId, orderCalendarStatus } from '../services/opsOrderCalendar.js';
 import { ghlRequest } from '../services/ghlClient.js';
 import { namesFor } from './audit.js';
@@ -774,12 +774,21 @@ async function subAccountUsers(locationId) {
  */
 async function addPeopleOptions(locationId, schema, kind, patch) {
   if (!patch || !(PEOPLE_FIELDS[kind] || []).some((k) => patch[k])) return;
+  const install = await installFor(locationId);
+  // The fields being set, as the CRM holds them now, not as cached.
+  let stale = false;
+  for (const f of (schema.fields || []).filter((x) => (PEOPLE_FIELDS[kind] || []).includes(x.key) && patch[x.key])) {
+    const live = await readFieldOptions(install, f);
+    if (!live) continue;
+    if (JSON.stringify(live.map((o) => o.key)) !== JSON.stringify((f.options || []).map((o) => o.key))) stale = true;
+    f.options = live;
+  }
+  if (stale) getSchemas(locationId, { force: true }).catch((err) => logger.warn({ err, locationId }, 'ops: schema refresh after stale people options failed'));
   // A person already in the dropdown (under whatever key the CRM gave
   // them) is saved as that option, not added again.
   pointPeopleAtOptions(schema, kind, patch);
   const missing = missingPeople(schema, kind, patch, await subAccountUsers(locationId));
   if (!missing.length) return;
-  const install = await installFor(locationId);
   for (const { field, email } of missing) {
     try {
       const options = await addFieldOption(install, locationId, field, email);

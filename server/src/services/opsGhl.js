@@ -271,6 +271,24 @@ export async function deleteRelation(install, relationId) {
 const FIELDS_VERSION = { Version: 'v3' };
 
 /** Adds `label` to a dropdown field's options → the field's options after. */
+/**
+ * A dropdown's options as the CRM holds them now — or null if they could
+ * not be read. The cached schema can be hours old, and an option removed in
+ * the CRM since was still "found" there, so the save sent a key the CRM
+ * refused (Blakes, 9 Dec: Lead designer on a new remedial).
+ */
+export async function readFieldOptions(install, field) {
+  if (!field?.id) return null;
+  try {
+    const { data } = await ghlRequest(install, { method: 'GET', url: `/custom-fields/${encodeURIComponent(field.id)}`, headers: FIELDS_VERSION, scopeOptional: true });
+    const opts = (data?.field || data)?.options;
+    return Array.isArray(opts) ? shapeOptions(opts) : null;
+  } catch (err) {
+    logger.debug({ err, fieldId: field.id }, 'ops: reading a field\'s options failed — using the cached ones');
+    return null;
+  }
+}
+
 export async function addFieldOption(install, locationId, field, label) {
   if (!field?.id) throw Object.assign(new Error(`${field?.name || 'That field'} has no id in the cached schema — run Sync now`), { status: 409 });
   let current = null;

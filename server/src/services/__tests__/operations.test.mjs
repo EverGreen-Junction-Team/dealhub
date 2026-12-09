@@ -656,3 +656,15 @@ test('people: a project person is carried onto a remedial as the user, not the p
   assert.doesNotMatch(route, /\['site_address', 'postcode', 'project_manager'/);
   assert.match(route, /peopleAsEmails\(cached, await subAccountUsers\(locationId\)\)/);
 });
+
+test('people: a save reads the field\'s options from the CRM, not the cache (Blakes, 9 Dec)', () => {
+  const ghl = read('../opsGhl.js');
+  assert.match(ghl, /export async function readFieldOptions\(install, field\)/);
+  const fn = ghl.slice(ghl.indexOf('export async function readFieldOptions'), ghl.indexOf('export async function addFieldOption'));
+  assert.match(fn, /scopeOptional: true/);
+  assert.match(fn, /return null;\n  \}\n\}/, 'unreadable → the cache is used');
+  const route = read('../../routes/operations.js');
+  const add = route.slice(route.indexOf('async function addPeopleOptions'), route.indexOf('// ── Writes'));
+  assert.ok(add.indexOf('readFieldOptions(install, f)') < add.indexOf('pointPeopleAtOptions(schema, kind, patch)'), 'live options before matching');
+  assert.match(add, /if \(stale\) getSchemas\(locationId, \{ force: true \}\)/);
+});

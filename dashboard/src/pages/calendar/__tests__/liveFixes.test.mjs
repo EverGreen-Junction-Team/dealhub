@@ -185,9 +185,12 @@ test('the people board shows a long booking on every day it covers', () => {
   assert.match(rb, /height: headH/)
 })
 
-test('the month lists a long booking on every day it covers', () => {
+test('the month shows a long booking on every day it covers', () => {
+  // Same hours each day: a line on every day. Across days: one bar across
+  // them (James, 9 Dec) — see visitTimes.test.mjs for the bars.
   const mg = readFileSync(new URL('../MonthGrid.jsx', import.meta.url), 'utf8')
-  assert.match(mg, /for \(const a of appointments\.filter\(isLong\)\)/)
+  assert.match(mg, /for \(const a of appointments\.filter\(\(x\) => isLong\(x\) && !isMonthBar\(x, zone\)\)\)/)
+  assert.match(mg, /weekBars\(appointments, w, zone\)/)
 })
 
 test('"Busy only" means busy on the days shown, not anywhere in the fetch', () => {
@@ -295,7 +298,8 @@ test('a long booking ends visibly on its last day, at its end time', async () =>
 test('the booking card checks availability before Save, without blocking it', () => {
   const b = readFileSync(new URL('../BookAppointment.jsx', import.meta.url), 'utf8')
   assert.match(b, /appointmentsAPI\.freeSlots\(\{/)
-  assert.match(b, /const isOpen = avail\.slots\.some\(\(s\) => Date\.parse\(s\) === chosenStartMs\)/)
+  // The whole visit, not only its start (James, 9 Dec).
+  assert.match(b, /const isOpen = coversVisit\(avail\.slots, chosenStartMs, chosenStartMs \+ duration \* 60000\)/)
   assert.match(b, /onClick=\{\(\) => pickSlot\(s\)\}/, 'no way to pick an accepted time')
   // A failed check must never stop a booking.
   assert.match(b, /\.catch\(\(\) => \{ if \(!cancelled\) setAvail\(\{ status: 'error', slots: \[\] \}\) \}\)/)

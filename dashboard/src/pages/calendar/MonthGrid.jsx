@@ -3,7 +3,8 @@ import { Popover } from 'antd'
 import { CloseOutlined } from '@ant-design/icons'
 import AppointmentDetail from './AppointmentDetail'
 import { CalendarJobsContext } from './CalendarJobsContext'
-import { monthWeeks, groupByDay, movePatch, isLong, longSpan, longDayLabel } from './boardLayout'
+import { monthWeeks, groupByDay, movePatch, isLong, longSpan, longDayLabel, isMonthBar, weekBars } from './boardLayout'
+import { addDays, daysBetween } from './visitTimes'
 import { colourOfAppointment, BLOCKED_HATCH, hasCalendarColour } from './calendarColours'
 import {
   isoForSlot, minutesFromMidnight, dayKeyNow, clockTime, inZone, dayKey
@@ -33,6 +34,9 @@ import {
 // date is about all 90px holds without the row growing and pushing the
 // weeks below it off screen.
 const MAX_PER_CELL = 4
+// The date at the top of a cell, and one bar lane under it.
+const DATE_H = 24
+const BAR_H = 20
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
@@ -64,10 +68,14 @@ export default function MonthGrid({
   // A days-long booking is listed on EVERY day it covers, not only its
   // first — a month answers "which days is she out", and a six-day job
   // that showed on one square answered it wrong.
+  //
+  // Except one that runs across days: that is ONE bar across the week row
+  // (weekBars), not a line on each day (James, 9 Dec). What is left here is
+  // the same hours on several days, which is a line on each of them.
   const cells = useMemo(() => {
-    const m = groupByDay(appointments, zone)
+    const m = groupByDay(appointments.filter((a) => !isMonthBar(a, zone)), zone)
     const keys = weeks.flat()
-    for (const a of appointments.filter(isLong)) {
+    for (const a of appointments.filter((x) => isLong(x) && !isMonthBar(x, zone))) {
       const span = longSpan(a, keys, zone)
       if (!span) continue
       const startKey = dayKey(a.startsAt, zone)
@@ -79,6 +87,10 @@ export default function MonthGrid({
     }
     return m
   }, [appointments, zone, weeks])
+  const barsByWeek = useMemo(
+    () => new Map(weeks.map((w) => [w[0], weekBars(appointments, w, zone)])),
+    [appointments, zone, weeks]
+  )
   const todayKey = dayKeyNow(zone)
   const thisMonth = fromDay.format('YYYY-MM')
 
@@ -90,9 +102,12 @@ export default function MonthGrid({
     dragging.current = null
 
     const a = drag.appointment
-    // Same time of day, different date — see the note above.
+    // Same time of day, different date — see the note above. A bar moves
+    // by the day it was picked up on: grab Thursday of a Wed–Fri install,
+    // drop it on Monday, and it runs Sun–Tue.
     const minutes = minutesFromMidnight(a.startsAt, zone)
-    const target = { day, minutes, userId: a.assignedUserId || null }
+    const startDay = drag.grabOffset ? addDays(day, -drag.grabOffset) : day
+    const target = { day: startDay, minutes, userId: a.assignedUserId || null }
     const patch = movePatch(a, target, zone, isoForSlot)
     if (Object.keys(patch).length === 0) return
     onMove?.(a, patch, target)
@@ -126,17 +141,46 @@ export default function MonthGrid({
         ))}
       </div>
 
-      {weeks.map((week) => (
+      {weeks.map((week) => {
+        const bars = barsByWeek.get(week[0]) || []
+        // Each day keeps room under its date for the lanes that cross it,
+        // and fewer lines of its own so the cell does not grow.
+        const lanesOn = (i) => bars.reduce((n, b) => (b.from <= i && b.to >= i ? Math.max(n, b.lane + 1) : n), 0)
+        return (
         <div
           key={week[0]}
           style={{
             display: 'flex', borderBottom: '1px solid var(--border-default)',
+            position: 'relative',
             // Shares the height equally with the other weeks.
             flex: height ? '1 0 auto' : undefined
           }}
         >
-          {week.map((day) => {
+          {bars.map((b) => (
+            <MonthBar
+              key={`${b.appointment.id}-${week[0]}`}
+              bar={b}
+              week={week}
+              zone={zone}
+              busy={busyIds?.has(b.appointment.id)}
+              accent={colourOfAppointment(calendarColours, b.appointment)}
+              onOpenDeal={onOpenDeal}
+              // A bar lies over the cells: a drag let go on one lands on
+              // the day under the pointer, as it would on the cell.
+              onDragOverDay={(day) => { if (hover !== day) setHover(day) }}
+              onDropDay={handleDrop}
+              onDragStart={(appointment, grabDay) => {
+                dragging.current = {
+                  appointment,
+                  grabOffset: daysBetween(dayKey(appointment.startsAt, zone), grabDay)
+                }
+              }}
+            />
+          ))}
+          {week.map((day, dayIndex) => {
             const items = cells.get(day) || []
+            const reserved = lanesOn(dayIndex)
+            const maxHere = Math.max(1, MAX_PER_CELL - reserved)
             const d = inZone(`${day}T12:00:00`, zone)
             const isToday = day === todayKey
             // Days either side of the month are real and may hold work — a
@@ -201,6 +245,8 @@ export default function MonthGrid({
                 >
                   {d.format('D')}
                 </div>
+                {/* Room for the bars crossing this day, drawn over the row. */}
+                {reserved > 0 && <div aria-hidden style={{ height: reserved * BAR_H, pointerEvents: 'none' }} />}
 
                 {draft && draft.day === day && (
                   <div
@@ -231,7 +277,7 @@ export default function MonthGrid({
                   </div>
                 )}
 
-                {items.slice(0, MAX_PER_CELL).map((a) => (
+                {items.slice(0, maxHere).map((a) => (
                   <MonthChip
                     key={a.id}
                     appointment={a}
@@ -249,7 +295,7 @@ export default function MonthGrid({
                     one opening its deal — rather than leaving the month.
                     The date at the top of the list still goes to the day
                     view, for when the time of day is the question. */}
-                {items.length > MAX_PER_CELL && (
+                {items.length > maxHere && (
                   <Popover
                     open={moreDay === day}
                     onOpenChange={(o) => setMoreDay(o ? day : null)}
@@ -289,7 +335,7 @@ export default function MonthGrid({
                       cursor: 'pointer'
                     }}
                   >
-                    +{items.length - MAX_PER_CELL} more
+                    +{items.length - maxHere} more
                   </button>
                   </Popover>
                 )}
@@ -297,7 +343,8 @@ export default function MonthGrid({
             )
           })}
         </div>
-      ))}
+        )
+      })}
     </div>
   )
 }
@@ -459,6 +506,96 @@ function MonthChip({ appointment: a, day, zone, busy, onOpenDeal, onDragStart, a
           {timeLabel}
         </span>
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
+      </div>
+    </Popover>
+  )
+}
+
+// One multi-day booking as a bar across its days in a week row (James,
+// 9 Dec). Looks and behaves as a chip does — hover for the detail, click for
+// the job or deal, drag to move — but spans the days it covers.
+function MonthBar({ bar, week, zone, busy, accent, onOpenDeal, onDragStart, onDragOverDay, onDropDay }) {
+  const a = bar.appointment
+  const jobsCtx = useContext(CalendarJobsContext)
+  const install = Boolean(jobsCtx?.install)
+  const isBlocked = a.kind === 'blocked'
+  const job = !isBlocked && jobsCtx ? jobsCtx.jobOf(a) : null
+  const cancelled = (a.status || '').toLowerCase() === 'cancelled'
+  const label = isBlocked
+    ? (a.title || 'Blocked')
+    : (install ? (a.title || a.contactName || 'Appointment') : (a.contactName || a.title || 'Appointment'))
+  const first = longDayLabel(a, week[bar.from], zone, (iso) => clockTime(iso, zone))
+  const days = bar.to - bar.from + 1
+  const ref = useRef(null)
+  const dayUnder = (e) => {
+    const row = ref.current?.parentElement?.getBoundingClientRect()
+    if (!row || row.width <= 0) return week[bar.from]
+    return week[Math.min(6, Math.max(0, Math.floor(((e.clientX - row.left) / row.width) * 7)))]
+  }
+  return (
+    <Popover
+      content={<AppointmentDetail appointment={a} zone={zone} accent={accent} />}
+      trigger="hover"
+      mouseEnterDelay={0.4}
+      rootClassName="pp-portal"
+      styles={{ body: { padding: 'var(--space-4)' } }}
+    >
+      <div
+        ref={ref}
+        className={!cancelled && (!isBlocked || hasCalendarColour(accent)) ? 'pp-appt-chip' : undefined}
+        data-noclip=""
+        draggable={!isBlocked && !busy}
+        onDragStart={(e) => {
+          if (isBlocked || busy) return
+          // Which of its days it was picked up by, so the drop keeps it.
+          const r = ref.current?.getBoundingClientRect()
+          const i = r && r.width > 0 ? Math.min(days - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * days))) : 0
+          onDragStart?.(a, week[bar.from + i])
+          e.dataTransfer.setData('text/plain', a.id)
+          e.dataTransfer.effectAllowed = 'move'
+        }}
+        onDragOver={(e) => {
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'move'
+          onDragOverDay?.(dayUnder(e))
+        }}
+        onDrop={(e) => onDropDay?.(e, dayUnder(e))}
+        onClick={(e) => {
+          e.stopPropagation()
+          if (install && job) jobsCtx.onOpenJob?.(job)
+          else if (!isBlocked && a.dealId) onOpenDeal?.(a.dealId)
+        }}
+        style={{
+          position: 'absolute', zIndex: 1,
+          top: DATE_H + 4 + bar.lane * BAR_H,
+          height: BAR_H - 3,
+          left: `calc(${(bar.from / 7) * 100}% + 4px)`,
+          width: `calc(${(days / 7) * 100}% - 8px)`,
+          boxSizing: 'border-box',
+          display: 'flex', alignItems: 'center', gap: 4,
+          padding: '0 6px',
+          '--pp-accent': accent || 'var(--accent-teal)',
+          border: `1px solid ${accent || 'var(--accent-teal)'}`,
+          borderRadius: `${bar.clippedStart ? 0 : 4}px ${bar.clippedEnd ? 0 : 4}px ${bar.clippedEnd ? 0 : 4}px ${bar.clippedStart ? 0 : 4}px`,
+          background: cancelled
+            ? 'var(--surface-card)'
+            : (isBlocked && !hasCalendarColour(accent) ? 'var(--gray-100)' : undefined),
+          backgroundImage: isBlocked ? BLOCKED_HATCH : undefined,
+          color: 'var(--text-heading)',
+          fontSize: 'var(--text-xs)', fontWeight: 'var(--weight-semibold)',
+          lineHeight: 1.4,
+          whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+          opacity: busy ? 0.55 : 1,
+          cursor: isBlocked ? 'default' : 'grab',
+          textDecoration: cancelled ? 'line-through' : 'none'
+        }}
+      >
+        {bar.clippedStart && <span aria-hidden>←</span>}
+        {first !== 'All day' && (
+          <span style={{ fontVariantNumeric: 'tabular-nums', flex: 'none', fontWeight: 'var(--weight-regular)' }}>{first}</span>
+        )}
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', flex: 1 }}>{label}</span>
+        {bar.clippedEnd && <span aria-hidden style={{ flex: 'none' }}>→</span>}
       </div>
     </Popover>
   )

@@ -11,7 +11,7 @@ import {
 import { ghlRequest } from '../services/ghlClient.js';
 import { userMessage } from '../utils/userMessage.js';
 import { logger } from '../utils/logger.js';
-import { pickSlots, slotWindow } from '../services/freeSlots.js';
+import { pickSlots, slotWindow, coversVisit } from '../services/freeSlots.js';
 import { deriveOpportunityId } from '../services/appointmentWriter.js';
 import {
   linkableObjects, recordsForContact, searchRecords, linkRecord, unlinkRecord
@@ -475,6 +475,60 @@ appointmentsRouter.put('/calendars/:calendarId/colour', async (req, res, next) =
 // refetch issued the same instant. The response carries GHL's created
 // appointment so the board can say what it booked, and the board polls
 // briefly for the row to land rather than claiming it is already there.
+// ── A VISIT LONGER THAN ONE SLOT ──────────────────────────────────────
+//
+// James, 9 Dec: on the Installs calendar anything but 30 minutes was
+// refused unless "Book anyway" — GHL checks a booking against the
+// calendar's own slot length, so a 1, 2 or 4-hour visit never fits one
+// slot, however empty the day. So before sending one, we ask the calendar
+// for its free times over the visit and, only when EVERY slot it covers is
+// free for the person going, send it past that check. Anything taken still
+// gets GHL's refusal and the "anyway" button, as before. Never throws: a
+// failed check just leaves GHL to decide.
+async function wholeVisitFree(install, { calendarId, userId, startTime, endTime }) {
+  const start = Date.parse(startTime);
+  const end = Date.parse(endTime);
+  if (!calendarId || !Number.isFinite(start) || !Number.isFinite(end) || end - start <= 30 * 60000) return false;
+  const window = slotWindow(new Date(start).toISOString(), new Date(end).toISOString());
+  if (!window) return false;
+  try {
+    const { data } = await ghlRequest(install, {
+      method: 'GET',
+      url: `/calendars/${encodeURIComponent(calendarId)}/free-slots`,
+      params: { ...window, ...(userId ? { userId } : {}) },
+      scopeOptional: true
+    });
+    return coversVisit(pickSlots(data), start, end);
+  } catch (err) {
+    logger.warn({ err, calendarId }, 'appointments: whole-visit free check failed');
+    return false;
+  }
+}
+
+// ── THE INSTALLER STAYS AS CHOSEN ─────────────────────────────────────
+//
+// James, 9 Dec: on the round-robin Installs calendar GHL handed bookings
+// to people nobody chose, and did it again when one was moved. The person
+// is sent with every write; if GHL's echo still names someone else, the
+// person is put back straight away, in a second write that changes only
+// that (and tells nobody).
+async function keepPerson(install, appointmentId, echoed, wanted, calendarId) {
+  const got = echoed?.assignedUserId;
+  if (!wanted || !appointmentId || !got || got === wanted) return echoed;
+  logger.warn({ appointmentId, wanted, got }, 'appointments: calendar reassigned the booking; putting the person back');
+  try {
+    return await updateGhlAppointment(install, appointmentId, {
+      assignedUserId: wanted,
+      calendarId: calendarId || undefined,
+      notifyCustomer: false,
+      ignoreAvailability: true
+    });
+  } catch (err) {
+    logger.warn({ err, appointmentId }, 'appointments: could not put the person back');
+    return echoed;
+  }
+}
+
 appointmentsRouter.post('/', async (req, res, next) => {
   const locationId = req.locationId;
   const {
@@ -489,18 +543,21 @@ appointmentsRouter.post('/', async (req, res, next) => {
       return res.status(409).json({ error: userMessage(why) });
     }
 
-    const created = await createGhlAppointment(install, {
+    const skipSlotCheck = ignoreAvailability === true
+      || await wholeVisitFree(install, { calendarId, userId: assignedUserId, startTime, endTime });
+    const made = await createGhlAppointment(install, {
       calendarId, contactId, startTime, endTime, title, address,
       assignedUserId,
       // Passed through, never defaulted here — ghlAppointmentWrite owns the
       // decision and documents why booking is the one case where notifying
       // the customer is arguably right.
-      notifyCustomer, ignoreAvailability,
+      notifyCustomer, ignoreAvailability: skipSlotCheck,
       // The note the dispatcher typed. Lands in GHL's appointment
       // description — see createGhlAppointment for why that and not the
       // separate notes resource.
       description
     });
+    const created = await keepPerson(install, made?.id, made, assignedUserId, calendarId);
 
     res.status(201).json({ appointment: created });
   } catch (err) {
@@ -817,15 +874,21 @@ appointmentsRouter.patch('/:id', async (req, res, next) => {
     // cancelled") and made no new one — the visit was left in the CRM only.
     // GHL works out where the Google event lives from these two, so they are
     // sent as they are now unless this change is reassigning it.
-    const echoed = await updateGhlAppointment(install, appointmentId, {
+    const person = assignedUserId !== undefined ? assignedUserId : (own.assigned_user_id || undefined);
+    const skipSlotCheck = ignoreAvailability === true
+      || (Boolean(startTime && endTime) && await wholeVisitFree(install, {
+        calendarId: own.calendar_id, userId: person, startTime, endTime
+      }));
+    const moved = await updateGhlAppointment(install, appointmentId, {
       startTime, endTime, appointmentStatus, title, address,
       calendarId: own.calendar_id || undefined,
       assignedUserId: assignedUserId !== undefined ? assignedUserId : (own.assigned_user_id || undefined),
       assignedUserIdIsContext: assignedUserId === undefined,
       // Passed through explicitly, never defaulted here — ghlAppointmentWrite
       // owns that decision and documents why it is off.
-      notifyCustomer, ignoreAvailability
+      notifyCustomer, ignoreAvailability: skipSlotCheck
     });
+    const echoed = await keepPerson(install, appointmentId, moved, person, own.calendar_id);
 
     res.json({ appointment: echoed });
   } catch (err) {

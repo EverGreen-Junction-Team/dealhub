@@ -37,3 +37,20 @@ export function slotWindow(from, to) {
   if (end - start > 31 * 24 * 3600 * 1000) return null;
   return { startDate: start, endDate: end };
 }
+
+/**
+ * Is the WHOLE visit open, not only its start? Free slots are the
+ * calendar's slot starts (every 30 minutes on these calendars), so a 2-hour
+ * visit at 10:00 needs 10:00, 10:30, 11:00 and 11:30 all free. The step is
+ * read from the slots themselves (30 minutes when there is only one).
+ */
+export function coversVisit(slots, startMs, endMs) {
+  const times = new Set((slots || []).map((s) => Date.parse(s)).filter(Number.isFinite));
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || !times.has(startMs)) return false;
+  const sorted = [...times].sort((a, b) => a - b);
+  let step = Infinity;
+  for (let i = 1; i < sorted.length; i++) step = Math.min(step, sorted[i] - sorted[i - 1]);
+  if (!Number.isFinite(step) || step <= 0) step = 30 * 60000;
+  for (let t = startMs; t < endMs; t += step) if (!times.has(t)) return false;
+  return true;
+}

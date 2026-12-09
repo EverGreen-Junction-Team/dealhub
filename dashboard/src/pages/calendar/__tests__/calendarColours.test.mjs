@@ -85,7 +85,7 @@ test('the booking card shows each calendar\'s colour and previews the slot in it
   const book = src('BookAppointment.jsx')
   assert.match(book, /background: calendarColours\?\.colours\?\.get\(c\.id\)/, 'no colour dot in the calendar picker')
   assert.match(book, /colour: \(calendarId && calendarColours\?\.colours\?\.get\(calendarId\)\) \|\| null/)
-  assert.match(book, /\[day, time, duration, title, assignedUserId, calendarId, calendarColours, onDraft\]/,
+  assert.match(book, /\[(allDay, )?day, time, duration, title, assignedUserId, calendarId, calendarColours, onDraft\]/,
     'changing the calendar must repaint the draft')
   for (const f of ['TimeGrid.jsx', 'ResourceBoard.jsx']) assert.match(src(f), /colour=\{draft\.colour\}/, f)
   assert.match(src('MonthGrid.jsx'), /draft\.colour \|\| 'var\(--brand-primary\)'/)

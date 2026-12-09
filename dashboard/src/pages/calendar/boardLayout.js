@@ -1,6 +1,7 @@
 import {
   minutesFromMidnight, durationMinutes, dayKey, SNAP_MINUTES, isoForSlot as slotIso
 } from '../../utils/calendarTime.js'
+import { allDaySpan, allDayIso, addDays, daysBetween } from './visitTimes.js'
 
 // The arithmetic behind the board, with no React in it.
 //
@@ -247,8 +248,16 @@ export function movePatch(appointment, target, zone, isoForSlot) {
     dayKey(appointment.startsAt, zone) !== target.day ||
     minutesFromMidnight(appointment.startsAt, zone) !== target.minutes
   if (movedInTime) {
-    const mins = durationMinutes(appointment.startsAt, appointment.endsAt)
-    Object.assign(patch, isoForSlot(target.day, target.minutes, mins, zone))
+    // An all-day booking moves as whole days, past the calendar's slot
+    // check like when it was booked (James, 9 Dec) — and counted in days,
+    // so a move across the clock change is still midnight to midnight.
+    const span = allDaySpan(appointment.startsAt, appointment.endsAt, zone)
+    if (span) {
+      Object.assign(patch, allDayIso(target.day, addDays(target.day, daysBetween(span.first, span.last)), zone), { ignoreAvailability: true })
+    } else {
+      const mins = durationMinutes(appointment.startsAt, appointment.endsAt)
+      Object.assign(patch, isoForSlot(target.day, target.minutes, mins, zone))
+    }
   }
   if ((appointment.assignedUserId || null) !== (target.userId || null)) {
     patch.assignedUserId = target.userId || null
@@ -461,4 +470,42 @@ export function monthWeeks(anyDayInMonth, weekStartsOn = 1) {
     if (cursor.isAfter(last, 'day')) break
   }
   return weeks
+}
+
+// ── MONTH VIEW: ONE BAR PER MULTI-DAY BOOKING ─────────────────────────
+//
+// James, 9 Dec: a Wed–Fri install showed in the month as three separate
+// items. A booking that runs across days (not one at the same hours every
+// day — dailyWindow keeps those as a line per day) is drawn as one bar
+// across the week row, stacked in lanes so two bars never overlap, the way
+// Google draws them. A booking crossing a weekend into the next week is a
+// bar in each row, with the cut edges marked.
+
+/** Is this a booking the month draws as a bar? */
+export function isMonthBar(appointment, zone) {
+  return isLong(appointment) && !dailyWindow(appointment, zone)
+}
+
+/**
+ * The bars in one week row: [{ appointment, from, to, lane, clippedStart,
+ * clippedEnd }], from/to as indices into weekKeys. Longest first within the
+ * same start, then each takes the first lane free across all its days.
+ */
+export function weekBars(appointments, weekKeys, zone) {
+  const spans = []
+  for (const a of appointments) {
+    if (!isMonthBar(a, zone)) continue
+    const s = longSpan(a, weekKeys, zone)
+    if (s) spans.push({ appointment: a, ...s })
+  }
+  spans.sort((x, y) => (x.from - y.from) || ((y.to - y.from) - (x.to - x.from))
+    || String(x.appointment.startsAt).localeCompare(String(y.appointment.startsAt)))
+  const lanes = []
+  for (const s of spans) {
+    let lane = 0
+    while ((lanes[lane] ?? -1) >= s.from) lane++
+    lanes[lane] = s.to
+    s.lane = lane
+  }
+  return spans
 }

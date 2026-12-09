@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react'
-import { Select, Input, TimePicker, DatePicker, InputNumber, Checkbox, Button } from 'antd'
+import { Select, Input, TimePicker, DatePicker, Checkbox, Button } from 'antd'
 import {
   CloseOutlined, ClockCircleOutlined, UserOutlined, TeamOutlined,
   EnvironmentOutlined, CalendarOutlined, BellOutlined, FileTextOutlined
@@ -10,6 +10,8 @@ import { bookingTitle, BOOKABLE_VISITS } from './calendarJobs'
 import { useModal } from '../../hooks/useModal'
 import { appointmentsAPI } from '../../api/appointments'
 import { isoForSlot, DEFAULT_SLOT_MINUTES, inZone, clockTime } from '../../utils/calendarTime'
+import { allDayIso, coversVisit } from './visitTimes'
+import { LENGTHS as VISIT_LENGTHS, lengthLabel } from './reschedule'
 
 // ── The look ──────────────────────────────────────────────────────────
 //
@@ -314,6 +316,11 @@ export default function BookAppointment({
     dayjs().startOf('day').add(defaultStart(initial, zone).minutes, 'minute')
   ))
   const [duration, setDuration] = useState(DEFAULT_SLOT_MINUTES)
+  // ALL DAY, one day or several in a row (James, 9 Dec: installs run Wed to
+  // Fri). Saved as 00:00 on the first day to 00:00 after the last, with the
+  // installer on it — how the CRM and Google keep an all-day event.
+  const [allDay, setAllDay] = useState(false)
+  const [endDay, setEndDay] = useState(() => defaultStart(initial, zone).day)
 
   // ── IS THE CHOSEN TIME ONE GHL WILL ACCEPT? ────────────────────────────
   // Found on the live board: GHL refused a visibly empty slot ("no longer
@@ -425,7 +432,9 @@ export default function BookAppointment({
   const chosenStartMs = Date.parse(
     isoForSlot(dayKey, time.hour() * 60 + time.minute(), duration, zone).startTime
   )
-  const isOpen = avail.slots.some((s) => Date.parse(s) === chosenStartMs)
+  // The whole visit, not only its start: a 2-hour visit needs every slot
+  // it covers free (visitTimes.coversVisit).
+  const isOpen = coversVisit(avail.slots, chosenStartMs, chosenStartMs + duration * 60000)
   // The nearest open times, earlier and later, so a refused 14:15 can
   // become an accepted 14:30 in one click.
   const nearby = avail.slots
@@ -447,7 +456,11 @@ export default function BookAppointment({
   // Now the warning says what is wrong and the main button IS the
   // override, named for what it does. Picking an open time puts Save back.
   // While the check is loading or failed, Save goes to GHL as before.
-  const knownClosed = Boolean(calendarId) && avail.status === 'ok' && !isOpen
+  const knownClosed = !allDay && Boolean(calendarId) && avail.status === 'ok' && !isOpen
+  // A round-robin calendar (Installs) hands an unassigned booking to whoever
+  // it likes — it gave two to someone nobody chose (James, 9 Dec). So on one
+  // the person going has to be picked.
+  const roundRobin = /round/i.test(chosenCalendar?.type || '')
 
   // ── OVERRIDING, AND ONLY ON PURPOSE ──────────────────────────────
   //
@@ -467,6 +480,7 @@ export default function BookAppointment({
     setCanOverride(false)
     if (!calendarId) return setError('Pick a calendar.')
     if (!contactId) return setError('Pick a customer.')
+    if (roundRobin && !assignedUserId) return setError(`Pick who is going. ${chosenCalendar?.name || 'This calendar'} shares out bookings itself, so left empty it would choose someone for you.`)
 
     setSaving(true)
     try {
@@ -474,12 +488,18 @@ export default function BookAppointment({
       // move cannot disagree about what "10:00 on the board" means. It
       // carries the offset, which is what stops GHL reinterpreting the time
       // against a calendar in another zone.
-      const { startTime, endTime } = isoForSlot(
-        day.format('YYYY-MM-DD'),
-        time.hour() * 60 + time.minute(),
-        duration,
-        zone
-      )
+      const { startTime, endTime } = allDay
+        ? allDayIso(day.format('YYYY-MM-DD'), endDay.format('YYYY-MM-DD'), zone)
+        : isoForSlot(
+          day.format('YYYY-MM-DD'),
+          time.hour() * 60 + time.minute(),
+          duration,
+          zone
+        )
+      // An all-day visit goes past the calendar's slot-length check: no
+      // calendar has a 24-hour slot (James, 9 Dec). A 1, 2 or 4-hour visit
+      // is checked by the server, which skips the slot length only when
+      // every slot the visit covers is free (routes/appointments.js).
       const res = await appointmentsAPI.create({
         calendarId,
         contactId,
@@ -490,6 +510,7 @@ export default function BookAppointment({
         address: address.trim() || undefined,
         description: notes.trim() || undefined,
         notifyCustomer,
+        ...(allDay ? { ignoreAvailability: true } : {}),
         ...(override ? { ignoreAvailability: true } : {})
       })
       onBooked?.(res.appointment, { notified: notifyCustomer })
@@ -508,6 +529,8 @@ export default function BookAppointment({
   // behind by a path that forgot to clear it — closing unmounts this
   // component, and the cleanup runs.
   useEffect(() => {
+    // An all-day draft has no time to draw it at; the bar appears once saved.
+    if (allDay) { onDraft?.(null); return undefined }
     onDraft?.({
       day: day.format('YYYY-MM-DD'),
       minutes: time.hour() * 60 + time.minute(),
@@ -518,7 +541,7 @@ export default function BookAppointment({
       colour: (calendarId && calendarColours?.colours?.get(calendarId)) || null
     })
     return () => onDraft?.(null)
-  }, [day, time, duration, title, assignedUserId, calendarId, calendarColours, onDraft])
+  }, [allDay, day, time, duration, title, assignedUserId, calendarId, calendarColours, onDraft])
 
   const place = useAnchoredCard(initial?.anchor, modalRef)
 
@@ -611,7 +634,7 @@ export default function BookAppointment({
             <DatePicker
               popupClassName="pp-cal"
               value={day}
-              onChange={(d) => d && setDay(d)}
+              onChange={(d) => { if (!d) return; setDay(d); if (endDay.isBefore(d, 'day')) setEndDay(d) }}
               allowClear={false}
               // "Thursday, 26 November" at 160px was cut to "26 Novem|".
               // The full weekday is not worth a line of its own here — the
@@ -621,36 +644,65 @@ export default function BookAppointment({
               suffixIcon={null}
               style={{ width: 150 }}
             />
-            <TimePicker
-              popupClassName="pp-cal"
-              value={time}
-              onChange={(t) => t && setTime(t)}
-              allowClear={false}
-              format="HH:mm"
-              minuteStep={15}
-              suffixIcon={null}
-              style={{ width: 64 }}
-            />
-            <span className="pp-quick-dim">for</span>
-            <InputNumber
-              min={5}
-              max={600}
-              step={15}
-              value={duration}
-              onChange={(v) => setDuration(v || DEFAULT_SLOT_MINUTES)}
-              controls={false}
-              style={{ width: 46 }}
-            />
-            <span className="pp-quick-dim">min</span>
+            {allDay ? (
+              <>
+                <span className="pp-quick-dim">to</span>
+                <DatePicker
+                  popupClassName="pp-cal"
+                  aria-label="Last day"
+                  value={endDay}
+                  onChange={(d) => d && setEndDay(d)}
+                  disabledDate={(d) => d && d.isBefore(day, 'day')}
+                  allowClear={false}
+                  format="ddd, D MMM YYYY"
+                  suffixIcon={null}
+                  style={{ width: 150 }}
+                />
+              </>
+            ) : (
+              <>
+                <TimePicker
+                  popupClassName="pp-cal"
+                  value={time}
+                  onChange={(t) => t && setTime(t)}
+                  allowClear={false}
+                  format="HH:mm"
+                  minuteStep={15}
+                  suffixIcon={null}
+                  style={{ width: 64 }}
+                />
+                <span className="pp-quick-dim">for</span>
+                <Select
+                  aria-label="How long"
+                  value={duration}
+                  onChange={setDuration}
+                  options={[...new Set([...VISIT_LENGTHS, duration])].sort((a, b) => a - b)
+                    .map((m) => ({ value: m, label: lengthLabel(m) }))}
+                  popupMatchSelectWidth={false}
+                  style={{ width: 96 }}
+                />
+              </>
+            )}
+            <Checkbox checked={allDay} onChange={(e) => setAllDay(e.target.checked)} style={{ marginLeft: 8 }}>
+              All day
+            </Checkbox>
           </div>
+          {allDay && (
+            <Hint>
+              {(() => {
+                const n = endDay.diff(day, 'day') + 1
+                return `${n} ${n === 1 ? 'day' : 'days in a row'}, from 00:00 on ${day.format('ddd D MMM')} to 00:00 after ${endDay.format('ddd D MMM')}. It shows as one bar across the days.`
+              })()}
+            </Hint>
+          )}
           {/* Which clock these times are on. The board, the CRM and the rep's
               own machine can all be in different zones, and this is the one
               line that says which one these numbers mean. */}
           {zone && <Hint>Times are {zone.replace(/_/g, ' ')}</Hint>}
-          {calendarId && avail.status === 'loading' && (
+          {!allDay && calendarId && avail.status === 'loading' && (
             <Hint>Checking {chosenCalendar?.name || 'the calendar'}&rsquo;s availability…</Hint>
           )}
-          {calendarId && avail.status === 'ok' && (
+          {!allDay && calendarId && avail.status === 'ok' && (
             isOpen
               ? <div className="pp-avail pp-avail-ok">Open on {chosenCalendar?.name || 'this calendar'}</div>
               : (
@@ -694,6 +746,7 @@ export default function BookAppointment({
             optionFilterProp="label"
             options={assignable.map((r) => ({ value: r.id, label: r.name }))}
           />
+          {roundRobin && !assignedUserId && <Hint>Required on {chosenCalendar?.name || 'this calendar'}: left empty, it would share the booking out to someone itself.</Hint>}
         </Row>
 
         <Row icon={<CalendarOutlined />} label="Calendar">

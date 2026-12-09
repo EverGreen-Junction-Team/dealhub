@@ -26,3 +26,17 @@ test('the window is epoch ms, end after start, at most 31 days', () => {
   assert.equal(slotWindow('x', 'y'), null);
   assert.equal(slotWindow('2026-01-01T00:00:00Z', '2026-03-01T00:00:00Z'), null);
 });
+
+// James, 9 Dec: a 2-hour visit on a 30-minute calendar was refused
+// though the afternoon was empty. coversVisit says when every slot is free.
+import { coversVisit } from '../freeSlots.js';
+
+test('a 2-hour visit is open only when every half hour it covers is free', () => {
+  const at = (h, m = 0) => `2026-12-16T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00+00:00`;
+  const all = [at(9), at(9, 30), at(10), at(10, 30), at(11), at(11, 30), at(12)];
+  const s = Date.parse(at(10));
+  assert.equal(coversVisit(all, s, s + 120 * 60000), true);
+  assert.equal(coversVisit(all.filter((x) => x !== at(11)), s, s + 120 * 60000), false);
+  assert.equal(coversVisit(all, Date.parse(at(10, 15)), Date.parse(at(12, 15))), false);
+  assert.equal(coversVisit([], s, s + 60000), false);
+});

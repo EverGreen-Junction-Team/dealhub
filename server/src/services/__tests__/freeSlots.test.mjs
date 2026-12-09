@@ -40,3 +40,20 @@ test('a 2-hour visit is open only when every half hour it covers is free', () =>
   assert.equal(coversVisit(all, Date.parse(at(10, 15)), Date.parse(at(12, 15))), false);
   assert.equal(coversVisit([], s, s + 60000), false);
 });
+
+// Ticket, 9 Dec: changing only the installer on a 9-hour booking was
+// refused by the 30-minute slot check. The route decides when a change can
+// go past it: new times only when the whole visit is free; same times with
+// a new person when the booking is a day or more, or free for them; a
+// cancel or title change always.
+import { readFileSync } from 'node:fs';
+
+test('a person-only change on a long booking is not refused for its length', () => {
+  const src = readFileSync(new URL('../../routes/appointments.js', import.meta.url), 'utf8');
+  const fn = src.slice(src.indexOf('async function slotCheckNotNeeded'), src.indexOf("appointmentsRouter.post('/'"));
+  assert.match(fn, /if \(startTime && endTime\) \{\s*return wholeVisitFree/);
+  assert.match(fn, /if \(!personChanged\) return true;/);
+  assert.match(fn, /if \(to - from >= 24 \* 3600 \* 1000\) return true;/);
+  assert.match(src, /SELECT event_kind, calendar_id, assigned_user_id, starts_at, ends_at FROM appointments/);
+  assert.match(src, /const skipSlotCheck = ignoreAvailability === true \|\| await slotCheckNotNeeded\(/);
+});

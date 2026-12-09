@@ -529,6 +529,34 @@ async function keepPerson(install, appointmentId, echoed, wanted, calendarId) {
   }
 }
 
+// When a change can go past the calendar's slot check without asking:
+//
+//   new times        every slot the visit covers is free for the person
+//                    going (wholeVisitFree)
+//   same times, new person
+//                    a booking of a day or more: its days are already
+//                    agreed; anything shorter: free for the new person
+//   same times, same person (a cancel, a title)
+//                    always — nothing about the slot is changing
+//
+// Ticket, 9 Dec: changing the installer on a 9-hour booking was refused
+// ("not a valid duration option") because GHL checked the booking against
+// its 30-minute slot again, though only the person had changed.
+async function slotCheckNotNeeded(install, { own, person, startTime, endTime, personChanged }) {
+  if (startTime && endTime) {
+    return wholeVisitFree(install, { calendarId: own.calendar_id, userId: person, startTime, endTime });
+  }
+  if (!personChanged) return true;
+  const from = own.starts_at ? new Date(own.starts_at) : null;
+  const to = own.ends_at ? new Date(own.ends_at) : null;
+  if (!from || !to || Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return false;
+  if (to - from >= 24 * 3600 * 1000) return true;
+  return wholeVisitFree(install, {
+    calendarId: own.calendar_id, userId: person,
+    startTime: from.toISOString(), endTime: to.toISOString()
+  });
+}
+
 appointmentsRouter.post('/', async (req, res, next) => {
   const locationId = req.locationId;
   const {
@@ -852,7 +880,7 @@ appointmentsRouter.patch('/:id', async (req, res, next) => {
     // 404 that reads like the record is missing.
     const own = await withTenant(locationId, async (client) => {
       const { rows } = await client.query(
-        `SELECT event_kind, calendar_id, assigned_user_id FROM appointments
+        `SELECT event_kind, calendar_id, assigned_user_id, starts_at, ends_at FROM appointments
           WHERE location_id = $1 AND appointment_id = $2 AND deleted_at IS NULL`,
         [locationId, appointmentId]
       );
@@ -875,10 +903,10 @@ appointmentsRouter.patch('/:id', async (req, res, next) => {
     // GHL works out where the Google event lives from these two, so they are
     // sent as they are now unless this change is reassigning it.
     const person = assignedUserId !== undefined ? assignedUserId : (own.assigned_user_id || undefined);
-    const skipSlotCheck = ignoreAvailability === true
-      || (Boolean(startTime && endTime) && await wholeVisitFree(install, {
-        calendarId: own.calendar_id, userId: person, startTime, endTime
-      }));
+    const skipSlotCheck = ignoreAvailability === true || await slotCheckNotNeeded(install, {
+      own, person, startTime, endTime,
+      personChanged: assignedUserId !== undefined && (assignedUserId || null) !== (own.assigned_user_id || null)
+    });
     const moved = await updateGhlAppointment(install, appointmentId, {
       startTime, endTime, appointmentStatus, title, address,
       calendarId: own.calendar_id || undefined,

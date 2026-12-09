@@ -336,12 +336,20 @@ operationsRouter.post('/sync', async (req, res, next) => {
 
 // ── Overview (s2) ────────────────────────────────────────────────────
 
+// VISITS ARE APPOINTMENTS, NEVER BLOCKED TIME (ticket, 9 Dec). The Orders
+// calendar puts each delivery in the same table as blocked time titled
+// "R-J000008-02 · Delivery · …", and the job number in that title made a
+// part delivery read as the remedial's Visit, and the remedial as booked.
+// Deliveries come from the order lines; every visit lookup leaves blocked
+// time out.
+const VISITS_ONLY = "coalesce(event_kind, 'appointment') <> 'blocked'";
+
 async function appointmentsAhead(locationId, days) {
   return withTenant(locationId, async (client) => {
     const { rows } = await client.query(
       `SELECT appointment_id, title, starts_at, ends_at, assigned_user_name, appointment_status
          FROM appointments
-        WHERE location_id = $1 AND deleted_at IS NULL
+        WHERE location_id = $1 AND deleted_at IS NULL AND ${VISITS_ONLY}
           AND starts_at >= date_trunc('day', now()) AND starts_at < date_trunc('day', now()) + ($2 || ' days')::interval
           AND coalesce(appointment_status, '') NOT IN ('cancelled', 'invalid')
         ORDER BY starts_at`,
@@ -504,7 +512,7 @@ async function appointmentsForNumbers(locationId, numbers) {
   return withTenant(locationId, async (client) => {
     const { rows } = await client.query(
       `SELECT appointment_id, title, starts_at FROM appointments
-        WHERE location_id = $1 AND deleted_at IS NULL AND title ILIKE ANY($2)
+        WHERE location_id = $1 AND deleted_at IS NULL AND ${VISITS_ONLY} AND title ILIKE ANY($2)
           AND coalesce(appointment_status, '') NOT IN ('cancelled', 'invalid')`,
       [locationId, pats]
     );
@@ -541,7 +549,7 @@ async function appointmentsFor(locationId, number) {
     const { rows } = await client.query(
       `SELECT appointment_id, title, starts_at, ends_at, assigned_user_name, appointment_status
          FROM appointments
-        WHERE location_id = $1 AND deleted_at IS NULL AND title ILIKE '%' || $2 || '%'
+        WHERE location_id = $1 AND deleted_at IS NULL AND ${VISITS_ONLY} AND title ILIKE '%' || $2 || '%'
         ORDER BY starts_at`,
       [locationId, number]
     );
@@ -1753,7 +1761,7 @@ export function opsAiTools(locationId, userId) {
         const to = /^\d{4}-\d{2}-\d{2}$/.test(i.to || '') ? i.to : isoDay(Date.now() + 14 * 864e5);
         const rows = await withTenant(locationId, async (client) => (await client.query(
           `SELECT title, starts_at, ends_at, assigned_user_name FROM appointments
-            WHERE location_id = $1 AND deleted_at IS NULL AND starts_at >= $2::date AND starts_at < $3::date + interval '1 day'
+            WHERE location_id = $1 AND deleted_at IS NULL AND ${VISITS_ONLY} AND starts_at >= $2::date AND starts_at < $3::date + interval '1 day'
               AND coalesce(appointment_status, '') NOT IN ('cancelled', 'invalid')
             ORDER BY starts_at LIMIT 300`, [locationId, from, to])).rows);
         const byNumber = new Map(jobs.filter((j) => j.number).map((j) => [j.number, j]));

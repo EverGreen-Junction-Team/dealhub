@@ -668,3 +668,15 @@ test('people: a save reads the field\'s options from the CRM, not the cache (Bla
   assert.ok(add.indexOf('readFieldOptions(install, f)') < add.indexOf('pointPeopleAtOptions(schema, kind, patch)'), 'live options before matching');
   assert.match(add, /if \(stale\) getSchemas\(locationId, \{ force: true \}\)/);
 });
+
+// Ticket, 9 Dec: a part delivery on 23 Dec (blocked time on the Orders
+// calendar, titled "R-J000008-02 · Delivery · …") showed as the remedial's
+// Visit. Every visit lookup leaves blocked time out.
+test('a delivery on the Orders calendar is never read as a visit', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../../routes/operations.js', import.meta.url), 'utf8');
+  assert.match(src, /const VISITS_ONLY = "coalesce\(event_kind, 'appointment'\) <> 'blocked'";/);
+  const queries = src.split('FROM appointments').slice(1).map((q) => q.slice(0, 200));
+  assert.ok(queries.length >= 4);
+  for (const q of queries) assert.match(q, /\$\{VISITS_ONLY\}/, q);
+});

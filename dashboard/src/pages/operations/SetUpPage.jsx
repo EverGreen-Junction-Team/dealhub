@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { opsAPI } from '../../api/operations'
-import { Card, Empty, Tone, errText, fmtLong, fmtTime } from './opsKit'
+import { Card, Empty, Tone, errText, fmtLong, fmtTime, OpsSelect } from './opsKit'
 
 // Set up — what Deal Hub found in this sub-account's CRM, and the sync.
 // Nothing here changes GHL: the six objects are set up in GHL itself
@@ -60,6 +60,7 @@ export default function SetUpPage({ say }) {
           </div>
         ))}
       </Card>
+      <OrdersCalendar say={say} />
       {data && (
         <Card title="Stages" sub="Read from each object's stage dropdown, in your CRM's order.">
           <p style={{ margin: 0, fontSize: 13.5 }}><b>Projects:</b> {data.stages.project.map((s) => s.label).join(' → ') || '–'}</p>
@@ -67,6 +68,51 @@ export default function SetUpPage({ say }) {
         </Card>
       )}
     </>
+  )
+}
+
+/**
+ * The Orders calendar: every order line with a delivery date (or, without
+ * one, a needed-by date) is an all-day event on it, titled with the job
+ * number so the install schedule and the job page show it as a delivery.
+ */
+function OrdersCalendar({ say }) {
+  const [d, setD] = useState(null)
+  const [error, setError] = useState(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { opsAPI.ordersCalendar().then(setD).catch((e) => setError(errText(e))) }, [])
+
+  const pick = async (calendarId) => {
+    setBusy(true); setError(null)
+    try {
+      const r = await opsAPI.setOrdersCalendar(calendarId)
+      setD((was) => ({ ...was, ...r }))
+      const res = r.result || {}
+      if (res.failed?.length) setError(`${res.failed.length} order ${res.failed.length === 1 ? 'line' : 'lines'} could not be put on the calendar: ${res.failed[0].error}`)
+      else say(calendarId ? `Orders calendar set · ${res.created || 0} added, ${res.updated || 0} moved, ${res.removed || 0} removed` : `Orders calendar cleared · ${res.removed || 0} removed`, 'done')
+    } catch (e) { setError(errText(e)) } finally { setBusy(false) }
+  }
+
+  const cals = d?.calendars || []
+  const chosen = cals.find((c) => c.id === d?.calendarId)
+  return (
+    <Card title="Orders calendar" sub="Each order line with a delivery date (or, until it has one, its needed-by date) shows as an all-day event on this calendar, titled with the job number, e.g. J000123 · Delivery · Larder doors. Use an Event calendar. Dates changed here or in your CRM move the event; a line deleted or left without a date removes it.">
+      {error && <div className="err">{error}</div>}
+      {!d ? (!error && <Empty>Loading…</Empty>) : (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <OpsSelect prefix="Calendar" value={d.calendarId || ''} width={280} disabled={busy} onChange={(v) => pick(v || null)}
+            options={[{ value: '', label: 'None' }, ...cals.map((c) => ({ value: c.id, label: c.name }))]} />
+          {busy ? <span className="muted">Updating the calendar…</span> : d.calendarId && (
+            <span style={{ fontSize: 13.5 }}>
+              {chosen ? <b>{chosen.name}</b> : 'A calendar no longer in your CRM'} · {d.events} {d.events === 1 ? 'event' : 'events'}
+              {d.notOnCalendar > 0 && <> · <span className="wa">{d.notOnCalendar} dated {d.notOnCalendar === 1 ? 'line' : 'lines'} not on it yet</span>
+                {' '}<button className="btn" onClick={() => pick(d.calendarId)}>Try again</button></>}
+            </span>
+          )}
+          {d.calendars === null && <span className="muted">Your calendars could not be read just now.</span>}
+        </div>
+      )}
+    </Card>
   )
 }
 

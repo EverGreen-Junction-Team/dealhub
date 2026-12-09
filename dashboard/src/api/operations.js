@@ -9,6 +9,9 @@ export const opsAPI = {
   meta: () => apiClient.get('/api/ops/meta'),
   setup: (refresh = false) => apiClient.get(`/api/ops/setup${refresh ? '?refresh=1' : ''}`),
   sync: () => apiClient.post('/api/ops/sync', {}, { timeout: 180000 }),
+  // The calendar order lines go on (Set up); null takes them off.
+  ordersCalendar: () => apiClient.get('/api/ops/orders-calendar'),
+  setOrdersCalendar: (calendarId) => apiClient.put('/api/ops/orders-calendar', { calendarId: calendarId || null }, { timeout: 180000 }),
 
   overview: ({ mine = false } = {}) => apiClient.get(`/api/ops/overview${mine ? '?mine=1' : ''}`),
   jobs: (kind) => apiClient.get(`/api/ops/jobs?kind=${kind === 'remedial' ? 'remedial' : 'project'}`),

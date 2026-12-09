@@ -54,6 +54,8 @@ import {
   getSchemas, fullSync, syncState, installFor, syncRelationsFor, OpsSetupError
 } from '../services/opsSync.js';
 import { createRecord, updateRecord, deleteRecord, createRelation, deleteRelation, addFieldOption } from '../services/opsGhl.js';
+import { syncOrderCalendar, ordersCalendarId, setOrdersCalendarId, orderCalendarStatus } from '../services/opsOrderCalendar.js';
+import { ghlRequest } from '../services/ghlClient.js';
 import { namesFor } from './audit.js';
 import {
   listRecords, getRow, upsertRecord, markDeleted, relationsOf, upsertRelation, deleteRelationRow, findByNumber
@@ -360,6 +362,46 @@ export function jobForTitle(title, jobsByNumber) {
 }
 
 const isReadyToBook = (j) => /ready.?to.?book/i.test(`${j.stage?.key} ${j.stage?.label}`);
+
+// ── Orders calendar (Set up) ─────────────────────────────────────────
+//
+// The calendar order lines go on (services/opsOrderCalendar.js). Picking or
+// changing it puts every dated line on it at once; clearing it takes the
+// events away.
+
+async function calendarsOf(locationId) {
+  const install = await installFor(locationId);
+  const { data } = await ghlRequest(install, { method: 'GET', url: '/calendars/', params: { locationId }, scopeOptional: true });
+  return (Array.isArray(data?.calendars) ? data.calendars : [])
+    .filter((c) => c.isActive !== false && (c.id || c._id))
+    .map((c) => ({ id: c.id || c._id, name: c.name || 'Calendar', type: c.calendarType || null }));
+}
+
+operationsRouter.get('/orders-calendar', async (req, res, next) => {
+  try {
+    const [calendars, status] = await Promise.all([
+      calendarsOf(req.locationId).catch((err) => { logger.warn({ err, locationId: req.locationId }, 'ops: calendars not read'); return null; }),
+      orderCalendarStatus(req.locationId)
+    ]);
+    res.json({ ...status, calendars });
+  } catch (err) { sendError(res, next, err, 'GET /api/ops/orders-calendar', { locationId: req.locationId }); }
+});
+
+operationsRouter.put('/orders-calendar', async (req, res, next) => {
+  const calendarId = req.body?.calendarId ? String(req.body.calendarId) : null;
+  describeAudit(res, { entityType: 'ops', action: 'ops.orders_calendar', detail: { calendarId } });
+  try {
+    const was = await ordersCalendarId(req.locationId);
+    if (calendarId) {
+      const cal = (await calendarsOf(req.locationId)).find((c) => c.id === calendarId);
+      if (!cal) throw new OpsError('That calendar was not found in your CRM. Check again and pick another.', 400, 'calendarId');
+    }
+    await setOrdersCalendarId(req.locationId, calendarId, req.session?.userId);
+    const result = await syncOrderCalendar(req.locationId);
+    describeAudit(res, { entityType: 'ops', action: 'ops.orders_calendar', detail: { from: was, to: calendarId, ...result } });
+    res.json({ ...(await orderCalendarStatus(req.locationId)), result });
+  } catch (err) { sendError(res, next, err, 'PUT /api/ops/orders-calendar', { locationId: req.locationId }); }
+});
 
 operationsRouter.get('/overview', async (req, res, next) => {
   try {
@@ -1347,6 +1389,8 @@ operationsRouter.post('/jobs/:id/:childPath(tasks|notes|orders|time)', async (re
     if (kind === 'order' && req.body?.supplierId) {
       try { await setSupplier(req.locationId, install, schemas, row, String(req.body.supplierId)); } catch (err) { logger.warn({ err }, 'ops: supplier link failed'); }
     }
+    // A dated order line goes on the Orders calendar, if one is picked.
+    if (kind === 'order') syncOrderCalendar(req.locationId, { orderIds: [row.record_id] });
     describeAudit(res, { entityType: auditType(kind), entityId: row.record_id, action: `${auditType(kind)}.create`, detail: { job: job.number, sent: props, supplierId: req.body?.supplierId || null } });
     res.status(201).json({ id: row.record_id });
   } catch (err) { sendError(res, next, err, `POST /api/ops/jobs/:id/${req.params.childPath}`, { locationId: req.locationId }); }
@@ -1429,6 +1473,7 @@ operationsRouter.patch('/children/:childId', async (req, res, next) => {
     describeAudit(res, { entityType: t, entityId: row.record_id, action: ticked ? `${t}.${req.body.done ? 'done' : 'reopen'}` : `${t}.update`, detail: { job: row.parent_number || null, title: nameOf(row), changed: changeSet(row.props, props || {}), supplierId } });
     const updated = props ? await writeThrough(req.locationId, install, schemas, row, props) : row;
     if (supplierId) await setSupplier(req.locationId, install, schemas, row, supplierId);
+    if (row.kind === 'order') syncOrderCalendar(req.locationId, { orderIds: [row.record_id] });
     let advanced = null;
     if (row.kind === 'task' && isStepFor(updated, updated.stage) && taskIsDone(schemas.task, updated.props)) {
       advanced = await advanceIfComplete(req.locationId, install, schemas, await parentOf(req.locationId, updated), updated.stage);
@@ -1446,6 +1491,7 @@ operationsRouter.delete('/children/:childId', async (req, res, next) => {
     const install = await installFor(req.locationId);
     await deleteRecord(install, row.object_key, row.record_id);
     await withTenant(req.locationId, (client) => markDeleted(client, req.locationId, row.record_id));
+    if (row.kind === 'order') syncOrderCalendar(req.locationId, { orderIds: [row.record_id] });
     // What it was, since it is gone: the row is the only record left.
     describeAudit(res, { entityType: auditType(row.kind), entityId: row.record_id, action: `${auditType(row.kind)}.delete`, detail: { job: row.parent_number || null, title: nameOf(row), was: row.props } });
     let advanced = null;
@@ -1551,6 +1597,7 @@ operationsRouter.post('/jobs/:id/orders/import', async (req, res, next) => {
     const done = { add: results.filter((r) => r.action === 'add').length, update: results.filter((r) => r.action === 'update').length, skip: results.filter((r) => r.action === 'skip').length, failed: results.filter((r) => r.action === 'failed').length };
     describeAudit(res, { entityType: auditType(job.kind), entityId: job.record_id, action: 'order_line.import', detail: { job: job.number, ...done } });
     logger.notice({ locationId: req.locationId, job: job.number, ...done }, 'ops: order lines imported');
+    syncOrderCalendar(req.locationId);
     res.json({ job: job.number, results, counts: done });
   } catch (err) { sendError(res, next, err, 'POST /api/ops/jobs/:id/orders/import', { locationId: req.locationId, id: req.params.id }); }
 });

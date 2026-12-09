@@ -16,6 +16,7 @@ import { logger } from '../utils/logger.js';
 import { getActiveInstall } from './ghlClient.js';
 import { recordSyncRun } from './syncRunLog.js';
 import { KINDS, JOB_KINDS, kindForObjectKey } from './opsSpec.js';
+import { syncOrderCalendar } from './opsOrderCalendar.js';
 import {
   fetchObjectSchema, fetchAssociations, searchAllRecords, getRecord, relationsFor
 } from './opsGhl.js';
@@ -180,6 +181,8 @@ export async function fullSync(locationId, { relations = true } = {}) {
       await inPool(jobs, 4, (id) => syncRelationsFor(locationId, id, install));
       stats.relationsFor = jobs.length;
     }
+    // Order lines changed in the CRM itself move their calendar events too.
+    stats.ordersCalendar = await syncOrderCalendar(locationId);
     await setSyncState(locationId, missing.length ? 'partial' : 'success', missing.length ? `Missing in your CRM: ${missing.join(', ')}` : null);
     await recordSyncRun({ jobName: 'opsSync', objectType: 'ops_records', locationId, scope: 'location', status: missing.length ? 'partial' : 'success', startedAt, stats });
     logger.info({ locationId, stats }, 'ops: full sync done');
@@ -205,6 +208,7 @@ export async function syncOneRecord(locationId, { objectKey, recordId, deleted =
   if (key && !kindForObjectKey(key)) return { skipped: 'not an Operations object' };
   if (deleted) {
     await withTenant(locationId, (client) => markDeleted(client, locationId, recordId));
+    if (!key || kindForObjectKey(key) === 'order') syncOrderCalendar(locationId, { orderIds: [recordId] });
     return { deleted: true };
   }
   const install = await installFor(locationId);
@@ -216,6 +220,7 @@ export async function syncOneRecord(locationId, { objectKey, recordId, deleted =
       const rec = await getRecord(install, k, recordId);
       if (!rec) continue;
       await withTenant(locationId, (client) => upsertRecord(client, locationId, kind, rec, schemas[kind]));
+      if (kind === 'order') syncOrderCalendar(locationId, { orderIds: [recordId] });
       if (RELATION_KINDS.includes(kind)) await syncRelationsFor(locationId, recordId, install).catch(() => {});
       return { kind, updated: true };
     } catch (err) {
@@ -223,6 +228,7 @@ export async function syncOneRecord(locationId, { objectKey, recordId, deleted =
       if (status === 404 || status === 400) {
         if (key) {
           await withTenant(locationId, (client) => markDeleted(client, locationId, recordId));
+          if (kind === 'order') syncOrderCalendar(locationId, { orderIds: [recordId] });
           return { deleted: true };
         }
         continue;

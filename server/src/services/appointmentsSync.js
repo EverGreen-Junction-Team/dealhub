@@ -576,3 +576,7 @@ export async function syncAllAppointments() {
     stats: { locations, changed, deleted, blocked, failed }
   });
 }
+
+// For the Operations hub's Orders calendar (opsOrderCalendar.js): a blocked
+// slot it has just made is copied here at once rather than at tonight's sweep.
+export { upsertEvent as upsertCalendarEvent };

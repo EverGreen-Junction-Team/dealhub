@@ -181,10 +181,15 @@ async function loadCtx(locationId, { userId } = {}) {
         const entry = linksOf.get(self) || { contacts: [], companies: [], opportunity: null, records: [] };
         if (contactById.has(other)) entry.contacts.push({ relationId: r.relation_id, ...shapeContact(contactById.get(other)) });
         else if (businessById.has(other)) entry.companies.push({ relationId: r.relation_id, id: other, name: businessById.get(other).name, email: businessById.get(other).email, phone: businessById.get(other).phone });
-        else if (oppById.has(other)) entry.opportunity = shapeOpp(oppById.get(other));
+        else if (oppById.has(other)) { entry.opportunity = shapeOpp(oppById.get(other)); entry.dealContactId = oppById.get(other).contact_id || null; }
         else if (recordById.has(other)) entry.records.push(other);
         linksOf.set(self, entry);
       }
+    }
+    // The client first, always the same one (see orderContacts).
+    for (const entry of linksOf.values()) {
+      entry.contacts = orderContacts(entry.contacts, entry.dealContactId);
+      delete entry.dealContactId;
     }
 
     const children = new Map();
@@ -219,6 +224,22 @@ async function loadCtx(locationId, { userId } = {}) {
     };
 
     return { schemas, rows, recordById, linksOf, kidsOf, stages, supplierOf, shape, me, today: t };
+  });
+}
+
+/**
+ * A job's people in a fixed order, client first (Blakes, 9 Dec). The People
+ * card calls the first one "Client" and Book a visit books with them, but
+ * the links came back in whatever order the database gave: after one
+ * Refresh the architect was the Client, after the next the customer. The
+ * won deal's contact is the client; the rest follow in the order they were
+ * linked (relation ids rise with time). Pure.
+ */
+export function orderContacts(contacts, dealContactId = null) {
+  return [...(contacts || [])].sort((a, b) => {
+    const ca = dealContactId && a.id === dealContactId ? 0 : 1;
+    const cb = dealContactId && b.id === dealContactId ? 0 : 1;
+    return (ca - cb) || String(a.relationId || '').localeCompare(String(b.relationId || '')) || String(a.id).localeCompare(String(b.id));
   });
 }
 

@@ -680,3 +680,19 @@ test('a delivery on the Orders calendar is never read as a visit', async () => {
   assert.ok(queries.length >= 4);
   for (const q of queries) assert.match(q, /\$\{VISITS_ONLY\}/, q);
 });
+
+// Blakes, 9 Dec: J000008's People card called the architect "Client" after
+// one Refresh and the customer after the next.
+test('the client is first and the order never changes', async () => {
+  const { orderContacts } = await import('../../routes/operations.js');
+  const laura = { id: 'c-laura', relationId: 'r2', name: 'laura bell (test)' };
+  const arch = { id: 'c-arch', relationId: 'r1', name: 'test architect' };
+  const x = { id: 'c-x', relationId: 'r3', name: 'someone' };
+  // The won deal's contact is the client, whatever order they arrive in.
+  assert.deepEqual(orderContacts([arch, x, laura], 'c-laura').map((c) => c.id), ['c-laura', 'c-arch', 'c-x']);
+  assert.deepEqual(orderContacts([x, laura, arch], 'c-laura').map((c) => c.id), ['c-laura', 'c-arch', 'c-x']);
+  // No deal: first linked first.
+  assert.deepEqual(orderContacts([x, laura, arch]).map((c) => c.id), ['c-arch', 'c-laura', 'c-x']);
+  const src = readFileSync(new URL('../../routes/operations.js', import.meta.url), 'utf8');
+  assert.match(src, /entry\.contacts = orderContacts\(entry\.contacts, entry\.dealContactId\)/);
+});

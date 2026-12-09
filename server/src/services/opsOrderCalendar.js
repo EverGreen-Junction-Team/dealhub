@@ -27,12 +27,13 @@
 // hub, after a change arrives from the CRM, after every full sync, and when
 // the calendar is picked or changed. One run at a time per sub-account.
 
+import cron from 'node-cron';
 import { withTenant, rawQuery } from '../db.js';
 import { ghlRequest } from './ghlClient.js';
 import { installFor } from './opsSync.js';
-import { orderEventFor, planOrderEvents, dayBounds, DEFAULT_TZ } from './opsOrderEvents.js';
+import { orderEventFor, planOrderEvents, dayBounds, driftedOrders, DEFAULT_TZ } from './opsOrderEvents.js';
 import { fetchCalendarTimezone } from './calendarInfo.js';
-import { upsertCalendarEvent } from './appointmentsSync.js';
+import { upsertCalendarEvent, fetchCalendarEvents } from './appointmentsSync.js';
 import { logger } from '../utils/logger.js';
 
 const enc = encodeURIComponent;
@@ -134,9 +135,30 @@ async function unmirror(locationId, eventId) {
     .catch((err) => logger.warn({ err, locationId, eventId }, 'ops: order event not removed from the calendar board'));
 }
 
-async function run(locationId, { orderIds = null } = {}) {
+// The calendar's own copy of our events, to see which were moved or removed
+// there. null when it could not be read (then nothing is put back).
+async function liveEvents(install, locationId, calendarId, existing) {
+  const days = existing.filter((h) => h.calendar_id === calendarId).map((h) => String(h.event_date).slice(0, 10)).sort();
+  if (!days.length) return [];
+  // A margin either side: a dragged event is still found if it went a few
+  // weeks away; one moved further reads as removed and is made again.
+  const startMs = Date.parse(`${days[0]}T00:00:00Z`) - 45 * 86400000;
+  const endMs = Date.parse(`${days[days.length - 1]}T00:00:00Z`) + 46 * 86400000;
+  return fetchCalendarEvents(install, locationId, { calendarId }, '/calendars/blocked-slots', { startMs, endMs });
+}
+
+async function run(locationId, { orderIds = null, verify = false } = {}) {
   const { calendarId, orders, existing } = await readState(locationId, orderIds);
-  const plan = planOrderEvents(orders.map(orderEventFor).filter(Boolean), existing, calendarId, { orderIds });
+  // VERIFY: also put back what was moved or removed in the calendar itself.
+  let force = null;
+  if (verify && calendarId && existing.length) {
+    const install0 = await installFor(locationId);
+    const tz0 = (await fetchCalendarTimezone(install0, calendarId).catch(() => null)) || DEFAULT_TZ;
+    const live = await liveEvents(install0, locationId, calendarId, existing);
+    if (live) force = driftedOrders(existing, live, calendarId, tz0);
+    if (force?.size) logger.info({ locationId, calendarId, orderIds: [...force] }, 'ops: orders calendar events moved in the calendar; putting them back');
+  }
+  const plan = planOrderEvents(orders.map(orderEventFor).filter(Boolean), existing, calendarId, { orderIds, force });
   const out = { created: 0, updated: 0, removed: 0, failed: [] };
   if (!plan.create.length && !plan.update.length && !plan.remove.length) return out;
 
@@ -200,4 +222,39 @@ export function syncOrderCalendar(locationId, opts = {}) {
   queues.set(locationId, next);
   next.finally(() => { if (queues.get(locationId) === next) queues.delete(locationId); });
   return next;
+}
+
+// ── PUTTING BACK WHAT WAS MOVED IN THE CALENDAR ──────────────────────
+//
+// Ticket, 9 Dec: a delivery dragged from 18 to 21 Dec in the Orders
+// calendar stayed there while the hub said 18 Dec — the hub only wrote an
+// event when its order line changed, and GHL sends no webhook when blocked
+// time moves. So every few minutes each sub-account with an Orders
+// calendar has its events read and any moved or removed one put back on
+// its order line's date. The order line is the truth: to change a
+// delivery date, change the line.
+const CHECK_CRON = process.env.ORDERS_CALENDAR_CHECK_CRON || '*/5 * * * *';
+
+export async function checkOrderCalendars() {
+  const { rows } = await rawQuery('SELECT location_id FROM ops_settings WHERE orders_calendar_id IS NOT NULL');
+  for (const { location_id: loc } of rows) {
+    await syncOrderCalendar(loc, { verify: true });
+  }
+  return rows.length;
+}
+
+export function startOrderCalendarCheck() {
+  if (!cron.validate(CHECK_CRON)) {
+    logger.error({ cron: CHECK_CRON }, 'ops: invalid ORDERS_CALENDAR_CHECK_CRON — Orders calendar check disabled');
+    return;
+  }
+  let running = false;
+  cron.schedule(CHECK_CRON, async () => {
+    if (running) return;
+    running = true;
+    try { await checkOrderCalendars(); }
+    catch (err) { logger.warn({ err }, 'ops: Orders calendar check failed'); }
+    finally { running = false; }
+  });
+  logger.notice?.({ cron: CHECK_CRON }, 'ops: Orders calendar check scheduled');
 }

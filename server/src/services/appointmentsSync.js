@@ -139,7 +139,7 @@ async function fetchCalendars(install, locationId) {
  * to tell "this calendar is empty" from "we could not look", because the
  * first permits delete reconciliation and the second must forbid it.
  */
-async function fetchCalendarEvents(install, locationId, scope, path, { startMs, endMs }) {
+export async function fetchCalendarEvents(install, locationId, scope, path, { startMs, endMs }) {
   // `scope` is { calendarId } or { userId } — see PERSON-LEVEL BLOCKED TIME.
   // A bare string is still accepted as a calendar id.
   const by = typeof scope === 'string' ? { calendarId: scope } : scope;

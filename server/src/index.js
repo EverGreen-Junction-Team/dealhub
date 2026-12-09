@@ -29,6 +29,7 @@ import { auditRouter } from './routes/audit.js';
 import { supportRouter } from './routes/support.js';
 import { auditMiddleware } from './services/auditLog.js';
 import { startOrphanSweepCron } from './services/orphanSweep.js';
+import { startOrderCalendarCheck } from './services/opsOrderCalendar.js';
 import { startPipelineSnapshotCron } from './services/pipelineSnapshot.js';
 import { startConversationPointWorker } from './conversationPoint/worker.js';
 
@@ -209,6 +210,9 @@ async function main() {
       'pipelinepulse-server listening'
     );
     startOrphanSweepCron();
+    // Orders calendar events moved or removed in the calendar go back to
+    // their order line's date within minutes (opsOrderCalendar).
+    startOrderCalendarCheck();
     // Own slot, after the daily syncs. A snapshot taken before they finish
     // records yesterday's pipeline under today's date, and nothing on the row
     // would say so.

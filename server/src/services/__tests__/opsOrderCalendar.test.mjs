@@ -90,3 +90,34 @@ test('an all-day booking is its days, last day included', async () => {
   assert.equal((src.match(/\.\.\.bookingTimes\(/g) || []).length, 2);
   assert.match(src, /deliveryDate: o\.facts\?\.delivery_date/);
 });
+
+// Ticket, 9 Dec: "J000008 · Delivery · TEST – hinge set" dragged in the
+// Orders calendar from 18 to 21 Dec (and turned into 00:00–00:30) stayed
+// there; the hub only wrote events when a line changed.
+test('an event moved or removed in the calendar is put back on its line\'s date', async () => {
+  const { driftedOrders, planOrderEvents, dayBounds } = await import('../opsOrderEvents.js');
+  const existing = [
+    { order_id: 'o1', event_id: 'e1', calendar_id: 'cal', event_date: '2026-12-18', title: 'J000008 · Delivery · TEST – hinge set' },
+    { order_id: 'o2', event_id: 'e2', calendar_id: 'cal', event_date: '2026-12-22', title: 'J000008 · Delivery · Doors' },
+    { order_id: 'o3', event_id: 'e3', calendar_id: 'cal', event_date: '2026-12-23', title: 'R-J000008-02 · Delivery · Part' }
+  ];
+  const live = [
+    { id: 'e1', startTime: '2026-12-21T00:00:00Z', endTime: '2026-12-21T00:30:00Z' }, // moved
+    { id: 'e2', ...dayBounds('2026-12-22') } // as we left it
+    // e3 removed
+  ];
+  const drifted = driftedOrders(existing, live, 'cal');
+  assert.deepEqual([...drifted].sort(), ['o1', 'o3']);
+  const wanted = existing.map((h) => ({ orderId: h.order_id, date: h.event_date, title: h.title }));
+  const plan = planOrderEvents(wanted, existing, 'cal', { force: drifted });
+  assert.deepEqual(plan.update.map((u) => u.orderId).sort(), ['o1', 'o3']);
+  assert.equal(plan.create.length + plan.remove.length, 0);
+  // Nothing moved: nothing to do.
+  assert.equal(driftedOrders(existing.slice(1, 2), live, 'cal').size, 0);
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../opsOrderCalendar.js', import.meta.url), 'utf8');
+  assert.match(src, /'\*\/5 \* \* \* \*'/);
+  assert.match(src, /await syncOrderCalendar\(loc, \{ verify: true \}\)/);
+  const index = readFileSync(new URL('../../index.js', import.meta.url), 'utf8');
+  assert.match(index, /startOrderCalendarCheck\(\);/);
+});

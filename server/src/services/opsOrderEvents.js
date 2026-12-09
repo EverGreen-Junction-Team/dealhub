@@ -27,7 +27,7 @@ export function orderEventFor(row) {
  * With orderIds, only those lines are looked at (one save); without, all.
  * → { create: [want], update: [want + eventId], remove: [existing] }
  */
-export function planOrderEvents(wanted, existing, calendarId, { orderIds = null } = {}) {
+export function planOrderEvents(wanted, existing, calendarId, { orderIds = null, force = null } = {}) {
   const only = orderIds ? new Set(orderIds) : null;
   const want = new Map((calendarId ? wanted : []).filter((w) => !only || only.has(w.orderId)).map((w) => [w.orderId, w]));
   const have = (existing || []).filter((e) => !only || only.has(e.order_id));
@@ -38,7 +38,7 @@ export function planOrderEvents(wanted, existing, calendarId, { orderIds = null 
     const w = want.get(h.order_id);
     if (!w) remove.push(h);
     else if (h.calendar_id !== calendarId) { remove.push(h); create.push(w); }
-    else if (String(h.event_date).slice(0, 10) !== w.date || h.title !== w.title) update.push({ ...w, eventId: h.event_id });
+    else if (String(h.event_date).slice(0, 10) !== w.date || h.title !== w.title || force?.has(h.order_id)) update.push({ ...w, eventId: h.event_id });
     want.delete(h.order_id);
   }
   for (const w of want.values()) create.push(w);
@@ -96,4 +96,28 @@ export function allDayDays(startsAt, endsAt, tz = DEFAULT_TZ) {
   const day = (p) => `${p.year}-${p.month}-${p.day}`;
   const last = midnight(b) ? parts(new Date(e.getTime() - 60000)) : b;
   return { allDay: true, firstDay: day(a), lastDay: day(last) };
+}
+
+/**
+ * Which order lines' events were moved or removed IN THE CALENDAR (ticket,
+ * 9 Dec): someone dragged "J000008 · Delivery · TEST – hinge set" from
+ * 18 to 21 Dec, and it also became 00:00–00:30. GHL sends nothing when
+ * blocked time changes, so the calendar is read and compared: each event
+ * we made should be there, all day on the day we put it. → Set of order
+ * ids to put back. `live` is the calendar's events over a window covering
+ * every one of ours; an event outside the window would count as removed,
+ * so the caller makes the window wide enough.
+ */
+export function driftedOrders(existing, live, calendarId, tz = DEFAULT_TZ) {
+  const byId = new Map((live || []).map((e) => [e.id || e._id, e]));
+  const out = new Set();
+  for (const h of existing || []) {
+    if (h.calendar_id !== calendarId) continue;
+    const e = byId.get(h.event_id);
+    if (!e) { out.add(h.order_id); continue; }
+    const want = dayBounds(String(h.event_date).slice(0, 10), tz);
+    const off = (a, b) => !(Math.abs(Date.parse(a) - Date.parse(b)) < 60000);
+    if (off(e.startTime, want.startTime) || off(e.endTime, want.endTime)) out.add(h.order_id);
+  }
+  return out;
 }

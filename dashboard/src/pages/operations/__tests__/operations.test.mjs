@@ -361,3 +361,15 @@ test('a cancelled booking says Cancelled in Milestones and is not the visit', as
   assert.match(src('JobPage.jsx'), /liveVisits\(appts\)\.find\(\(x\) => new Date/)
   assert.match(src('JobSheets.jsx'), /liveVisits\(d\.appointments\)\.find/)
 })
+
+// Blakes, 9 Dec: Add person had no role choice and Add contact offered only
+// Lead / Customer.
+test('Add person and Add contact offer the sub-account\'s own Contact Type', async () => {
+  const { readFileSync } = await import('node:fs')
+  const tabs = readFileSync(new URL('../JobTabs.jsx', import.meta.url), 'utf8')
+  assert.match(tabs, /contactsAPI\.typeField\(\)/)
+  assert.match(tabs, /customFields: \[\{ id: typeField\.id, field_value: wireValue\(roles\) \}\]/)
+  const create = readFileSync(new URL('../../contacts/ContactCreatePanel.jsx', import.meta.url), 'utf8')
+  assert.match(create, /ownType && ownTypeValue\.length \? \{ customFields: \[\{ id: ownType\.id, field_value: wireValue\(ownTypeValue\) \}\] \}/)
+  assert.match(create, /!ownType && type \? \{ contactType: type \}/)
+})

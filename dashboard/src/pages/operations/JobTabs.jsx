@@ -14,6 +14,9 @@ import JobSheetsPrint from './JobSheets'
 import { dueGroup, jobDueLabel } from './opsDue'
 import { remedialBadge } from './remedialGroups'
 import { liveVisits, visitRowStatus } from './visitStatus'
+import { Select } from 'antd'
+import { contactsAPI } from '../../api/contacts'
+import { wireValue } from '../contacts/contactTypeField'
 
 // The tabs of a project / remedial page (prototype s6–s13, s15–s22).
 
@@ -187,6 +190,16 @@ function People({ d, job, after, onOpenContact }) {
   const { contacts, companies, opportunity } = d.people
   const [adding, setAdding] = useState(false)
   const [contactId, setContactId] = useState(null)
+  // Their role (Architect, Builder…): the sub-account's own Contact Type
+  // field, set on the contact as it is added (Blakes, 9 Dec). null when the
+  // sub-account has no such field — then there is nothing to choose.
+  const [typeField, setTypeField] = useState(null)
+  const [roles, setRoles] = useState([])
+  useEffect(() => {
+    let alive = true
+    contactsAPI.typeField().then((r) => { if (alive) setTypeField(r?.field || null) }).catch(() => {})
+    return () => { alive = false }
+  }, [])
   // The job's company: one (Project company / Remedial company in GHL).
   const company = companies[0] || null
   const [picking, setPicking] = useState(false)
@@ -201,7 +214,7 @@ function People({ d, job, after, onOpenContact }) {
   return (
     <Card title="People" actions={<>
       {!company && <button className="ib" onClick={pickCompany}>Add company</button>}
-      <button className="ib" onClick={() => { setContactId(null); setAdding(true) }}>Add person</button>
+      <button className="ib" onClick={() => { setContactId(null); setRoles([]); setAdding(true) }}>Add person</button>
     </>}>
       {/* Linked in the CRM as well: the job's contact association. The
           first contact is the client — booking and the
@@ -209,13 +222,33 @@ function People({ d, job, after, onOpenContact }) {
       <Dialog open={adding} title={`Add a person to ${job.number}`} saveLabel="Add" canSave={Boolean(contactId)} onClose={() => setAdding(false)}
         onSave={async () => {
           try { await opsAPI.linkContact(job.id, contactId) } catch (e) { throw new Error(errText(e)) }
+          // The role goes on the contact itself, so it shows everywhere
+          // they are. Left empty, their type is left as it was.
+          let roleFailed = false
+          if (typeField && roles.length) {
+            try { await contactsAPI.update(contactId, { customFields: [{ id: typeField.id, field_value: wireValue(roles) }] }) } catch { roleFailed = true }
+          }
           setAdding(false)
-          await after('Added')()
+          await after(roleFailed ? `Added, but their ${typeField.name.toLowerCase()} did not save. Set it on their contact record.` : 'Added')()
         }}>
         <Label text="Contact">
           <ContactPicker value={contactId} onChange={setContactId} exclude={contacts.map((c) => c.id)} autoFocus />
         </Label>
-        <p className="sub">The first person on the job is the client: booking and the Activity timeline use them.</p>
+        {typeField && (
+          <Label text={`Their role (${typeField.name})`}>
+            <Select
+              mode={typeField.multi ? 'multiple' : undefined}
+              value={typeField.multi ? roles : (roles[0] ?? undefined)}
+              onChange={(v) => setRoles(v == null ? [] : (Array.isArray(v) ? v : [v]))}
+              allowClear
+              placeholder={`Optional: ${typeField.options.slice(0, 3).join(', ')}`}
+              options={typeField.options.map((o) => ({ value: o, label: o }))}
+              popupClassName="pp-menu"
+              style={{ width: '100%' }}
+            />
+          </Label>
+        )}
+        <p className="sub">The first person on the job is the client: booking and the Activity timeline use them.{typeField ? ` The role is saved on their contact. To add a role not listed, add it to ${typeField.name} in your CRM's custom fields.` : ''}</p>
       </Dialog>
       <Dialog open={picking} title={company ? `Change the company on ${job.number}` : `Add a company to ${job.number}`} saveLabel={company ? 'Change' : 'Add'}
         canSave={Boolean(businessId) && businessId !== company?.id} onClose={() => setPicking(false)}
@@ -235,7 +268,7 @@ function People({ d, job, after, onOpenContact }) {
           <div key={c.id} className="kv" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <span>{i === 0 ? 'Client' : 'Contact'} · {onOpenContact
               ? <button type="button" className="link" style={{ fontWeight: 600 }} title={`Open ${c.name}`} onClick={() => onOpenContact(c.id)}>{c.name}</button>
-              : c.name}<span className="muted">{c.phone || c.email ? ` · ${c.phone || c.email}` : ''}</span></span>
+              : c.name}<span className="muted">{c.role && typeField ? ` · ${c.role}` : ''}{c.phone || c.email ? ` · ${c.phone || c.email}` : ''}</span></span>
             <button className="del" aria-label={`Remove ${c.name} from ${job.number}`} onClick={() => opsConfirm({
               title: `Remove ${c.name} from ${job.number}?`,
               content: i === 0 && contacts.length > 1 ? `They stay in your CRM. ${contacts[1].name} becomes the client.` : 'They stay in your CRM; only their link to this job goes.',

@@ -696,3 +696,20 @@ test('the client is first and the order never changes', async () => {
   const src = readFileSync(new URL('../../routes/operations.js', import.meta.url), 'utf8');
   assert.match(src, /entry\.contacts = orderContacts\(entry\.contacts, entry\.dealContactId\)/);
 });
+
+// Blakes, 9 Dec: contact type offered only Lead and Customer, so Architect,
+// Builder etc. could not be set. The sub-account's own Contact Type field
+// is offered and shown instead.
+test('the sub-account\'s own Contact Type is offered and shown as the role', async () => {
+  const { shapeTypeField } = await import('../../routes/contacts.js');
+  const { roleText } = await import('../../routes/operations.js');
+  assert.deepEqual(shapeTypeField({ field_id: 'f1', field_key: 'contact.contact_type', display_name: 'Contact Type', field_type: 'MULTIPLE_OPTIONS', options: { values: ['Builder', 'Homeowner', 'Architect'] } }),
+    { id: 'f1', key: 'contact.contact_type', name: 'Contact Type', multi: true, options: ['Builder', 'Homeowner', 'Architect'] });
+  assert.equal(shapeTypeField(null), null);
+  assert.equal(shapeTypeField({ field_id: 'f', field_type: 'SINGLE_OPTIONS', options: { values: [{ label: 'Architect' }] } }).multi, false);
+  assert.equal(roleText('["Architect","Builder"]'), 'Architect, Builder');
+  assert.equal(roleText('Architect'), 'Architect');
+  assert.equal(roleText(''), null);
+  const ops = readFileSync(new URL('../../routes/operations.js', import.meta.url), 'utf8');
+  assert.match(ops, /role: roleText\(c\.type_field\) \|\| c\.contact_type \|\| null/);
+});

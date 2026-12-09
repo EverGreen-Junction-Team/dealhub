@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Select } from 'antd'
 import { contactsAPI } from '../../api/contacts'
 import { dealsAPI } from '../../api/deals'
+import { wireValue } from './contactTypeField'
 
 // "Add contact" — a small form over the list, writing through
 // POST /api/contacts. It replaces a button that only said contacts were
@@ -22,6 +23,11 @@ export default function ContactCreatePanel({ onCreated, onClose }) {
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
   const [type, setType] = useState(null)
+  // The sub-account's own Contact Type (Builder, Homeowner, Architect…),
+  // when it has one: then Type offers those, not GHL's Lead/Customer, as the
+  // contact record does (Blakes, 9 Dec). undefined while loading.
+  const [ownType, setOwnType] = useState(undefined)
+  const [ownTypeValue, setOwnTypeValue] = useState([])
   const [assignedTo, setAssignedTo] = useState(null)
   const [users, setUsers] = useState(null)
   const [saving, setSaving] = useState(false)
@@ -30,6 +36,13 @@ export default function ContactCreatePanel({ onCreated, onClose }) {
   const firstRef = useRef(null)
 
   useEffect(() => { firstRef.current?.focus() }, [])
+  useEffect(() => {
+    let alive = true
+    contactsAPI.typeField()
+      .then((r) => { if (alive) setOwnType(r?.field || null) })
+      .catch(() => { if (alive) setOwnType(null) })
+    return () => { alive = false }
+  }, [])
   useEffect(() => {
     let alive = true
     dealsAPI.users()
@@ -54,7 +67,8 @@ export default function ContactCreatePanel({ onCreated, onClose }) {
         ...(lastName.trim() ? { lastName: lastName.trim() } : {}),
         ...(email.trim() ? { email: email.trim() } : {}),
         ...(phone.trim() ? { phone: phone.trim() } : {}),
-        ...(type ? { contactType: type } : {}),
+        ...(!ownType && type ? { contactType: type } : {}),
+        ...(ownType && ownTypeValue.length ? { customFields: [{ id: ownType.id, field_value: wireValue(ownTypeValue) }] } : {}),
         ...(assignedTo ? { assignedTo } : {})
       })
       onCreated && onCreated(res?.contact || null)
@@ -135,18 +149,32 @@ export default function ContactCreatePanel({ onCreated, onClose }) {
           <Field label="Last name">{input('lastName', lastName, setLastName, 'Morgan')}</Field>
           <Field label="Email">{input('email', email, setEmail, 'alex@example.com', 'email')}</Field>
           <Field label="Phone">{input('phone', phone, setPhone, '+44 7700 900123', 'tel')}</Field>
-          <Field label="Type">
+          <Field label={ownType ? ownType.name : 'Type'}>
+            {ownType ? (
+              <Select
+                mode={ownType.multi ? 'multiple' : undefined}
+                value={ownType.multi ? ownTypeValue : (ownTypeValue[0] ?? undefined)}
+                onChange={(v) => setOwnTypeValue(v == null ? [] : (Array.isArray(v) ? v : [v]))}
+                allowClear
+                placeholder={ownType.options.slice(0, 3).join(', ') || 'Choose'}
+                options={ownType.options.map((o) => ({ value: o, label: o }))}
+                popupClassName="pp-menu"
+                style={{ width: '100%' }}
+                disabled={saving}
+              />
+            ) : (
             <Select
               value={type}
               onChange={setType}
               allowClear
-              placeholder="Lead or customer"
+              placeholder={ownType === undefined ? 'Loading…' : 'Lead or customer'}
               options={TYPES}
               popupClassName="pp-menu"
               style={{ width: '100%' }}
               styles={{ root: { height: 38 } }}
               disabled={saving}
             />
+            )}
           </Field>
           <Field label="Owner">
             <Select

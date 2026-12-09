@@ -1405,3 +1405,47 @@ contactsRouter.get('/tags/catalogue', async (req, res, next) => {
     next(err);
   }
 });
+
+// ── THE SUB-ACCOUNT'S OWN CONTACT TYPE ───────────────────────────────
+//
+// GHL's built-in contact type is Lead or Customer only. A sub-account that
+// keeps roles — Builder, Homeowner, Architect — has its own Contact Type
+// custom field ({{contact.contact_type}}), and the contact record already
+// reads and writes that (dashboard contactTypeField.js). This is its
+// definition on its own, for the forms that make or link a contact before
+// there is a record to read it from: Add contact and the Ops hub's Add
+// person (Blakes, 9 Dec: "Architect, contractor etc. cannot be set").
+//   → { field: { id, key, name, multi, options: [string] } } or { field: null }
+export function shapeTypeField(row) {
+  if (!row) return null;
+  const raw = Array.isArray(row.options?.values) ? row.options.values : (Array.isArray(row.options) ? row.options : []);
+  const options = raw.map((v) => (typeof v === 'string' ? v : (v?.label || v?.key || v?.name || ''))).map((v) => String(v).trim()).filter(Boolean);
+  return {
+    id: row.field_id,
+    key: row.field_key,
+    name: row.display_name || 'Contact type',
+    multi: /MULTIPLE|CHECKBOX/i.test(String(row.field_type || '')),
+    options
+  };
+}
+
+contactsRouter.get('/fields/contact-type', async (req, res, next) => {
+  const locationId = req.locationId;
+  try {
+    const row = await withTenant(locationId, async (client) => {
+      const { rows } = await client.query(
+        `SELECT field_id, field_key, display_name, field_type, options
+           FROM ghl_custom_field_definitions
+          WHERE location_id = $1 AND object_type = 'contact' AND is_active
+            AND lower(field_key) IN ('contact.contact_type', 'contact_type')
+          LIMIT 1`,
+        [locationId]
+      );
+      return rows[0] || null;
+    });
+    res.json({ field: shapeTypeField(row) });
+  } catch (err) {
+    logger.error({ err, locationId }, 'GET /api/contacts/fields/contact-type failed');
+    next(err);
+  }
+});

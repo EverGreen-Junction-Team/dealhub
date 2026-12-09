@@ -50,5 +50,9 @@ export const contactsAPI = {
 
   // Every tag defined in the location — for autocomplete, so a rep picks an
   // existing tag rather than creating a near-duplicate.
-  tagCatalogue: () => apiClient.get('/api/contacts/tags/catalogue')
+  tagCatalogue: () => apiClient.get('/api/contacts/tags/catalogue'),
+
+  // The sub-account's own Contact Type field (Builder, Homeowner,
+  // Architect…), or { field: null } when it only has GHL's Lead/Customer.
+  typeField: () => apiClient.get('/api/contacts/fields/contact-type')
 }

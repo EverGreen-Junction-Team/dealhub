@@ -157,7 +157,8 @@ async function loadCtx(locationId, { userId } = {}) {
     // One client, one query at a time (pg refuses overlapping queries).
     const rowsOf = async (sql, params) => (otherIds.length ? (await client.query(sql, params)).rows : []);
     const contacts = await rowsOf(
-      `SELECT contact_id, first_name, last_name, email, phone, contact_type, address1, city, postal_code
+      `SELECT contact_id, first_name, last_name, email, phone, contact_type, address1, city, postal_code,
+              COALESCE(custom_fields->>'contact_type', custom_fields->>'contact.contact_type') AS type_field
          FROM contacts WHERE location_id = $1 AND contact_id = ANY($2) AND deleted_at IS NULL`, [locationId, otherIds]);
     const businesses = await rowsOf(
       'SELECT business_id, name, email, phone FROM businesses WHERE location_id = $1 AND business_id = ANY($2)', [locationId, otherIds]);
@@ -243,13 +244,26 @@ export function orderContacts(contacts, dealContactId = null) {
   });
 }
 
+/** A Contact Type value as text: a multi-select comes back as a JSON list. Pure. */
+export function roleText(v) {
+  if (v == null || v === '') return null;
+  let list = v;
+  if (typeof v === 'string' && v.trim().startsWith('[')) {
+    try { list = JSON.parse(v); } catch { list = v; }
+  }
+  const out = (Array.isArray(list) ? list : String(list).split(',')).map((x) => String(x).trim()).filter(Boolean);
+  return out.length ? out.join(', ') : null;
+}
+
 function shapeContact(c) {
   return {
     id: c.contact_id,
     name: [c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || c.phone || 'Contact',
     email: c.email || null,
     phone: c.phone || null,
-    role: c.contact_type || null,
+    // Their part in the job — Architect, Builder — from the sub-account's
+    // own Contact Type field when it has one; GHL's Lead/Customer otherwise.
+    role: roleText(c.type_field) || c.contact_type || null,
     address: [c.address1, c.city].filter(Boolean).join(', ') || null,
     postcode: c.postal_code || null
   };

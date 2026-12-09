@@ -53,12 +53,26 @@ const CALENDAR_TZ_MISS_TTL_MS = 15 * 60 * 1000;
  * over a failed lookup would be a far worse trade.
  */
 export async function fetchCalendarTimezone(install, calendarId) {
+  return (await readCalendar(install, calendarId))?.timezone ?? null;
+}
+
+/**
+ * The calendar's type ('round_robin', 'event', …), or null when it cannot
+ * be read. Same cached read as the timezone. Used to put an installer back
+ * when a round-robin calendar reassigns a booking on its own
+ * (appointmentWriter, ticket 9 Dec).
+ */
+export async function fetchCalendarType(install, calendarId) {
+  return (await readCalendar(install, calendarId))?.type ?? null;
+}
+
+async function readCalendar(install, calendarId) {
   if (!install || !calendarId) return null;
   const locationId = install.location_id;
   const key = `${locationId}:${calendarId}`;
 
   const cached = CALENDAR_TZ_CACHE.get(key);
-  if (cached && cached.expiresAt > Date.now()) return cached.timezone;
+  if (cached && cached.expiresAt > Date.now()) return cached;
 
   try {
     const { data } = await ghlRequest(install, {
@@ -71,17 +85,21 @@ export async function fetchCalendarTimezone(install, calendarId) {
       scopeOptional: true
     });
     const timezone = data?.calendar?.timezone || data?.timezone || null;
-    CALENDAR_TZ_CACHE.set(key, {
+    const type = data?.calendar?.calendarType || data?.calendarType || null;
+    const entry = {
       timezone,
+      type,
       // A calendar that genuinely has no timezone set is a miss, not a hit:
       // re-ask sooner, because someone setting it in HighLevel is a change
       // we want within the quarter hour rather than the next six.
       expiresAt: Date.now() + (timezone ? CALENDAR_TZ_TTL_MS : CALENDAR_TZ_MISS_TTL_MS)
-    });
-    return timezone;
+    };
+    CALENDAR_TZ_CACHE.set(key, entry);
+    return entry;
   } catch (err) {
     CALENDAR_TZ_CACHE.set(key, {
       timezone: null,
+      type: null,
       expiresAt: Date.now() + CALENDAR_TZ_MISS_TTL_MS
     });
     logger.warn(

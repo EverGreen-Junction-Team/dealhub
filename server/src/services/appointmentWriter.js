@@ -31,7 +31,9 @@
 import { rawQuery } from '../db.js';
 import { ensureContactExists } from './contactStub.js';
 import { resolveOppForContact } from './attributionEngine.js';
-import { fetchCalendarTimezone } from './calendarInfo.js';
+import { fetchCalendarTimezone, fetchCalendarType } from './calendarInfo.js';
+import { installerToRestore } from './installerGuard.js';
+import { updateGhlAppointment } from './ghlAppointmentWrite.js';
 import { logger } from '../utils/logger.js';
 
 function toTimestamp(value) {
@@ -226,6 +228,39 @@ async function upsertAppointment(locationId, a, { calendarTimezone, assignedUser
 
 // --- AppointmentCreate / AppointmentUpdate ----------------------------
 
+// The installer to keep when a round-robin calendar reassigned the booking
+// on a time change — put back in GHL first; null when nothing to do or the
+// put-back failed (then the row follows GHL, as before). Never throws.
+async function installerToPutBack(install, a) {
+  try {
+    const { rows } = await rawQuery(
+      `SELECT starts_at, ends_at, assigned_user_id, calendar_id FROM appointments
+        WHERE location_id = $1 AND appointment_id = $2 AND deleted_at IS NULL`,
+      [install.location_id, a.appointmentId]
+    );
+    const prior = rows[0];
+    if (!prior?.assigned_user_id || prior.assigned_user_id === a.assignedUserId) return null;
+    const calendarId = a.calendarId || prior.calendar_id;
+    const type = await fetchCalendarType(install, calendarId);
+    const restore = installerToRestore(prior, a, type);
+    if (!restore) return null;
+    await updateGhlAppointment(install, a.appointmentId, {
+      assignedUserId: restore,
+      calendarId: calendarId || undefined,
+      notifyCustomer: false,
+      ignoreAvailability: true
+    });
+    logger.warn(
+      { locationId: install.location_id, appointmentId: a.appointmentId, calendarId, kept: restore, sharedTo: a.assignedUserId },
+      'appointmentWriter: round robin reassigned a moved booking; installer put back'
+    );
+    return restore;
+  } catch (err) {
+    logger.warn({ err, appointmentId: a.appointmentId }, 'appointmentWriter: could not put the installer back');
+    return null;
+  }
+}
+
 export async function handleAppointmentUpsert(install, event, eventType) {
   const locationId = install.location_id;
   const a = pickAppointmentFields(event);
@@ -241,6 +276,17 @@ export async function handleAppointmentUpsert(install, event, eventType) {
       + 'appointment.id) — dropping'
     );
     return;
+  }
+
+  // ROUND ROBIN REASSIGNING ON A MOVE (ticket, 9 Dec): see installerGuard.
+  // When the calendar shared the booking out again because its time
+  // changed, the installer who was on it is put back in GHL (Google
+  // follows), and our row keeps them.
+  if (eventType === 'AppointmentUpdate') {
+    const restore = await installerToPutBack(install, a);
+    if (restore) {
+      a.assignedUserId = restore;
+    }
   }
 
   // FK safety: an AppointmentCreate can beat its ContactCreate, and a

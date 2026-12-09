@@ -55,6 +55,7 @@ import {
 } from '../services/opsSync.js';
 import { createRecord, updateRecord, deleteRecord, createRelation, deleteRelation, addFieldOption, readFieldOptions } from '../services/opsGhl.js';
 import { syncOrderCalendar, ordersCalendarId, setOrdersCalendarId, orderCalendarStatus } from '../services/opsOrderCalendar.js';
+import { allDayDays } from '../services/opsOrderEvents.js';
 import { ghlRequest } from '../services/ghlClient.js';
 import { namesFor } from './audit.js';
 import {
@@ -1629,6 +1630,9 @@ operationsRouter.post('/jobs/:id/orders/import', async (req, res, next) => {
 // calls GHL or can change anything. Deal tools are not in its catalogue at
 // all, so it cannot reach them however it is asked.
 
+// An all-day booking as its days, last day included — not a start and an
+// end at 00:00 the next day, which the chat read as one day more.
+const bookingTimes = (startsAt, endsAt) => allDayDays(startsAt, endsAt) || { startsAt, endsAt };
 const drop = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null && v !== '' && !(Array.isArray(v) && !v.length)));
 
 /** A job as the AI reads it: the facts a person would ask about. Pure. */
@@ -1702,10 +1706,10 @@ export function opsAiTools(locationId, userId) {
           stages: d.stages.map((s) => `${s.label}${s.state === 'current' ? ' (current)' : s.state === 'done' ? ' ✓' : ''}`),
           steps: d.steps?.map((t) => drop({ title: t.title, done: t.done, due: t.due, who: t.assignee })),
           tasks: d.tasks.map((t) => drop({ title: t.title, done: t.done, due: t.due, who: t.assignee, stage: t.stageLabel, step: t.step || undefined })),
-          orders: d.orders?.map((o) => drop({ item: o.item, supplier: o.supplier, status: o.status, neededBy: o.facts?.needed_by_date, deliverTo: o.deliverTo, po: o.facts?.po_number, confirmation: o.facts?.confirmation_ref })),
+          orders: d.orders?.map((o) => drop({ item: o.item, supplier: o.supplier, status: o.status, deliveryDate: o.facts?.delivery_date, neededBy: o.facts?.needed_by_date, deliverTo: o.deliverTo, po: o.facts?.po_number, confirmation: o.facts?.confirmation_ref })),
           notes: d.notes.map((n) => drop({ title: n.title, type: n.type, by: n.by, date: n.date, text: String(n.facts?.note_body || '').slice(0, 600) })),
           time: d.time.map((t) => drop({ date: t.date, person: t.person, activity: t.activity, hours: t.hours, about: t.facts?.entry_description })),
-          bookings: d.appointments?.map((v) => drop({ title: v.title, startsAt: v.startsAt, endsAt: v.endsAt, who: v.who, status: v.status })),
+          bookings: d.appointments?.map((v) => drop({ title: v.title, ...bookingTimes(v.startsAt, v.endsAt), who: v.who, status: v.status })),
           people: d.people?.contacts?.map((c) => c.name),
           remedials: d.remedials?.map((r) => `${r.number} · ${r.name || ''} · ${r.stage?.label || ''}`),
           project: d.project?.number
@@ -1766,7 +1770,7 @@ export function opsAiTools(locationId, userId) {
             ORDER BY starts_at LIMIT 300`, [locationId, from, to])).rows);
         const byNumber = new Map(jobs.filter((j) => j.number).map((j) => [j.number, j]));
         const list = rows.map((a) => ({ a, job: jobForTitle(a.title, byNumber) })).filter((x) => x.job);
-        return { from, to, count: list.length, bookings: list.map(({ a, job }) => drop({ job: job.number, title: a.title, startsAt: a.starts_at, endsAt: a.ends_at, who: a.assigned_user_name, ready: !(job.attention || []).length, notReadyBecause: job.attention?.[0]?.problem })) };
+        return { from, to, count: list.length, bookings: list.map(({ a, job }) => drop({ job: job.number, title: a.title, ...bookingTimes(a.starts_at, a.ends_at), who: a.assigned_user_name, ready: !(job.attention || []).length, notReadyBecause: job.attention?.[0]?.problem })) };
       }
     },
     {

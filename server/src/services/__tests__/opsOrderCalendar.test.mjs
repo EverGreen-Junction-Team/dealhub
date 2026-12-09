@@ -73,3 +73,20 @@ test('wiring: blocked slots (no customer, no workflows), every order save, the C
   assert.match(sync, /if \(kind === 'order'\) syncOrderCalendar\(locationId, \{ orderIds: \[recordId\] \}\)/);
   assert.match(read('../../../migrations/156_ops_orders_calendar.sql'), /CREATE TABLE IF NOT EXISTS ops_order_events/);
 });
+
+// Ticket, 9 Dec: the job chat called a one-day delivery on 18 Dec
+// "18–19 Dec", reading the all-day end (00:00 on the 19th) as a day.
+test('an all-day booking is its days, last day included', async () => {
+  const { allDayDays } = await import('../opsOrderEvents.js');
+  assert.deepEqual(allDayDays('2026-12-18T00:00:00Z', '2026-12-19T00:00:00Z'), { allDay: true, firstDay: '2026-12-18', lastDay: '2026-12-18' });
+  assert.deepEqual(allDayDays(new Date('2026-12-21T00:00:00Z'), new Date('2026-12-24T00:00:00Z')), { allDay: true, firstDay: '2026-12-21', lastDay: '2026-12-23' });
+  // Summer time: midnight in London is 23:00 UTC.
+  assert.deepEqual(allDayDays('2027-06-09T23:00:00Z', '2027-06-10T23:00:00Z'), { allDay: true, firstDay: '2027-06-10', lastDay: '2027-06-10' });
+  // GHL's 23:59 end of day.
+  assert.deepEqual(allDayDays('2026-12-18T00:00:00Z', '2026-12-18T23:59:00Z'), { allDay: true, firstDay: '2026-12-18', lastDay: '2026-12-18' });
+  assert.equal(allDayDays('2026-12-18T09:00:00Z', '2026-12-18T11:00:00Z'), null);
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../../routes/operations.js', import.meta.url), 'utf8');
+  assert.equal((src.match(/\.\.\.bookingTimes\(/g) || []).length, 2);
+  assert.match(src, /deliveryDate: o\.facts\?\.delivery_date/);
+});

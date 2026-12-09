@@ -73,3 +73,27 @@ export function dayBounds(date, tz = DEFAULT_TZ) {
   };
 }
 
+
+/**
+ * A booking's days in words for the job chat (ticket, 9 Dec): the chat
+ * read a one-day delivery ending 00:00 on the 19th as "18–19 Dec". An
+ * all-day booking (midnight to midnight in the zone) → { allDay: true,
+ * firstDay, lastDay } with the LAST day inclusive; a timed one → null, and
+ * its start and end stand as they are.
+ */
+export function allDayDays(startsAt, endsAt, tz = DEFAULT_TZ) {
+  const s = new Date(startsAt);
+  const e = new Date(endsAt);
+  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime()) || e <= s) return null;
+  const parts = (d) => Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).formatToParts(d).map((p) => [p.type, p.value]));
+  const a = parts(s);
+  const b = parts(e);
+  const midnight = (p) => p.hour === '00' && p.minute === '00';
+  const endOfDay = (p) => p.hour === '23' && p.minute === '59';
+  if (!midnight(a) || !(midnight(b) || endOfDay(b))) return null;
+  const day = (p) => `${p.year}-${p.month}-${p.day}`;
+  const last = midnight(b) ? parts(new Date(e.getTime() - 60000)) : b;
+  return { allDay: true, firstDay: day(a), lastDay: day(last) };
+}

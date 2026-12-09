@@ -558,6 +558,9 @@ test('the job timeline: notes at the time they were added, by who added them; co
   assert.equal(noteTime({ date: '2026-12-04', createdAt: '2026-12-04T14:28:00Z' }), '2026-12-04T14:28:00.000Z');
   // Dated another day: that day.
   assert.equal(noteTime({ date: '2026-12-01', createdAt: '2026-12-04T14:28:00Z' }), '2026-12-01');
+  // As the database gives it: a Date, not a string (it read 00:00 live, 9 Dec).
+  assert.equal(noteTime({ date: '2026-12-09', createdAt: new Date('2026-12-09T11:42:00Z') }), '2026-12-09T11:42:00.000Z');
+  assert.equal(noteTime({ date: '2026-12-09', createdAt: null }), '2026-12-09');
   assert.equal(opsNoteRow({ id: 'n1', title: 'Site', by: 'James Stevens', createdAt: '2026-12-04T14:28:00Z' }).senderName, 'James Stevens');
   const src = readFileSync(new URL('../../routes/operations.js', import.meta.url), 'utf8');
   assert.match(src, /operationsRouter\.delete\('\/jobs\/:id\/contacts\/:contactId'/);

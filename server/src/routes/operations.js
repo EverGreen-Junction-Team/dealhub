@@ -714,8 +714,13 @@ export function timelineGroup(row) {
 
 /** A note's moment: when it was added, unless its Date says another day. Pure. */
 export function noteTime(n) {
-  if (n.createdAt && (!n.date || String(n.createdAt).slice(0, 10) === String(n.date).slice(0, 10))) return new Date(n.createdAt).toISOString();
-  return n.date || n.createdAt || null;
+  // createdAt is a Date when it comes from the database (timestamptz), and
+  // String(Date) starts "Wed Dec 09", which never matched the Date's
+  // "2026-12-09": every note fell back to its day and read 00:00 (9 Dec).
+  const added = n.createdAt ? new Date(n.createdAt) : null;
+  const at = added && !Number.isNaN(added.getTime()) ? added.toISOString() : null;
+  if (at && (!n.date || at.slice(0, 10) === String(n.date).slice(0, 10))) return at;
+  return n.date || at || null;
 }
 
 /** An ops note and a time entry as timeline rows. Pure. */

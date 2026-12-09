@@ -13,6 +13,7 @@ import OrdersImport from './OrdersImport'
 import JobSheetsPrint from './JobSheets'
 import { dueGroup, jobDueLabel } from './opsDue'
 import { remedialBadge } from './remedialGroups'
+import { liveVisits, visitRowStatus } from './visitStatus'
 
 // The tabs of a project / remedial page (prototype s6–s13, s15–s22).
 
@@ -117,7 +118,7 @@ export function OverviewTab({ d, job, kind, meta, after, say, setTab, edit, show
       <div className="col" style={{ gridColumn: 'span 4' }}>
         <Card title="Key dates" actions={<><button className="ib" onClick={() => setTab('schedule')}>{kind === 'project' ? 'Milestones' : 'Schedule'}</button><button className="ib" onClick={() => edit({ title: 'Key dates', fields: sets.dates })}>Edit</button></>}>
           <div>
-            {d.appointments.slice(0, 4).map((a) => <Kv key={a.id} k={a.title} v={fmtDay(a.startsAt)} />)}
+            {liveVisits(d.appointments).slice(0, 4).map((a) => <Kv key={a.id} k={a.title} v={fmtDay(a.startsAt)} />)}
             {/* Deliveries with their state, as the prototype's Key dates
                 (s6/s15): "Part due from workshop · 4 Dec · Not confirmed". */}
             {d.orders.filter((o) => o.state !== 'client' && (o.facts.delivery_date || o.facts.needed_by_date)).slice(0, 3).map((o) => (
@@ -130,7 +131,7 @@ export function OverviewTab({ d, job, kind, meta, after, say, setTab, edit, show
                 ? <Tone tone="bad">{d.facts[k] === todayIso() ? 'Today' : 'Overdue'}</Tone>
                 : fmtDM(d.facts[k])} />
             ))}
-            {d.appointments.length === 0 && !d.orders.length && !sets.dates.some((k) => d.facts[k]) && <Empty>No dates yet.</Empty>}
+            {liveVisits(d.appointments).length === 0 && !d.orders.length && !sets.dates.some((k) => d.facts[k]) && <Empty>No dates yet.</Empty>}
           </div>
         </Card>
 
@@ -411,7 +412,11 @@ export function ScheduleTab({ d, job, kind, meta, onBook }) {
   const f = (k) => fieldOf(meta, kind, k)
   const rows = useMemo(() => {
     const list = []
-    for (const a of d.appointments) list.push({ what: a.title, who: a.who || '–', date: a.startsAt, status: new Date(a.startsAt) < new Date() ? 'Done' : 'Booked', tone: 'ok' })
+    // Each booking's own status: a cancelled one says Cancelled (ticket, 9 Dec).
+    for (const a of d.appointments) {
+      const st = visitRowStatus(a)
+      if (st) list.push({ what: a.title, who: a.who || '–', date: a.startsAt, ...st })
+    }
     for (const o of d.orders) {
       const date = o.facts.delivery_date || o.facts.needed_by_date
       if (date) list.push({ what: `${o.item} delivery`, who: o.supplier || '–', date, status: o.status || '–', tone: orderTone(o.state) })

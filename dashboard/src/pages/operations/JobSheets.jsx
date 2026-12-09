@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { opsAPI } from '../../api/operations'
 import { fieldOf, showValue, fmtDM, fmtTime, fmtLong, errText, personName } from './opsKit'
+import { liveVisits } from './visitStatus'
 
 // Remedial job sheets: one A4 page per remedial, for the fitter to take on
 // site. What they need to find the place and do the work (address, client,
@@ -94,7 +95,7 @@ export function Sheet({ d, meta }) {
   const show = (k) => personName(meta, showValue(fieldOf(meta, 'remedial', k), facts[k], labels[k]))
   const client = d.people?.contacts?.[0]
   const now = Date.now() - 12 * 3600e3
-  const visit = (d.appointments || []).find((a) => new Date(a.startsAt).getTime() >= now)
+  const visit = liveVisits(d.appointments).find((a) => new Date(a.startsAt).getTime() >= now)
   const address = [facts.site_address || client?.address, facts.postcode || job.postcode || client?.postcode].filter(Boolean).join(', ')
   const openTasks = (d.tasks || []).filter((t) => !t.done)
   const notes = (d.notes || []).slice(0, 3)

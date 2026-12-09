@@ -342,3 +342,22 @@ test('people fields read as the person\'s name, not their email (Blakes, 7 Dec)'
   }
   assert.match(src('JobListPage.jsx'), /j\.assignedTo \? personName\(meta, j\.assignedTo\)/)
 })
+
+// Ticket, 9 Dec: cancelled bookings (one in the hub, one in Google) stayed
+// "Booked" in Milestones.
+test('a cancelled booking says Cancelled in Milestones and is not the visit', async () => {
+  const { visitRowStatus, liveVisits } = await import('../visitStatus.js')
+  const now = Date.parse('2026-12-09T12:00:00Z')
+  const at = (d, status) => ({ startsAt: `${d}T09:00:00Z`, status })
+  assert.deepEqual(visitRowStatus(at('2026-12-15', 'cancelled'), now), { status: 'Cancelled', tone: 'gr' })
+  assert.deepEqual(visitRowStatus(at('2026-12-15', 'confirmed'), now), { status: 'Booked', tone: 'ok' })
+  assert.deepEqual(visitRowStatus(at('2026-12-01', 'showed'), now), { status: 'Done', tone: 'ok' })
+  assert.deepEqual(visitRowStatus(at('2026-12-01', 'noshow'), now), { status: 'No show', tone: 'bad' })
+  assert.equal(visitRowStatus(at('2026-12-15', 'invalid'), now), null)
+  assert.equal(liveVisits([at('2026-12-15', 'cancelled'), at('2026-12-16', 'confirmed'), at('2026-12-17', null)]).length, 2)
+  const { readFileSync } = await import('node:fs')
+  const src = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
+  assert.doesNotMatch(src('JobTabs.jsx'), /'Done' : 'Booked'/)
+  assert.match(src('JobPage.jsx'), /liveVisits\(appts\)\.find\(\(x\) => new Date/)
+  assert.match(src('JobSheets.jsx'), /liveVisits\(d\.appointments\)\.find/)
+})

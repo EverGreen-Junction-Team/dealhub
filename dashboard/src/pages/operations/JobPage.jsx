@@ -3,6 +3,7 @@ import { opsAPI } from '../../api/operations'
 import { useTabState } from '../../hooks/useTabState'
 import { Tone, StageBar, Empty, fieldOf, showValue, fmtDM, fmtMoney, errText, moveJobStage, stageMovedText, personName } from './opsKit'
 import { EditFactsDialog, LogRemedialDialog } from './OpsDialogs'
+import { liveVisits } from './visitStatus'
 import {
   OverviewTab, TasksTab, OrdersTab, ScheduleTab, MoneyTab, FilesTab, ActivityTab, AddTimeTab, FIELD_SETS
 } from './JobTabs'
@@ -42,7 +43,7 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, backLabel, o
   const moveTo = async (stage, { complete = false, cautions } = {}) => {
     if (!job || stage.key === job.stage?.key) return
     // The stage bar's Closed, like Mark complete: say if no visit was booked.
-    const noVisit = kind === 'remedial' && !(d?.appointments || []).length ? ['No visit was booked.'] : []
+    const noVisit = kind === 'remedial' && !liveVisits(d?.appointments).length ? ['No visit was booked.'] : []
     try {
       const r = await moveJobStage(job, stage, { complete, cautions: cautions || noVisit })
       if (!r) return
@@ -99,7 +100,7 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, backLabel, o
                 <button className="btn" onClick={() => {
                   const last = d.stages[d.stages.length - 1]
                   // Said in the confirm, not blocking: no visit was ever booked.
-                  if (last) moveTo(last, { complete: true, cautions: (d.appointments || []).length ? [] : ['No visit was booked.'] })
+                  if (last) moveTo(last, { complete: true, cautions: liveVisits(d.appointments).length ? [] : ['No visit was booked.'] })
                 }} disabled={job.closed}>Mark complete</button>
                 <button className="btn p" onClick={() => onBook?.({ ...job, client: d.people.contacts[0] || null }, 'Fitter visit')}>Book visit</button>
               </>
@@ -177,12 +178,13 @@ function Crumb({ kind, label, number, onBack }) {
 }
 
 function firstFix(appts) {
-  const a = (appts || []).find((x) => /1st\s*fix|first\s*fix/i.test(x.title || ''))
+  // Cancelled ones are not visits (ticket, 9 Dec).
+  const a = liveVisits(appts).find((x) => /1st\s*fix|first\s*fix/i.test(x.title || ''))
   return a ? fmtDM(a.startsAt) : '–'
 }
 
 function nextVisit(appts) {
   const now = Date.now() - 12 * 3600e3
-  const a = (appts || []).find((x) => new Date(x.startsAt).getTime() >= now)
+  const a = liveVisits(appts).find((x) => new Date(x.startsAt).getTime() >= now)
   return a ? `${fmtDM(a.startsAt)}${a.who ? ` · ${a.who}` : ''}` : null
 }

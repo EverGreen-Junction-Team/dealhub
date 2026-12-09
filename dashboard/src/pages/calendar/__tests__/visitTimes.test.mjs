@@ -91,3 +91,12 @@ test('the forms offer All day and the round-robin person is required', () => {
   const month = readFileSync(new URL('../MonthGrid.jsx', import.meta.url), 'utf8')
   assert.match(month, /<MonthBar/)
 })
+
+test('a saved booking shows at once, and the job picker never shows a record id (ticket, 7 Dec)', () => {
+  const tab = readFileSync(new URL('../../tabs/CalendarTab.jsx', import.meta.url), 'utf8')
+  assert.match(tab, /const delays = \[0, /)
+  assert.match(tab, /appointments: overlayPending\(res\.appointments \|\| \[\], pendingWrites\.current\),[\s\S]*appointments: overlayPending\(res\.appointments \|\| \[\], pendingWrites\.current\),/)
+  const book = readFileSync(new URL('../BookAppointment.jsx', import.meta.url), 'utf8')
+  assert.match(book, /options=\{jobOptions\}/)
+  assert.match(book, /opts\.unshift\(\{ value: jobId, label: number \|\| 'Loading job…' \}\)/)
+})

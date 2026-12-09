@@ -408,6 +408,20 @@ export default function BookAppointment({
     return () => { live = false }
   }, [])
 
+  // The job, by its number, even before the jobs list has arrived. Opened
+  // from a job (J000008 → Book a visit) the form has the job's record id at
+  // once and the list a moment later; in between the picker showed the raw
+  // id (ticket, 7 Dec). Until the list has it, the job number from the
+  // title stands in.
+  const jobOptions = useMemo(() => {
+    const opts = (jobs || []).map((j) => ({ value: j.id, label: [j.number, j.kind === 'remedial' ? j.name : j.address, j.postcode].filter(Boolean).join(' · ') }))
+    if (jobId && !opts.some((o) => o.value === jobId)) {
+      const number = String(initial?.title || title || '').split(' · ')[0].trim()
+      opts.unshift({ value: jobId, label: number || 'Loading job…' })
+    }
+    return opts
+  }, [jobs, jobId, initial?.title, title])
+
   const assignable = useMemo(
     () => (resources || []).filter((r) => r.assignable && !r.isUnassigned),
     [resources]
@@ -602,7 +616,7 @@ export default function BookAppointment({
               value={jobId}
               onChange={(id) => pickJob(id)}
               style={{ flex: 2, minWidth: 0 }}
-              options={jobs.map((j) => ({ value: j.id, label: [j.number, j.kind === 'remedial' ? j.name : j.address, j.postcode].filter(Boolean).join(' · ') }))}
+              options={jobOptions}
             />
             <Select
               placeholder="Visit"

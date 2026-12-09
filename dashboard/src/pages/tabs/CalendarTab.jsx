@@ -612,8 +612,11 @@ export default function CalendarTab({
   // After about eight seconds give up and SAY so rather than spinning: the
   // appointment really does exist, and an honest "it will appear shortly"
   // beats a board that looks broken.
+  // Asked at once: the server stores a new booking before it answers
+  // (ticket, 7 Dec), so the first ask normally finds it. The later ones are
+  // for when that store failed and the webhook has to bring it.
   const waitForBooking = useCallback(async (createdId) => {
-    const delays = [600, 1200, 2200, 4000]
+    const delays = [0, 800, 1600, 3000, 5000, 8000]
     for (const ms of delays) {
       await new Promise((r) => window.setTimeout(r, ms))
       const res = await appointmentsAPI.list({
@@ -623,7 +626,8 @@ export default function CalendarTab({
       }).catch(() => null)
       if (!res) continue
       setData({
-        appointments: res.appointments || [],
+        // Moves still on their way keep their new place, as in load().
+        appointments: overlayPending(res.appointments || [], pendingWrites.current),
         resources: res.resources || [],
         timezone: res.timezone || null
       })

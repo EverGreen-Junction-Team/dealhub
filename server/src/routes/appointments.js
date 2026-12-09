@@ -12,7 +12,7 @@ import { ghlRequest } from '../services/ghlClient.js';
 import { userMessage } from '../utils/userMessage.js';
 import { logger } from '../utils/logger.js';
 import { pickSlots, slotWindow, coversVisit } from '../services/freeSlots.js';
-import { deriveOpportunityId } from '../services/appointmentWriter.js';
+import { deriveOpportunityId, handleAppointmentUpsert } from '../services/appointmentWriter.js';
 import {
   linkableObjects, recordsForContact, searchRecords, linkRecord, unlinkRecord
 } from '../services/ghlCustomObjects.js';
@@ -586,6 +586,20 @@ appointmentsRouter.post('/', async (req, res, next) => {
       description
     });
     const created = await keepPerson(install, made?.id, made, assignedUserId, calendarId);
+
+    // ON THE BOARD AS SOON AS IT IS SAVED (ticket, 7 Dec). Our row used to
+    // wait for GHL's AppointmentCreate webhook, and when that was slower
+    // than the board's few seconds of asking, the booking showed only after
+    // Refresh. It is stored now from GHL's own reply, through the same
+    // writer the webhook uses — which then simply updates it. A failure
+    // here only means waiting for the webhook, as before.
+    if (created?.id) {
+      try {
+        await handleAppointmentUpsert(install, { appointment: { calendarId, contactId, ...created } }, 'AppointmentCreate');
+      } catch (err) {
+        logger.warn({ err, locationId, appointmentId: created.id }, 'POST /api/appointments: could not store the booking yet; the webhook will');
+      }
+    }
 
     res.status(201).json({ appointment: created });
   } catch (err) {

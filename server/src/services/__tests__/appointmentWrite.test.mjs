@@ -188,4 +188,12 @@ t('every change carries the booking\'s calendar and person (a drag dropped the G
   assert.ok(src.includes("patch.assignedUserIdIsContext"))
 })
 
+console.log('a new booking is on the board at once')
+
+t('a booking is stored from GHL\'s reply, not only when the webhook comes (ticket, 7 Dec)', () => {
+  assert.ok(route.includes("await handleAppointmentUpsert(install, { appointment: { calendarId, contactId, ...created } }, 'AppointmentCreate')"))
+  // A failed store never fails the booking: the webhook still brings it.
+  assert.ok(route.includes('could not store the booking yet; the webhook will'))
+})
+
 console.log(`\n${n} passed, 0 failed`)

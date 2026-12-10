@@ -392,8 +392,8 @@ export function OrdersTab({ d, job, kind, meta, after, say }) {
           ? 'Every part ordered for this remedial. When all parts are delivered the remedial is ready to book.'
           : 'One list for every purchase order and booking on this job, in date order. Marking a line delivered tells the PM and finance the bill can be booked.'}</p>
         <div className="scroll">
-          <div style={{ minWidth: 1000 }}>
-            <div className="row rh" style={{ gridTemplateColumns: COLS_O }}><span>Item</span><span>Supplier</span><span>Owner</span><span>PO</span><span>Status</span><span>Needed by</span><span>Delivery</span><span>Deliver to</span><span>Confirmation</span><span /></div>
+          <div style={{ minWidth: 1080 }}>
+            <div className="row rh" style={{ gridTemplateColumns: COLS_O }}><span>Item</span><span>Supplier</span><span>Owner</span><span>PO</span><span>Status</span><span>Order by</span><span>Needed by</span><span>Delivery date</span><span>Deliver to</span><span>Confirmation</span><span /></div>
             {d.orders.length === 0 ? <Empty>No lines yet.</Empty> : d.orders.map((o) => (
               <div key={o.id} className="row" style={{ gridTemplateColumns: COLS_O }}>
                 <span><b>{o.item}</b>{o.facts.line_description && <span className="muted"> · {o.facts.line_description}</span>}</span>
@@ -401,6 +401,7 @@ export function OrdersTab({ d, job, kind, meta, after, say }) {
                 <span>{ownerName(meta?.users, o.ownerId) || '–'}</span>
                 <span>{o.facts.po_number || '–'}</span>
                 <Tone tone={orderLineTone(o.state)}>{o.status || '–'}</Tone>
+                <span>{o.facts.order_by_date ? fmtDM(o.facts.order_by_date) : '–'}</span>
                 <span>{o.facts.needed_by_date ? fmtDM(o.facts.needed_by_date) : '–'}</span>
                 <span>{o.facts.delivery_date ? fmtDM(o.facts.delivery_date) : '–'}</span>
                 <span>{o.deliverTo || '–'}</span>
@@ -438,7 +439,7 @@ export function supplierOptions(suppliers, item) {
   ]
 }
 
-const COLS_O = 'minmax(0,1.5fr) minmax(0,1fr) minmax(0,0.9fr) 100px 150px 90px 90px 100px 110px 120px'
+const COLS_O = 'minmax(0,1.5fr) minmax(0,1fr) minmax(0,0.9fr) 100px 150px 80px 80px 90px 100px 110px 120px'
 
 /** An order line's Owner choices: nobody, then the sub-account's users. Pure. */
 export function ownerOptions(users, item) {

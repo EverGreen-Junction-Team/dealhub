@@ -263,7 +263,7 @@ test('the company is added, changed and removed on the job page and in the forms
 test('order lines: one Edit button, the delivery date shown, suppliers listed first', async () => {
   const tabs = readFileSync(new URL('../JobTabs.jsx', import.meta.url), 'utf8')
   assert.doesNotMatch(tabs, /'Chase'/)
-  assert.match(tabs, /<span>Needed by<\/span><span>Delivery<\/span>/)
+  assert.match(tabs, /<span>Needed by<\/span><span>Delivery date<\/span>/)
   assert.match(tabs, /o\.facts\.delivery_date \? fmtDM\(o\.facts\.delivery_date\)/)
 })
 
@@ -410,4 +410,14 @@ test('a project and a remedial show the same tab names (call, 10 Dec)', async ()
   const names = (kind) => [...src.match(new RegExp(`  ${kind}: \\[(.*)\\]`))[1].matchAll(/\['\w+', '([^']+)'\]/g)].map((m) => m[1])
   assert.deepEqual(names('project'), ['Overview', 'Tasks', 'Parts & deliveries', 'Schedule', 'Cost & time', 'Files & notes', 'Activity', 'Add time'])
   assert.deepEqual(names('project'), names('remedial'))
+})
+
+test('order lines list all three dates the form asks for (call, 10 Dec)', async () => {
+  const { readFileSync } = await import('node:fs')
+  const src = readFileSync(new URL('../JobTabs.jsx', import.meta.url), 'utf8')
+  assert.match(src, /<span>Order by<\/span><span>Needed by<\/span><span>Delivery date<\/span>/)
+  for (const k of ['order_by_date', 'needed_by_date', 'delivery_date']) assert.match(src, new RegExp(`o\\.facts\\.${k} \\? fmtDM\\(o\\.facts\\.${k}\\)`))
+  const cols = src.match(/const COLS_O = '([^']+)'/)[1].split(' ').length
+  const heads = src.match(/<div className="row rh" style=\{\{ gridTemplateColumns: COLS_O \}\}>(.*?)<\/div>/)[1].match(/<span/g).length
+  assert.equal(cols, heads)
 })

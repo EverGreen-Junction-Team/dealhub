@@ -119,7 +119,7 @@ export function OverviewTab({ d, job, kind, meta, after, say, setTab, edit, show
       </div>
 
       <div className="col" style={{ gridColumn: 'span 4' }}>
-        <Card title="Key dates" actions={<><button className="ib" onClick={() => setTab('schedule')}>{kind === 'project' ? 'Milestones' : 'Schedule'}</button><button className="ib" onClick={() => edit({ title: 'Key dates', fields: sets.dates })}>Edit</button></>}>
+        <Card title="Key dates" actions={<><button className="ib" onClick={() => setTab('schedule')}>Schedule</button><button className="ib" onClick={() => edit({ title: 'Key dates', fields: sets.dates })}>Edit</button></>}>
           <div>
             {liveVisits(d.appointments).slice(0, 4).map((a) => <Kv key={a.id} k={a.title} v={fmtDay(a.startsAt)} />)}
             {/* Deliveries with their state, as the prototype's Key dates
@@ -387,7 +387,7 @@ export function OrdersTab({ d, job, kind, meta, after, say }) {
         <div className="kpi" style={{ cursor: 'default' }}><p className="kl">Still to order{isRem ? '' : ' or book'}</p><p className="kn" style={dl.toOrder + dl.toBook ? { color: '#7A5300' } : undefined}>{dl.toOrder + dl.toBook}</p></div>
         <div className="kpi" style={{ cursor: 'default' }}><p className="kl">Supplied by client</p><p className="kn">{dl.client}</p></div>
       </div>
-      <Card title={isRem ? 'Parts & deliveries' : 'Orders & deliveries'} actions={<><button className="ib" onClick={() => setEditing({})}>Add line</button><button className="ib" onClick={() => setImporting(true)}>Import from file</button></>}>
+      <Card title="Parts & deliveries" actions={<><button className="ib" onClick={() => setEditing({})}>Add line</button><button className="ib" onClick={() => setImporting(true)}>Import from file</button></>}>
         <p className="sub">{isRem
           ? 'Every part ordered for this remedial. When all parts are delivered the remedial is ready to book.'
           : 'One list for every purchase order and booking on this job, in date order. Marking a line delivered tells the PM and finance the bill can be booked.'}</p>
@@ -475,7 +475,7 @@ export function ScheduleTab({ d, job, kind, onBook }) {
   }, [d])
   const cols = 'minmax(0,1.3fr) minmax(0,1.1fr) minmax(0,0.8fr) minmax(0,1.5fr) 110px'
   return (
-    <Card title={kind === 'project' ? 'Milestones' : 'Schedule for this remedial'} actions={<button className="ib" onClick={() => onBook?.({ ...job, client: d.people.contacts[0] || null }, kind === 'remedial' ? 'Fitter visit' : null)}>Book a visit</button>}>
+    <Card title={kind === 'project' ? 'Schedule for this project' : 'Schedule for this remedial'} actions={<button className="ib" onClick={() => onBook?.({ ...job, client: d.people.contacts[0] || null }, kind === 'remedial' ? 'Fitter visit' : null)}>Book a visit</button>}>
       <p className="sub">Every calendar booking for {d.job.number}, in date order: the bookings whose title carries {d.job.number}.</p>
       <div className="scroll">
         <div style={{ minWidth: 820 }}>

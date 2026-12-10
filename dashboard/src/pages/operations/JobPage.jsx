@@ -13,7 +13,8 @@ import {
 // remedial-only fields.
 
 const TABS = {
-  project: [['overview', 'Overview'], ['tasks', 'Tasks'], ['orders', 'Orders & deliveries'], ['schedule', 'Milestones'], ['money', 'Money & time'], ['files', 'Files & notes'], ['activity', 'Activity'], ['time', 'Add time']],
+  // Same names as a remedial's (call, 10 Dec: Remedials' were clearer).
+  project: [['overview', 'Overview'], ['tasks', 'Tasks'], ['orders', 'Parts & deliveries'], ['schedule', 'Schedule'], ['money', 'Cost & time'], ['files', 'Files & notes'], ['activity', 'Activity'], ['time', 'Add time']],
   remedial: [['overview', 'Overview'], ['tasks', 'Tasks'], ['orders', 'Parts & deliveries'], ['schedule', 'Schedule'], ['money', 'Cost & time'], ['files', 'Files & notes'], ['activity', 'Activity'], ['time', 'Add time']]
 }
 

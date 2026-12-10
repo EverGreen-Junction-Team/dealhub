@@ -403,3 +403,11 @@ test('order lines have an Owner picker and an Owner column (bug 1, 10 Dec)', asy
   assert.match(src, /<span>Supplier<\/span><span>Owner<\/span>/)
   assert.match(src, /ownerChanged \? \{ ownerId \} : \{\}/)
 })
+
+test('a project and a remedial show the same tab names (call, 10 Dec)', async () => {
+  const { readFileSync } = await import('node:fs')
+  const src = readFileSync(new URL('../JobPage.jsx', import.meta.url), 'utf8')
+  const names = (kind) => [...src.match(new RegExp(`  ${kind}: \\[(.*)\\]`))[1].matchAll(/\['\w+', '([^']+)'\]/g)].map((m) => m[1])
+  assert.deepEqual(names('project'), ['Overview', 'Tasks', 'Parts & deliveries', 'Schedule', 'Cost & time', 'Files & notes', 'Activity', 'Add time'])
+  assert.deepEqual(names('project'), names('remedial'))
+})

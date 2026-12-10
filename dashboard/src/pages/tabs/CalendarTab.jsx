@@ -18,6 +18,7 @@ import { Shell, StateMessage } from '../shared/ListChrome'
 import { useTabState } from '../../hooks/useTabState'
 import { opsAPI } from '../../api/operations'
 import { CalendarJobsContext } from '../calendar/CalendarJobsContext'
+import { HoverCardsQuiet } from '../calendar/HoverCardsContext'
 import { jobIndex, jobForTitle, visitTypeOf } from '../calendar/calendarJobs'
 import { datesIn } from '../operations/opsKit'
 
@@ -751,6 +752,7 @@ export default function CalendarTab({
 
   return (
     <CalendarJobsContext.Provider value={jobsCtx}>
+    <HoverCardsQuiet.Provider value={Boolean(rescheduling || booking || linksFor || draft)}>
     <Shell style={CHROME_SHELL}>
       <style>{REFRESH_CSS}</style>
       <style>{SWITCH_CSS}</style>
@@ -1146,6 +1148,7 @@ export default function CalendarTab({
 
       {toast && <Toast tone={toast.tone}>{toast.text}</Toast>}
     </Shell>
+    </HoverCardsQuiet.Provider>
     </CalendarJobsContext.Provider>
   )
 }

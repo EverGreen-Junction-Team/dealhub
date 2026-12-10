@@ -263,7 +263,7 @@ test('the strip bar keeps the name when it is one column wide', () => {
 
 test('the hover card stands aside while the card menu is open', () => {
   const card = readFileSync(new URL('../AppointmentCard.jsx', import.meta.url), 'utf8')
-  assert.match(card, /open=\{menuOpen \? false : undefined\}/)
+  assert.match(card, /open=\{menuOpen \|\| quiet \? false : undefined\}/)
   assert.match(card, /onOpenChange=\{setMenuOpen\}/)
 })
 
@@ -415,4 +415,21 @@ test('hover card opens the job; the calendar filters by project, remedial or one
   assert.equal(matchesJobFilter(r, 'remedial'), true)
   assert.equal(matchesJobFilter(r, 'job:r1'), true)
   assert.equal(matchesJobFilter(p, 'job:r1'), false)
+})
+
+// 10 Dec: clicking a booking opened Edit booking and, a moment later, its
+// hover card on top — two cards. Every hover card stays shut while a dialog
+// is open over the board.
+test('hover cards stay shut while Edit booking (or any calendar dialog) is open', async () => {
+  const { readFileSync } = await import('node:fs')
+  const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
+  const tab = readFileSync(new URL('../../tabs/CalendarTab.jsx', import.meta.url), 'utf8')
+  assert.match(tab, /<HoverCardsQuiet\.Provider value=\{Boolean\(rescheduling \|\| booking \|\| linksFor \|\| draft\)\}>/)
+  for (const f of ['MonthGrid.jsx', 'TimeGrid.jsx', 'ResourceBoard.jsx']) {
+    const src = read(f)
+    const hovers = src.match(/trigger="hover"/g).length
+    const shut = src.match(/trigger="hover"\s*\n\s*open=\{quiet \? false : undefined\}/g)?.length || 0
+    assert.equal(shut, hovers, f)
+  }
+  assert.match(read('AppointmentCard.jsx'), /open=\{menuOpen \|\| quiet \? false : undefined\}/)
 })

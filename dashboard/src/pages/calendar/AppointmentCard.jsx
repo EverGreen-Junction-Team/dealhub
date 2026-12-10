@@ -5,6 +5,7 @@ import { clockTime, inZone } from '../../utils/calendarTime'
 import { offsetY } from './pointer'
 import { BLOCKED_HATCH, hasCalendarColour } from './calendarColours'
 import { CalendarJobsContext } from './CalendarJobsContext'
+import { HoverCardsQuiet } from './HoverCardsContext'
 import { visitTypeOf } from './calendarJobs'
 
 // One booking on the board.
@@ -98,6 +99,7 @@ export default function AppointmentCard({
   // the title IS the visit ("J000123 · 1st fix"), so it leads, and a click
   // opens the job; elsewhere the deal keeps the click and the job its line.
   const jobsCtx = useContext(CalendarJobsContext)
+  const quiet = useContext(HoverCardsQuiet)
   const job = !isBlocked && jobsCtx ? jobsCtx.jobOf(whole) : null
   // The install schedule draws a live booking as the prototype's solid bar
   // in its visit's colours (s23); everywhere else keeps the wash below.
@@ -183,7 +185,7 @@ export default function AppointmentCard({
 
   return (
     <Popover
-      open={menuOpen ? false : undefined}
+      open={menuOpen || quiet ? false : undefined}
       // A light card, not a dark tooltip — see AppointmentDetail for why.
       // rootClassName because it portals to <body>, outside [data-dealhub],
       // where none of the type or colour tokens exist without it.

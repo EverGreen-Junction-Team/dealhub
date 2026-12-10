@@ -15,6 +15,7 @@ import { offsetY } from './pointer'
 import { Popover } from 'antd'
 import BookingMenu from './BookingMenu'
 import { CalendarJobsContext } from './CalendarJobsContext'
+import { HoverCardsQuiet } from './HoverCardsContext'
 import AppointmentDetail from './AppointmentDetail'
 
 // The board: a column per person, read down the day.
@@ -68,6 +69,7 @@ export default function ResourceBoard({
 }) {
   // The install schedule: a click on a bar edits the booking (James, 10 Dec).
   const jobsCtx = useContext(CalendarJobsContext)
+  const quiet = useContext(HoverCardsQuiet)
   // What is being dragged, and where it was grabbed. Held in a ref rather
   // than state: it changes during a drag and re-rendering the whole board on
   // every dragover would make the drag stutter.
@@ -438,6 +440,7 @@ export default function ResourceBoard({
                         key={a.id}
                         content={<AppointmentDetail appointment={a} zone={zone} accent={colourOfAppointment(calendarColours, a)} />}
                         trigger="hover"
+                        open={quiet ? false : undefined}
                         mouseEnterDelay={0.35}
                         rootClassName="pp-portal"
                         styles={{ body: { padding: 'var(--space-4)' } }}

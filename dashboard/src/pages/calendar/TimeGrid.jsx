@@ -14,6 +14,7 @@ import { offsetY } from './pointer'
 import { Popover } from 'antd'
 import BookingMenu from './BookingMenu'
 import { CalendarJobsContext } from './CalendarJobsContext'
+import { HoverCardsQuiet } from './HoverCardsContext'
 import AppointmentDetail from './AppointmentDetail'
 
 // The day and week views — the shape everybody already knows from Google
@@ -58,6 +59,7 @@ export default function TimeGrid({
 }) {
   // The install schedule: a click on a bar edits the booking (James, 10 Dec).
   const jobsCtx = useContext(CalendarJobsContext)
+  const quiet = useContext(HoverCardsQuiet)
   const dragging = useRef(null)
   const [hover, setHover] = useState(null)
   // Where the pointer went down, so a click that was really the end of a
@@ -385,6 +387,7 @@ export default function TimeGrid({
                   <Popover
                     content={<AppointmentDetail appointment={a} zone={zone} accent={accent} />}
                     trigger="hover"
+                    open={quiet ? false : undefined}
                     mouseEnterDelay={0.35}
                     rootClassName="pp-portal"
                     styles={{ body: { padding: 'var(--space-4)' } }}
@@ -708,6 +711,7 @@ export default function TimeGrid({
               key={`bar-${a.id}`}
               content={<AppointmentDetail appointment={a} zone={zone} accent={accent} />}
               trigger="hover"
+              open={quiet ? false : undefined}
               mouseEnterDelay={0.35}
               rootClassName="pp-portal"
               styles={{ body: { padding: 'var(--space-4)' } }}

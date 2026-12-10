@@ -3,6 +3,7 @@ import { Popover } from 'antd'
 import { CloseOutlined } from '@ant-design/icons'
 import AppointmentDetail from './AppointmentDetail'
 import { CalendarJobsContext } from './CalendarJobsContext'
+import { HoverCardsQuiet } from './HoverCardsContext'
 import BookingMenu from './BookingMenu'
 import { monthWeeks, groupByDay, movePatch, isLong, longSpan, longDayLabel, isMonthBar, weekBars } from './boardLayout'
 import { addDays, daysBetween } from './visitTimes'
@@ -441,6 +442,7 @@ function MonthChip({ appointment: a, day, zone, busy, onOpenDeal, onDragStart, a
   // Showing the customer's name alone left a month of bookings with nothing
   // to say which was a survey and which a 1st fix but the dot's colour.
   const jobsCtx = useContext(CalendarJobsContext)
+  const quiet = useContext(HoverCardsQuiet)
   const install = Boolean(jobsCtx?.install)
   const job = !isBlocked && jobsCtx ? jobsCtx.jobOf(a) : null
   const label = isBlocked
@@ -451,6 +453,7 @@ function MonthChip({ appointment: a, day, zone, busy, onOpenDeal, onDragStart, a
     <Popover
       content={<AppointmentDetail appointment={a} zone={zone} accent={accent} />}
       trigger="hover"
+      open={quiet ? false : undefined}
       mouseEnterDelay={0.4}
       rootClassName="pp-portal"
       styles={{ body: { padding: 'var(--space-4)' } }}
@@ -524,6 +527,7 @@ function MonthChip({ appointment: a, day, zone, busy, onOpenDeal, onDragStart, a
 function MonthBar({ bar, week, zone, busy, accent, onOpenDeal, onDragStart, onDragOverDay, onDropDay, onSetStatus, onOpenLinks, onReschedule }) {
   const a = bar.appointment
   const jobsCtx = useContext(CalendarJobsContext)
+  const quiet = useContext(HoverCardsQuiet)
   const install = Boolean(jobsCtx?.install)
   const isBlocked = a.kind === 'blocked'
   const job = !isBlocked && jobsCtx ? jobsCtx.jobOf(a) : null
@@ -543,6 +547,7 @@ function MonthBar({ bar, week, zone, busy, accent, onOpenDeal, onDragStart, onDr
     <Popover
       content={<AppointmentDetail appointment={a} zone={zone} accent={accent} />}
       trigger="hover"
+      open={quiet ? false : undefined}
       mouseEnterDelay={0.4}
       rootClassName="pp-portal"
       styles={{ body: { padding: 'var(--space-4)' } }}

@@ -394,3 +394,12 @@ test('Milestones rows show when, who, customer email and phone, address and note
   assert.match(tab, /Note: \{r\.notes\}/)
   assert.match(tab, /· All day/)
 })
+
+test('order lines have an Owner picker and an Owner column (bug 1, 10 Dec)', async () => {
+  const { readFileSync } = await import('node:fs')
+  const src = readFileSync(new URL('../JobTabs.jsx', import.meta.url), 'utf8')
+  assert.match(src, /<Label text="Owner">/)
+  assert.match(src, /ownerOptions\(meta\?\.users, item\)/)
+  assert.match(src, /<span>Supplier<\/span><span>Owner<\/span>/)
+  assert.match(src, /ownerChanged \? \{ ownerId \} : \{\}/)
+})

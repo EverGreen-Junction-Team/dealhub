@@ -95,6 +95,8 @@ export function shapeRecord(data) {
   return {
     id: r.id,
     properties: r.properties && typeof r.properties === 'object' ? r.properties : {},
+    // The record's owner: GHL's own Owner, a user id (one, for now).
+    ...(Array.isArray(r.owner) ? { owner: r.owner.filter(Boolean).map(String) } : {}),
     createdAt: r.createdAt || r.dateAdded || null,
     updatedAt: r.updatedAt || r.dateUpdated || null
   };
@@ -183,13 +185,13 @@ export const PLACEMENTS = {
   DELETE: ['query', 'none']
 };
 
-export async function recordCall(install, method, url, properties) {
+export async function recordCall(install, method, url, properties, extra = null) {
   const loc = install.location_id;
   let lastErr = null;
   for (const where of PLACEMENTS[method]) {
     const cfg = { method, url, scopeOptional: true };
     if (where === 'query' || where === 'both') cfg.params = { locationId: loc };
-    if (properties !== undefined) cfg.data = (where === 'body' || where === 'both') ? { locationId: loc, properties } : { properties };
+    if (properties !== undefined) cfg.data = { ...((where === 'body' || where === 'both') ? { locationId: loc, properties } : { properties }), ...(extra || {}) };
     try {
       return (await ghlRequest(install, cfg)).data;
     } catch (err) {
@@ -201,15 +203,18 @@ export async function recordCall(install, method, url, properties) {
   throw lastErr;
 }
 
-export async function createRecord(install, objectKey, properties) {
-  const data = await recordCall(install, 'POST', `/objects/${encodeURIComponent(objectKey)}/records`, properties);
+/** owner: [userId] or [] — GHL's record Owner — sent only when given. */
+const ownerBody = (owner) => (Array.isArray(owner) ? { owner } : null);
+
+export async function createRecord(install, objectKey, properties, { owner } = {}) {
+  const data = await recordCall(install, 'POST', `/objects/${encodeURIComponent(objectKey)}/records`, properties, ownerBody(owner));
   const rec = shapeRecord(data);
   logger.notice({ objectKey, id: rec?.id }, 'ops: record created in GHL');
   return rec;
 }
 
-export async function updateRecord(install, objectKey, id, properties) {
-  const data = await recordCall(install, 'PUT', `/objects/${encodeURIComponent(objectKey)}/records/${encodeURIComponent(id)}`, properties);
+export async function updateRecord(install, objectKey, id, properties, { owner } = {}) {
+  const data = await recordCall(install, 'PUT', `/objects/${encodeURIComponent(objectKey)}/records/${encodeURIComponent(id)}`, properties, ownerBody(owner));
   return shapeRecord(data);
 }
 

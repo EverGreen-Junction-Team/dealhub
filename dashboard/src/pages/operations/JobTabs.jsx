@@ -392,12 +392,13 @@ export function OrdersTab({ d, job, kind, meta, after, say }) {
           ? 'Every part ordered for this remedial. When all parts are delivered the remedial is ready to book.'
           : 'One list for every purchase order and booking on this job, in date order. Marking a line delivered tells the PM and finance the bill can be booked.'}</p>
         <div className="scroll">
-          <div style={{ minWidth: 900 }}>
-            <div className="row rh" style={{ gridTemplateColumns: COLS_O }}><span>Item</span><span>Supplier</span><span>PO</span><span>Status</span><span>Needed by</span><span>Delivery</span><span>Deliver to</span><span>Confirmation</span><span /></div>
+          <div style={{ minWidth: 1000 }}>
+            <div className="row rh" style={{ gridTemplateColumns: COLS_O }}><span>Item</span><span>Supplier</span><span>Owner</span><span>PO</span><span>Status</span><span>Needed by</span><span>Delivery</span><span>Deliver to</span><span>Confirmation</span><span /></div>
             {d.orders.length === 0 ? <Empty>No lines yet.</Empty> : d.orders.map((o) => (
               <div key={o.id} className="row" style={{ gridTemplateColumns: COLS_O }}>
                 <span><b>{o.item}</b>{o.facts.line_description && <span className="muted"> · {o.facts.line_description}</span>}</span>
                 <span>{o.supplier || '–'}</span>
+                <span>{ownerName(meta?.users, o.ownerId) || '–'}</span>
                 <span>{o.facts.po_number || '–'}</span>
                 <Tone tone={orderLineTone(o.state)}>{o.status || '–'}</Tone>
                 <span>{o.facts.needed_by_date ? fmtDM(o.facts.needed_by_date) : '–'}</span>
@@ -437,7 +438,22 @@ export function supplierOptions(suppliers, item) {
   ]
 }
 
-const COLS_O = 'minmax(0,1.5fr) minmax(0,1fr) 100px 150px 90px 90px 100px 110px 120px'
+const COLS_O = 'minmax(0,1.5fr) minmax(0,1fr) minmax(0,0.9fr) 100px 150px 90px 90px 100px 110px 120px'
+
+/** An order line's Owner choices: nobody, then the sub-account's users. Pure. */
+export function ownerOptions(users, item) {
+  const list = (users || []).map((u) => ({ value: u.id, label: u.name || u.email || 'Unnamed user' }))
+  // The line's own owner stays shown even if no longer an active user.
+  if (item?.ownerId && !list.some((o) => o.value === item.ownerId)) list.unshift({ value: item.ownerId, label: 'Current owner (not an active user)' })
+  return [{ value: '', label: 'No owner' }, ...list]
+}
+
+/** The owner's name for the orders table. Pure. */
+export function ownerName(users, id) {
+  if (!id) return null
+  const u = (users || []).find((x) => x.id === id)
+  return u ? (u.name || u.email) : 'Unknown user'
+}
 
 // ── Milestones / Schedule (s9 / s18) ─────────────────────────────────
 
@@ -783,11 +799,14 @@ function ChildDialog({ open, kind, meta, job, item, fields, title, onClose, onDo
   // Order lines: the supplier is a link to a company, not a field.
   const [suppliers, setSuppliers] = useState(null)
   const [supplierId, setSupplierId] = useState('')
+  // Order lines: the owner is the CRM record's Owner (a user), not a field.
+  const [ownerId, setOwnerId] = useState('')
   useEffect(() => { if (open) setValues(item ? Object.fromEntries(fields.map((k) => [k, item.facts?.[k] ?? ''])) : {}) }, [open, item, fields])
   const valuesNow = values
   useEffect(() => {
     if (!open || kind !== 'order') return
     setSupplierId(item?.supplierId || '')
+    setOwnerId(item?.ownerId || '')
     // Companies already used as a supplier first, then every other company:
     // a company has no "supplier" type, so clients' companies are in the
     // list too — kept apart, under Other companies.
@@ -806,13 +825,16 @@ function ChildDialog({ open, kind, meta, job, item, fields, title, onClose, onDo
         const values = checkLinks(meta, kind, valuesNow)
         try {
           const newSupplier = kind === 'order' && supplierId && supplierId !== (item?.supplierId || '') ? supplierId : null
+          const ownerChanged = kind === 'order' && ownerId !== (item?.ownerId || '')
           if (item) {
             const changed = Object.fromEntries(Object.entries(values).filter(([k, v]) => String(v ?? '') !== String(item.facts?.[k] ?? '')))
-            if (Object.keys(changed).length || newSupplier) await opsAPI.updateChild(item.id, { props: changed, ...(newSupplier ? { supplierId: newSupplier } : {}) })
+            if (Object.keys(changed).length || newSupplier || ownerChanged) {
+              await opsAPI.updateChild(item.id, { props: changed, ...(newSupplier ? { supplierId: newSupplier } : {}), ...(ownerChanged ? { ownerId } : {}) })
+            }
             onDone('Saved')
           } else {
             const props = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== '' && v != null))
-            await opsAPI.addChild(job.id, PATHS[kind], props, newSupplier ? { supplierId: newSupplier } : {})
+            await opsAPI.addChild(job.id, PATHS[kind], props, { ...(newSupplier ? { supplierId: newSupplier } : {}), ...(kind === 'order' && ownerId ? { ownerId } : {}) })
             onDone('Added')
           }
         } catch (e) { throw new Error(errText(e)) }
@@ -823,6 +845,12 @@ function ChildDialog({ open, kind, meta, job, item, fields, title, onClose, onDo
           <Label text="Supplier">
             <OpsSelect value={supplierId} onChange={setSupplierId} width="100%" ariaLabel="Supplier"
               options={supplierOptions(suppliers, item)} />
+          </Label>
+        )}
+        {kind === 'order' && (
+          <Label text="Owner">
+            <OpsSelect value={ownerId} onChange={setOwnerId} width="100%" ariaLabel="Owner"
+              options={ownerOptions(meta?.users, item)} />
           </Label>
         )}
         {fields.map((k) => {

@@ -22,6 +22,9 @@ const asText = (v) => (v == null ? null : (Array.isArray(v) ? v.join(', ') : Str
 const firstValue = (v) => (Array.isArray(v) ? v[0] : v);
 
 /** A GHL record → an ops_records row. Pure. */
+/** Where a record's Owner (GHL user ids) is kept in its props. */
+export const OWNER_KEY = '__owner';
+
 export function rowFromRecord(kind, rec, schema) {
   const spec = KINDS[kind];
   const p = rec.properties || {};
@@ -34,7 +37,8 @@ export function rowFromRecord(kind, rec, schema) {
     stage: spec.stage ? asText(firstValue(p[spec.stage])) : null,
     parent_kind: spec.child ? parentKindOf(firstValue(p.parent_type), parentOptions) : null,
     parent_number: spec.child ? asText(p.parent_number) : null,
-    props: p,
+    // GHL's record Owner rides in props under a key no field can have.
+    props: Array.isArray(rec.owner) ? { ...p, [OWNER_KEY]: rec.owner } : p,
     ghl_created_at: rec.createdAt || null,
     ghl_updated_at: rec.updatedAt || null
   };
@@ -49,7 +53,9 @@ export async function upsertRecord(client, locationId, kind, rec, schema) {
      ON CONFLICT (location_id, record_id) DO UPDATE SET
        kind = EXCLUDED.kind, object_key = EXCLUDED.object_key, number = EXCLUDED.number,
        stage = EXCLUDED.stage, parent_kind = EXCLUDED.parent_kind, parent_number = EXCLUDED.parent_number,
-       props = EXCLUDED.props,
+       -- A copy that does not say who the owner is keeps the one we had.
+       props = CASE WHEN EXCLUDED.props ? '__owner' OR NOT (ops_records.props ? '__owner') THEN EXCLUDED.props
+                    ELSE EXCLUDED.props || jsonb_build_object('__owner', ops_records.props->'__owner') END,
        ghl_created_at = COALESCE(EXCLUDED.ghl_created_at, ops_records.ghl_created_at),
        ghl_updated_at = COALESCE(EXCLUDED.ghl_updated_at, ops_records.ghl_updated_at),
        synced_at = now(), deleted_at = NULL

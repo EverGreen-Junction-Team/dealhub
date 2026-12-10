@@ -59,7 +59,7 @@ import { allDayDays } from '../services/opsOrderEvents.js';
 import { ghlRequest } from '../services/ghlClient.js';
 import { namesFor } from './audit.js';
 import {
-  listRecords, getRow, upsertRecord, markDeleted, relationsOf, upsertRelation, deleteRelationRow, findByNumber
+  listRecords, getRow, upsertRecord, markDeleted, relationsOf, upsertRelation, deleteRelationRow, findByNumber, OWNER_KEY
 } from '../services/opsStore.js';
 
 export const operationsRouter = express.Router();
@@ -613,6 +613,19 @@ async function appointmentsFor(locationId, number) {
   });
 }
 
+/** An order line's owner as the job page shows it: the user id, or null. Pure. */
+export const ownerIdOf = (props) => (Array.isArray(props?.[OWNER_KEY]) && props[OWNER_KEY][0]) || null;
+
+/** The owner a save asks for, as GHL takes it: [userId], or [] for nobody. A user of this sub-account only. */
+async function ownerFor(locationId, ownerId) {
+  if (ownerId == null) return undefined;
+  const id = String(ownerId).trim();
+  if (!id) return [];
+  const users = await subAccountUsers(locationId);
+  if (!users.some((u) => u.id === id)) throw new OpsError('That person is not a user of this sub-account', 400, 'ownerId');
+  return [id];
+}
+
 function shapeChild(ctx, row) {
   const kind = row.kind;
   const schema = ctx.schemas[kind];
@@ -625,7 +638,7 @@ function shapeChild(ctx, row) {
   }
   if (kind === 'order') {
     const status = labelOf(schema, 'order_status', p.order_status);
-    return { ...base, item: p.item || 'Order line', supplier: ctx.supplierOf(row), supplierId: ctx.linksOf.get(row.record_id)?.companies?.[0]?.id || null, status, state: orderState(status), deliverTo: labelOf(schema, 'deliver_to', p.deliver_to) };
+    return { ...base, item: p.item || 'Order line', ownerId: ownerIdOf(p), supplier: ctx.supplierOf(row), supplierId: ctx.linksOf.get(row.record_id)?.companies?.[0]?.id || null, status, state: orderState(status), deliverTo: labelOf(schema, 'deliver_to', p.deliver_to) };
   }
   if (kind === 'note') {
     return { ...base, title: p.note_title || 'Note', type: labelOf(schema, 'note_type', p.note_type), by: labelOf(schema, 'written_by', p.written_by), date: facts.note_date };
@@ -923,9 +936,14 @@ async function loadRow(locationId, id) {
  * is exactly what we sent, laid over the copy we had; the webhook still
  * re-reads the true record afterwards.
  */
-async function writeThrough(locationId, install, schemas, row, props) {
-  await updateRecord(install, row.object_key, row.record_id, props);
-  const rec = { id: row.record_id, properties: { ...row.props, ...props }, createdAt: null, updatedAt: new Date().toISOString() };
+async function writeThrough(locationId, install, schemas, row, props, { owner } = {}) {
+  const back = await updateRecord(install, row.object_key, row.record_id, props, { owner });
+  // The record's Owner is not a field; if the CRM answers with a different
+  // one, it did not take it — say so rather than show an owner it lacks.
+  if (owner && back?.owner && back.owner.join() !== owner.join()) {
+    throw new OpsError('Your CRM did not take the owner. Try again, or set it on the record in the CRM.', 502, 'ownerId');
+  }
+  const rec = { id: row.record_id, properties: { ...row.props, ...props }, ...(owner ? { owner } : {}), createdAt: null, updatedAt: new Date().toISOString() };
   return withTenant(locationId, (client) => upsertRecord(client, locationId, row.kind, rec, schemas[row.kind]));
 }
 
@@ -966,10 +984,13 @@ async function link(locationId, install, assoc, selfRow, otherId) {
 }
 
 /** Create a child record in GHL, link it to its job, copy it. */
-async function createChildRecord(locationId, install, schemas, jobRow, kind, props) {
-  const rec = await createRecord(install, KINDS[kind].objectKey, props);
+async function createChildRecord(locationId, install, schemas, jobRow, kind, props, { owner } = {}) {
+  const rec = await createRecord(install, KINDS[kind].objectKey, props, { owner });
   if (!rec?.id) throw new OpsError('Your CRM did not return the new record', 502);
-  const row = await withTenant(locationId, (client) => upsertRecord(client, locationId, kind, { ...rec, properties: { ...props, ...rec.properties } }, schemas[kind]));
+  if (owner?.length && rec.owner && rec.owner.join() !== owner.join()) {
+    logger.warn({ kind, recordId: rec.id, sent: owner, got: rec.owner }, 'ops: CRM did not take the owner on create');
+  }
+  const row = await withTenant(locationId, (client) => upsertRecord(client, locationId, kind, { ...rec, ...(owner && !rec.owner ? { owner } : {}), properties: { ...props, ...rec.properties } }, schemas[kind]));
   const assoc = associationBetween(schemas[kind], KINDS[kind].objectKey, jobRow.object_key);
   if (!assoc) {
     logger.warn({ kind, job: jobRow.object_key }, 'ops: no association defined between child and job — filed by parent number only');
@@ -1463,13 +1484,14 @@ operationsRouter.post('/jobs/:id/:childPath(tasks|notes|orders|time)', async (re
     if (pt) props.parent_type = pt;
     if (kind === 'task' && !props.status && todoStatusKey(schema)) props.status = todoStatusKey(schema);
     const install = await installFor(req.locationId);
-    const row = await createChildRecord(req.locationId, install, schemas, job, kind, props);
+    const owner = kind === 'order' ? await ownerFor(req.locationId, req.body?.ownerId) : undefined;
+    const row = await createChildRecord(req.locationId, install, schemas, job, kind, props, { owner: owner?.length ? owner : undefined });
     if (kind === 'order' && req.body?.supplierId) {
       try { await setSupplier(req.locationId, install, schemas, row, String(req.body.supplierId)); } catch (err) { logger.warn({ err }, 'ops: supplier link failed'); }
     }
     // A dated order line goes on the Orders calendar, if one is picked.
     if (kind === 'order') syncOrderCalendar(req.locationId, { orderIds: [row.record_id] });
-    describeAudit(res, { entityType: auditType(kind), entityId: row.record_id, action: `${auditType(kind)}.create`, detail: { job: job.number, sent: props, supplierId: req.body?.supplierId || null } });
+    describeAudit(res, { entityType: auditType(kind), entityId: row.record_id, action: `${auditType(kind)}.create`, detail: { job: job.number, sent: props, supplierId: req.body?.supplierId || null, ownerId: owner?.[0] || null } });
     res.status(201).json({ id: row.record_id });
   } catch (err) { sendError(res, next, err, `POST /api/ops/jobs/:id/${req.params.childPath}`, { locationId: req.locationId }); }
 });
@@ -1542,14 +1564,16 @@ operationsRouter.patch('/children/:childId', async (req, res, next) => {
       patch.completed_date = req.body.done ? today() : null;
     }
     const supplierId = row.kind === 'order' && req.body?.supplierId ? String(req.body.supplierId) : null;
+    // An order line's owner: GHL's record Owner ('' = nobody).
+    const owner = row.kind === 'order' && req.body?.ownerId !== undefined ? await ownerFor(req.locationId, req.body.ownerId) : undefined;
     const install = await installFor(req.locationId);
-    // Only the supplier changing is a save too (it is a link, not a field).
+    // Only the supplier or the owner changing is a save too (neither is a field).
     await addPeopleOptions(req.locationId, schemas[row.kind], row.kind, patch);
-    const props = Object.keys(patch).length || !supplierId ? buildProps(schemas[row.kind], CHILD_FIELDS[row.kind], patch) : null;
+    const props = Object.keys(patch).length || !(supplierId || owner) ? buildProps(schemas[row.kind], CHILD_FIELDS[row.kind], patch) : {};
     const t = auditType(row.kind);
     const ticked = row.kind === 'task' && typeof req.body?.done === 'boolean';
-    describeAudit(res, { entityType: t, entityId: row.record_id, action: ticked ? `${t}.${req.body.done ? 'done' : 'reopen'}` : `${t}.update`, detail: { job: row.parent_number || null, title: nameOf(row), changed: changeSet(row.props, props || {}), supplierId } });
-    const updated = props ? await writeThrough(req.locationId, install, schemas, row, props) : row;
+    describeAudit(res, { entityType: t, entityId: row.record_id, action: ticked ? `${t}.${req.body.done ? 'done' : 'reopen'}` : `${t}.update`, detail: { job: row.parent_number || null, title: nameOf(row), changed: changeSet(row.props, props || {}), supplierId, ...(owner ? { ownerId: owner[0] || null, ownerWas: ownerIdOf(row.props) } : {}) } });
+    const updated = Object.keys(props).length || owner ? await writeThrough(req.locationId, install, schemas, row, props, { owner }) : row;
     if (supplierId) await setSupplier(req.locationId, install, schemas, row, supplierId);
     if (row.kind === 'order') syncOrderCalendar(req.locationId, { orderIds: [row.record_id] });
     let advanced = null;

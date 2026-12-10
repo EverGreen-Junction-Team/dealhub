@@ -12,6 +12,7 @@ import {
 } from '../../utils/calendarTime'
 import { offsetY } from './pointer'
 import { Popover } from 'antd'
+import BookingMenu from './BookingMenu'
 import AppointmentDetail from './AppointmentDetail'
 
 // The day and week views — the shape everybody already knows from Google
@@ -431,6 +432,8 @@ export default function TimeGrid({
                         {inZone(a.endsAt, zone).format('ddd D MMM HH:mm')}
                       </span>
                       {span.clippedEnd && <span aria-hidden style={{ marginLeft: 'auto' }}>→</span>}
+                      <BookingMenu appointment={a._whole || a} busy={busyIds?.has((a._whole || a).id)}
+                        onSetStatus={onSetStatus} onOpenLinks={onOpenLinks} onReschedule={onReschedule} />
                     </button>
                   </Popover>
                 </div>
@@ -739,6 +742,8 @@ export default function TimeGrid({
                   Daily, {inZone(a.startsAt, zone).format('ddd D MMM')} → {inZone(a.endsAt, zone).format('ddd D MMM')}
                 </span>
                 {clippedEnd && <span aria-hidden style={{ marginLeft: 'auto' }}>→</span>}
+                <BookingMenu appointment={a._whole || a} busy={busyIds?.has((a._whole || a).id)}
+                  onSetStatus={onSetStatus} onOpenLinks={onOpenLinks} onReschedule={onReschedule} />
               </button>
             </Popover>
           )

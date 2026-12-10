@@ -354,3 +354,21 @@ test('Reschedule: a form for the day, start, length and person, sent like a drag
   const tab = readFileSync(new URL('../../tabs/CalendarTab.jsx', import.meta.url), 'utf8')
   assert.match(tab, /onSave=\{handleMove\}/)
 })
+
+// Blakes, 10 Dec: "I cannot edit a all day event". All-day bars had a hover
+// card only — no Reschedule, no Cancel. They now carry the ⋯ menu.
+test('all-day bars carry the booking menu: reschedule, cancel, link', () => {
+  const src = readFileSync(new URL('../BookingMenu.jsx', import.meta.url), 'utf8')
+  assert.match(src, /key: 'reschedule', label: 'Reschedule…'/)
+  assert.match(src, /key: 'cancelled', label: 'Cancel this appointment'/)
+  assert.match(src, /if \(!a \|\| a\.kind === 'blocked'\) return \[\]/)
+  for (const f of ['TimeGrid.jsx', 'ResourceBoard.jsx', 'MonthGrid.jsx']) {
+    const g = readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
+    assert.match(g, /<BookingMenu appointment=/, `${f} draws the menu on its bars`)
+    assert.match(g, /onReschedule=\{onReschedule\}/, f)
+  }
+  const tab = readFileSync(new URL('../../tabs/CalendarTab.jsx', import.meta.url), 'utf8')
+  const month = tab.slice(tab.indexOf('<MonthGrid'), tab.indexOf('/>', tab.indexOf('<MonthGrid')))
+  assert.match(month, /onReschedule=\{setRescheduling\}/)
+  assert.match(month, /onSetStatus=\{handleSetStatus\}/)
+})

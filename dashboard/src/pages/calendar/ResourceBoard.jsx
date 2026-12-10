@@ -13,6 +13,7 @@ import {
 } from '../../utils/calendarTime'
 import { offsetY } from './pointer'
 import { Popover } from 'antd'
+import BookingMenu from './BookingMenu'
 import AppointmentDetail from './AppointmentDetail'
 
 // The board: a column per person, read down the day.
@@ -461,6 +462,8 @@ export default function ResourceBoard({
                           <span style={{ color: 'var(--text-muted)' }}>
                             {` · until ${inZone(a.endsAt, zone).format('ddd D')}`}
                           </span>
+                          <BookingMenu appointment={a} busy={busyIds?.has(a.id)} style={{ float: 'right', marginTop: 0 }}
+                            onSetStatus={onSetStatus} onOpenLinks={onOpenLinks} onReschedule={onReschedule} />
                         </button>
                       </Popover>
                     ))}

@@ -3,6 +3,7 @@ import { Popover } from 'antd'
 import { CloseOutlined } from '@ant-design/icons'
 import AppointmentDetail from './AppointmentDetail'
 import { CalendarJobsContext } from './CalendarJobsContext'
+import BookingMenu from './BookingMenu'
 import { monthWeeks, groupByDay, movePatch, isLong, longSpan, longDayLabel, isMonthBar, weekBars } from './boardLayout'
 import { addDays, daysBetween } from './visitTimes'
 import { colourOfAppointment, BLOCKED_HATCH, hasCalendarColour } from './calendarColours'
@@ -48,6 +49,8 @@ export default function MonthGrid({
   // Map(calendarId → colour): each chip is its calendar's colour.
   calendarColours = null,
   onOpenDeal, onMove, onBookAt, onOpenDay, busyIds,
+  // The ⋯ menu on an all-day bar (BookingMenu): reschedule, cancel, link.
+  onSetStatus, onOpenLinks, onReschedule,
   // The slot the open booking card is aiming at. A month cell has no
   // vertical position to place it at, so it is a chip at the top of the
   // day rather than a block — which is also where it would sit once
@@ -165,6 +168,9 @@ export default function MonthGrid({
               busy={busyIds?.has(b.appointment.id)}
               accent={colourOfAppointment(calendarColours, b.appointment)}
               onOpenDeal={onOpenDeal}
+              onSetStatus={onSetStatus}
+              onOpenLinks={onOpenLinks}
+              onReschedule={onReschedule}
               // A bar lies over the cells: a drag let go on one lands on
               // the day under the pointer, as it would on the cell.
               onDragOverDay={(day) => { if (hover !== day) setHover(day) }}
@@ -514,7 +520,7 @@ function MonthChip({ appointment: a, day, zone, busy, onOpenDeal, onDragStart, a
 // One multi-day booking as a bar across its days in a week row (James,
 // 9 Dec). Looks and behaves as a chip does — hover for the detail, click for
 // the job or deal, drag to move — but spans the days it covers.
-function MonthBar({ bar, week, zone, busy, accent, onOpenDeal, onDragStart, onDragOverDay, onDropDay }) {
+function MonthBar({ bar, week, zone, busy, accent, onOpenDeal, onDragStart, onDragOverDay, onDropDay, onSetStatus, onOpenLinks, onReschedule }) {
   const a = bar.appointment
   const jobsCtx = useContext(CalendarJobsContext)
   const install = Boolean(jobsCtx?.install)
@@ -596,6 +602,8 @@ function MonthBar({ bar, week, zone, busy, accent, onOpenDeal, onDragStart, onDr
         )}
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', flex: 1 }}>{label}</span>
         {bar.clippedEnd && <span aria-hidden style={{ flex: 'none' }}>→</span>}
+        <BookingMenu appointment={a} busy={busy} style={{ marginLeft: 0 }}
+          onSetStatus={onSetStatus} onOpenLinks={onOpenLinks} onReschedule={onReschedule} />
       </div>
     </Popover>
   )

@@ -1023,6 +1023,9 @@ export default function CalendarTab({
           busyIds={busyIds}
           onOpenDeal={onOpenDeal}
           onMove={handleMove}
+          onSetStatus={handleSetStatus}
+          onOpenLinks={setLinksFor}
+          onReschedule={setRescheduling}
           onBookAt={setBooking}
           // "+N more" opens the day's full list over the cell (MonthGrid's
           // DayList); the date at the top of that list drops into the day

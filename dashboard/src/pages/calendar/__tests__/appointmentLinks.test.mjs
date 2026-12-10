@@ -31,7 +31,8 @@ test('both grids pass the handler through to the card', () => {
     assert.match(src, /onReschedule=\{onReschedule\}/)
     assert.match(src, /onOpenLinks=\{onOpenLinks\}/)
   }
-  assert.equal((tab.match(/onOpenLinks=\{setLinksFor\}/g) || []).length, 2)
+  // Week/day, people and — for its all-day bars' ⋯ menu — month (10 Dec).
+  assert.equal((tab.match(/onOpenLinks=\{setLinksFor\}/g) || []).length, 3)
 })
 
 test("the deal picker searches only this customer's deals", () => {

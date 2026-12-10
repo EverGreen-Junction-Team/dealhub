@@ -99,6 +99,9 @@ export default function AppointmentDetail({
   const jobsCtx = useContext(CalendarJobsContext)
   const job = !isBlocked && jobsCtx?.install ? jobsCtx.jobOf(a) : null
   const visit = !isBlocked && jobsCtx?.install ? visitTypeOf(a.title, job) : null
+  // Its project or remedial, as a button — a delivery's too (10 Dec). Read
+  // from the title, on any calendar shown with Operations Hub jobs.
+  const openJob = jobsCtx?.onOpenJob ? jobsCtx.jobOf(a) : null
 
   return (
     <div style={{ width: DETAIL_WIDTH, maxWidth: '80vw', display: 'grid', gap: 'var(--space-3)' }}>
@@ -233,7 +236,23 @@ export default function AppointmentDetail({
         )}
       </div>
 
-      {!isBlocked && a.dealId && (
+      {openJob && (
+        <button
+          type="button"
+          className="pp-btn"
+          onClick={(e) => { e.stopPropagation(); jobsCtx.onOpenJob(openJob) }}
+          style={{
+            justifySelf: 'start', padding: '4px 12px', borderRadius: 'var(--radius-sm)',
+            border: '1px solid var(--border-strong)', background: 'var(--surface-card)',
+            color: 'var(--text-heading)', fontSize: 'var(--text-sm)', fontWeight: 'var(--weight-semibold)',
+            cursor: 'pointer'
+          }}
+        >
+          Open {openJob.kind === 'remedial' ? 'remedial' : 'project'} {openJob.number}
+        </button>
+      )}
+
+      {!isBlocked && a.dealId && !jobsCtx?.install && (
         <div
           style={{
             paddingTop: 'var(--space-2)',

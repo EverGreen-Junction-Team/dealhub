@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Segmented, Button, Modal } from 'antd'
+import { Segmented, Button, Modal, Select } from 'antd'
 import dayjs from 'dayjs'
 import { LeftOutlined, RightOutlined } from '@ant-design/icons'
 import ResourceBoard from '../calendar/ResourceBoard'
@@ -189,6 +189,11 @@ export default function CalendarTab({
   // Only the People board uses this — 1 or 3 columns of people.
   const [days, setDays] = useTabState(stateKey, 'days', 1)
   const [kind, setKind] = useTabState(stateKey, 'kind', 'all')
+  // WHICH JOBS, with Operations Hub jobs on: all, projects only, remedials
+  // only, or one job ('job:<id>'). Read from each booking's title, so a
+  // delivery (blocked time titled "R-J000008-02 · Delivery") follows its
+  // job too (10 Dec).
+  const [jobFilter, setJobFilter] = useTabState(stateKey, 'jobFilter', null)
   // WHO IS TICKED. null means everyone, which is not the same as [] meaning
   // nobody — see CalendarSidebar. Replaces a single-select "Everyone / one
   // person" dropdown that could not express "the two surveyors, not the
@@ -687,9 +692,11 @@ export default function CalendarTab({
     const known = new Set(calendars.map((c) => c.id))
 
     const byVisit = install && visitFilter ? new Set(visitFilter) : null
+    const byJob = withJobs && jobFilter ? jobFilter : null
 
-    if (!byPerson && !byCalendar && !byVisit) return data.appointments
+    if (!byPerson && !byCalendar && !byVisit && !byJob) return data.appointments
     return data.appointments.filter((a) => {
+      if (byJob && !matchesJobFilter(jobForTitle(a.title, jobIdx), byJob)) return false
       if (byPerson && !byPerson.has(a.assignedUserId || UNASSIGNED)) return false
       if (byVisit && a.kind !== 'blocked' && !byVisit.has(visitTypeOf(a.title, jobForTitle(a.title, jobIdx)).key)) return false
       // Its own calendar, or its person's Personal one — so unticking
@@ -698,7 +705,7 @@ export default function CalendarTab({
       if (byCalendar && cal && known.has(cal) && !byCalendar.has(cal)) return false
       return true
     })
-  }, [data.appointments, people, selectedCalendars, calendars, calendarColours, install, visitFilter, jobIdx])
+  }, [data.appointments, people, selectedCalendars, calendars, calendarColours, install, visitFilter, jobIdx, withJobs, jobFilter])
 
   // The People board's columns follow the ticks too, or you would untick
   // somebody and still be looking at their empty lane.
@@ -872,6 +879,20 @@ export default function CalendarTab({
 
           <Segmented value={kind} onChange={setKind} options={KIND_OPTIONS} />
 
+          {withJobs && (
+            <Select
+              value={jobFilter || 'all'}
+              onChange={(v) => setJobFilter(v === 'all' ? null : v)}
+              aria-label="Show jobs"
+              showSearch
+              optionFilterProp="label"
+              popupClassName="pp-menu"
+              popupMatchSelectWidth={false}
+              style={{ width: 170, flex: 'none' }}
+              options={jobFilterOptions(jobs)}
+            />
+          )}
+
           {/* Only the People board has a span to choose, or empty columns
               worth hiding — the other views are named after their span and
               have no per-person columns at all. */}
@@ -985,6 +1006,9 @@ export default function CalendarTab({
             } else if (people != null || selectedCalendars != null) {
               why = 'Nothing for the people and calendars ticked, in this period.'
               fix = () => { setPeople(null); setSelectedCalendars(null) }
+            } else if (jobFilter) {
+              why = 'Nothing for the job filter in this period.'
+              fix = () => setJobFilter(null)
             } else if (kind === 'blocked') {
               why = 'No blocked time in this period.'
               fix = () => setKind('all')
@@ -1266,3 +1290,25 @@ const REFRESH_CSS = `
   }
 }
 `
+
+/** Does a booking's job (or null) pass the job filter? Pure. */
+export function matchesJobFilter(job, filter) {
+  if (!filter) return true
+  if (!job) return false
+  if (filter === 'project' || filter === 'remedial') return job.kind === filter
+  if (filter.startsWith('job:')) return job.id === filter.slice(4)
+  return true
+}
+
+/** The job filter's choices: all, projects, remedials, then each job. Pure. */
+export function jobFilterOptions(jobs) {
+  const byNumber = (x, y) => String(x.number).localeCompare(String(y.number))
+  const one = (j) => ({ value: `job:${j.id}`, label: [j.number, j.name].filter(Boolean).join(' · ') })
+  return [
+    { value: 'all', label: 'All jobs' },
+    { value: 'project', label: 'Projects only' },
+    { value: 'remedial', label: 'Remedials only' },
+    ...(jobs.some((j) => j.kind === 'project') ? [{ label: 'Projects', options: jobs.filter((j) => j.kind === 'project').sort(byNumber).map(one) }] : []),
+    ...(jobs.some((j) => j.kind === 'remedial') ? [{ label: 'Remedials', options: jobs.filter((j) => j.kind === 'remedial').sort(byNumber).map(one) }] : [])
+  ]
+}

@@ -392,3 +392,27 @@ test('install schedule: a click on a booking edits it', () => {
   assert.match(edit, /Who is going/)
   assert.match(edit, /How long/)
 })
+
+// 10 Dec: the hover card has a button to open the booking's project or
+// remedial (a delivery's too), and the calendar filters by job.
+test('hover card opens the job; the calendar filters by project, remedial or one job', () => {
+  const detail = readFileSync(new URL('../AppointmentDetail.jsx', import.meta.url), 'utf8')
+  assert.match(detail, /const openJob = jobsCtx\?\.onOpenJob \? jobsCtx\.jobOf\(a\) : null/)
+  assert.match(detail, /Open \{openJob\.kind === 'remedial' \? 'remedial' : 'project'\} \{openJob\.number\}/)
+  const tab = readFileSync(new URL('../../tabs/CalendarTab.jsx', import.meta.url), 'utf8')
+  assert.match(tab, /if \(byJob && !matchesJobFilter\(jobForTitle\(a\.title, jobIdx\), byJob\)\) return false/)
+  assert.match(tab, /useTabState\(stateKey, 'jobFilter', null\)/)
+  // The rule itself, lifted out of the file (it imports React otherwise).
+  const fn = tab.slice(tab.indexOf('export function matchesJobFilter'), tab.indexOf('/** The job filter'))
+  const matchesJobFilter = new Function(`${fn.replace('export ', '')}; return matchesJobFilter`)()
+  const p = { id: 'p1', kind: 'project' }
+  const r = { id: 'r1', kind: 'remedial' }
+  assert.equal(matchesJobFilter(p, null), true)
+  assert.equal(matchesJobFilter(null, null), true)
+  assert.equal(matchesJobFilter(null, 'project'), false)
+  assert.equal(matchesJobFilter(p, 'project'), true)
+  assert.equal(matchesJobFilter(r, 'project'), false)
+  assert.equal(matchesJobFilter(r, 'remedial'), true)
+  assert.equal(matchesJobFilter(r, 'job:r1'), true)
+  assert.equal(matchesJobFilter(p, 'job:r1'), false)
+})

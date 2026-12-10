@@ -3,7 +3,7 @@ import { opsAPI } from '../../api/operations'
 import { businessesAPI } from '../../api/businesses'
 import {
   Card, Tone, Tick, confirmDone, opsConfirm, Empty, Chips, Dialog, Label, FieldInput, fieldOf, showValue,
-  fmtDM, fmtDay, fmtMoney, fmtHours, todayIso, orderTone, orderLineTone, datesIn, errText, OpsSelect, OpsDate, fieldLabel, isLinkField, webLink, checkLinks, personName, isPlaceholder
+  fmtDM, fmtDay, fmtTime, fmtMoney, fmtHours, todayIso, orderTone, orderLineTone, datesIn, errText, OpsSelect, OpsDate, fieldLabel, isLinkField, webLink, checkLinks, personName, isPlaceholder
 } from './opsKit'
 import { NewTaskDialog, EditTaskDialog } from './TasksPage'
 import { CompanyPicker } from './OpsDialogs'
@@ -446,26 +446,62 @@ export function ScheduleTab({ d, job, kind, onBook }) {
   // own date fields, made this a list of everything with a date in it —
   // needed-by dates read as deliveries, services as "delivery". Deliveries
   // are on Orders & deliveries, the job's dates under Key dates.
+  // Each booking with what the calendar knows about it (10 Dec): when, who
+  // is going, the customer and how to reach them, the address and the note.
   const rows = useMemo(() => {
     const list = []
     // Each booking's own status: a cancelled one says Cancelled (ticket, 9 Dec).
     for (const a of d.appointments) {
       const st = visitRowStatus(a)
-      if (st) list.push({ what: a.title, who: a.who || '–', date: a.startsAt, ...st })
+      if (st) list.push({ ...a, ...st })
     }
-    return list.sort((x, y) => String(x.date).localeCompare(String(y.date)))
+    return list.sort((x, y) => String(x.startsAt).localeCompare(String(y.startsAt)))
   }, [d])
+  const cols = 'minmax(0,1.3fr) minmax(0,1.1fr) minmax(0,0.8fr) minmax(0,1.5fr) 110px'
   return (
     <Card title={kind === 'project' ? 'Milestones' : 'Schedule for this remedial'} actions={<button className="ib" onClick={() => onBook?.({ ...job, client: d.people.contacts[0] || null }, kind === 'remedial' ? 'Fitter visit' : null)}>Book a visit</button>}>
       <p className="sub">Every calendar booking for {d.job.number}, in date order: the bookings whose title carries {d.job.number}.</p>
-      <div className="row rh" style={{ gridTemplateColumns: '1.6fr 1fr 130px 150px' }}><span>What</span><span>Who</span><span>Date</span><span>Status</span></div>
-      {rows.length === 0 ? <Empty>Nothing booked in the calendar yet.</Empty> : rows.map((r, i) => (
-        <div key={i} className="row" style={{ gridTemplateColumns: '1.6fr 1fr 130px 150px' }}>
-          <span>{r.what}</span><span>{r.who}</span><span>{fmtDay(r.date)}</span><Tone tone={r.tone}>{r.status}</Tone>
+      <div className="scroll">
+        <div style={{ minWidth: 820 }}>
+          <div className="row rh" style={{ gridTemplateColumns: cols }}><span>What</span><span>When</span><span>Who is going</span><span>Customer</span><span>Status</span></div>
+          {rows.length === 0 ? <Empty>Nothing booked in the calendar yet.</Empty> : rows.map((r) => (
+            <div key={r.id} className="row" style={{ gridTemplateColumns: cols, alignItems: 'start' }}>
+              <span>
+                <b>{r.title || 'Booking'}</b>
+                {r.address && <span className="muted" style={{ display: 'block' }}>{r.address}</span>}
+                {r.notes && <span className="muted" style={{ display: 'block', whiteSpace: 'pre-wrap' }}>Note: {r.notes}</span>}
+              </span>
+              <span>{bookingWhen(r)}</span>
+              <span>{r.who || 'Unassigned'}</span>
+              <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                {r.customer ? (
+                  <>
+                    {r.customer.name || 'Unnamed contact'}
+                    {r.customer.email && <span style={{ display: 'block' }}><a href={`mailto:${r.customer.email}`}>{r.customer.email}</a></span>}
+                    {r.customer.phone && <span className="muted" style={{ display: 'block' }}>{r.customer.phone}</span>}
+                  </>
+                ) : '–'}
+              </span>
+              <Tone tone={r.tone}>{r.status}</Tone>
+            </div>
+          ))}
         </div>
-      ))}
+      </div>
     </Card>
   )
+}
+
+/** A booking's when, as Milestones says it: "Thu 10 Dec · 14:00–14:30", or its days when all day. Pure. */
+export function bookingWhen(a) {
+  if (a.allDay && a.firstDay) {
+    return a.lastDay && a.lastDay !== a.firstDay ? `${fmtDay(a.firstDay)} – ${fmtDay(a.lastDay)} · All day` : `${fmtDay(a.firstDay)} · All day`
+  }
+  if (!a.startsAt) return '–'
+  const sameDay = a.endsAt && fmtDay(a.endsAt) === fmtDay(a.startsAt)
+  if (!a.endsAt) return `${fmtDay(a.startsAt)} · ${fmtTime(a.startsAt)}`
+  return sameDay
+    ? `${fmtDay(a.startsAt)} · ${fmtTime(a.startsAt)}–${fmtTime(a.endsAt)}`
+    : `${fmtDay(a.startsAt)} ${fmtTime(a.startsAt)} – ${fmtDay(a.endsAt)} ${fmtTime(a.endsAt)}`
 }
 
 // ── Money & time / Cost & time (s10 / s19) ───────────────────────────

@@ -383,3 +383,14 @@ test('Milestones lists calendar bookings only', async () => {
   assert.doesNotMatch(tab, /d\.orders/)
   assert.doesNotMatch(tab, /FIELD_SETS\[kind\]\.dates/)
 })
+
+test('Milestones rows show when, who, customer email and phone, address and note', async () => {
+  const { readFileSync } = await import('node:fs')
+  const src = readFileSync(new URL('../JobTabs.jsx', import.meta.url), 'utf8')
+  const tab = src.slice(src.indexOf('export function ScheduleTab'), src.indexOf('// ── Money & time'))
+  assert.match(tab, /<span>When<\/span><span>Who is going<\/span><span>Customer<\/span>/)
+  assert.match(tab, /href=\{`mailto:\$\{r\.customer\.email\}`\}/)
+  assert.match(tab, /r\.customer\.phone/)
+  assert.match(tab, /Note: \{r\.notes\}/)
+  assert.match(tab, /· All day/)
+})

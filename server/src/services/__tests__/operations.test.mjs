@@ -716,3 +716,20 @@ test('the sub-account\'s own Contact Type is offered and shown as the role', asy
   const ops = readFileSync(new URL('../../routes/operations.js', import.meta.url), 'utf8');
   assert.match(ops, /role: roleText\(c\.type_field\) \|\| c\.contact_type \|\| null/);
 });
+
+// 10 Dec: Milestones shows each booking's calendar details — the customer
+// and how to reach them, all-day days, the address and the note.
+test('a job booking carries its customer, days, address and note', async () => {
+  const { shapeBooking } = await import('../../routes/operations.js');
+  const b = shapeBooking({ appointment_id: 'a1', title: 'J000002 · 1st fix', starts_at: '2026-12-10T14:00:00Z', ends_at: '2026-12-10T14:30:00Z',
+    assigned_user_name: 'James .Co', appointment_status: 'confirmed', address: '4 Holland Park', notes: '  side gate ', contact_id: 'c1',
+    first_name: 'Laura', last_name: 'Bell (test)', email: 'laura.bell.test@example.com', phone: '+447700900123' });
+  assert.deepEqual(b.customer, { id: 'c1', name: 'Laura Bell (test)', email: 'laura.bell.test@example.com', phone: '+447700900123' });
+  assert.equal(b.notes, 'side gate');
+  assert.equal(b.allDay, undefined);
+  const all = shapeBooking({ appointment_id: 'a2', starts_at: '2026-12-28T00:00:00Z', ends_at: '2026-12-30T00:00:00Z', contact_id: null });
+  assert.equal(all.allDay, true);
+  assert.equal(all.firstDay, '2026-12-28');
+  assert.equal(all.lastDay, '2026-12-29');
+  assert.equal(all.customer, null);
+});

@@ -579,14 +579,34 @@ operationsRouter.get('/jobs', async (req, res, next) => {
 
 // ── One job (s6–s13, s15–s22) ────────────────────────────────────────
 
+/**
+ * A job's booking as Milestones shows it (10 Dec: "we need calendar info like
+ * customer email"): when (all-day days when it is one), who is going, the
+ * customer and how to reach them, the address and the internal note. Pure.
+ */
+export function shapeBooking(a) {
+  const name = [a.first_name, a.last_name].filter(Boolean).join(' ').trim();
+  return {
+    id: a.appointment_id, title: a.title, startsAt: a.starts_at, endsAt: a.ends_at,
+    ...(allDayDays(a.starts_at, a.ends_at) || {}),
+    who: a.assigned_user_name, status: a.appointment_status,
+    customer: a.contact_id ? { id: a.contact_id, name: name || null, email: a.email || null, phone: a.phone || null } : null,
+    address: a.address || null,
+    notes: a.notes && String(a.notes).trim() ? String(a.notes).trim() : null
+  };
+}
+
 async function appointmentsFor(locationId, number) {
   if (!number) return [];
   return withTenant(locationId, async (client) => {
     const { rows } = await client.query(
-      `SELECT appointment_id, title, starts_at, ends_at, assigned_user_name, appointment_status
-         FROM appointments
-        WHERE location_id = $1 AND deleted_at IS NULL AND ${VISITS_ONLY} AND title ILIKE '%' || $2 || '%'
-        ORDER BY starts_at`,
+      `SELECT a.appointment_id, a.title, a.starts_at, a.ends_at, a.assigned_user_name, a.appointment_status,
+              a.address, a.notes, a.contact_id,
+              c.first_name, c.last_name, c.email, c.phone
+         FROM appointments a
+         LEFT JOIN contacts c ON c.location_id = a.location_id AND c.contact_id = a.contact_id
+        WHERE a.location_id = $1 AND a.deleted_at IS NULL AND ${VISITS_ONLY} AND a.title ILIKE '%' || $2 || '%'
+        ORDER BY a.starts_at`,
       [locationId, number]
     );
     return rows;
@@ -648,7 +668,7 @@ async function jobDetail(locationId, userId, id) {
   // A project's number is inside its remedials' numbers (R-J000123-01), so a
   // remedial's booking would match the project too — keep it on the remedial.
   const ownBooking = (title) => kind !== 'project' || !String(title || '').toUpperCase().includes(`R-${String(row.number || '').toUpperCase()}-`);
-  const appts = (await appointmentsFor(locationId, row.number)).filter((a) => ownBooking(a.title)).map((a) => ({ id: a.appointment_id, title: a.title, startsAt: a.starts_at, endsAt: a.ends_at, who: a.assigned_user_name, status: a.appointment_status }));
+  const appts = (await appointmentsFor(locationId, row.number)).filter((a) => ownBooking(a.title)).map(shapeBooking);
   return {
     job,
     facts: readFacts(ctx.schemas[kind], row.props),

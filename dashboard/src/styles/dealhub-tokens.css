@@ -990,6 +990,21 @@
      hovering a day). */
 }
 
+/* THE TIME PICKER SHOWS EVERY HOUR (Blakes, 9 Dec: at 21:15 it offered 21,
+   22 and 23 only, even for a date two days ahead). antd scrolls the chosen
+   hour to the TOP of its column, pads the column below it with blank space,
+   and hides the scrollbar until hover — so 00–20 were there but out of
+   sight above, with nothing to say so. Without the padding the column can
+   only scroll as far as 23 at the bottom, so the hours before the chosen
+   one stay in view; and it always shows its scrollbar. */
+.pp-cal .ant-picker-time-panel-column::after {
+  height: 0 !important;
+  display: none !important;
+}
+.pp-cal .ant-picker-time-panel-column {
+  overflow-y: auto !important;
+}
+
 /* Same material as the menus and the dialogs. */
 .pp-cal .ant-picker-panel-container {
   border-radius: var(--radius-lg);

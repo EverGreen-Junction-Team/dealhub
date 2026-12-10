@@ -461,3 +461,17 @@ test('hover cards stay shut while Edit booking (or any calendar dialog) is open'
   }
   assert.match(read('AppointmentCard.jsx'), /open=\{menuOpen \|\| quiet \? false : undefined\}/)
 })
+
+// Blakes, 9 Dec: at 21:15 the time picker showed 21, 22 and 23 only, even
+// for a date two days ahead — antd puts the chosen hour at the top of a
+// padded column with a hidden scrollbar. Both time pickers use .pp-cal.
+test('the time picker keeps the earlier hours in view', () => {
+  const css = readFileSync(new URL('../../../styles/dealhub-tokens.css', import.meta.url), 'utf8')
+  assert.match(css, /\.pp-cal \.ant-picker-time-panel-column::after \{\s*height: 0 !important;\s*display: none !important;\s*\}/)
+  assert.match(css, /\.pp-cal \.ant-picker-time-panel-column \{\s*overflow-y: auto !important;\s*\}/)
+  for (const f of ['BookAppointment.jsx', 'RescheduleAppointment.jsx']) {
+    const src = readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
+    assert.match(src, /<TimePicker\s+popupClassName="pp-cal"/, f)
+    assert.ok(!/disabledTime|disabledHours/.test(src), f)
+  }
+})

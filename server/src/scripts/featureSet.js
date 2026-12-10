@@ -10,8 +10,10 @@
 //
 // Features: operations, audit, lost_tasks, support. `audit` and the Support
 // Hub tab are for NAMED people only — with no --users they stay shut for
-// everyone (see locationFeatures.js). Support Hub through the EGJ MCP only
-// needs the sub-account switched on.
+// everyone (see locationFeatures.js). The Support Hub tab can be opened to
+// everyone there, people added later included, with --everyone; `audit`
+// cannot. Support Hub through the EGJ MCP only needs the sub-account
+// switched on.
 //
 // --users takes GHL user ids, emails or full names, comma-separated. Each is
 // looked up in that sub-account's users; a name that matches nobody, or more
@@ -19,7 +21,7 @@
 
 import 'dotenv/config';
 import { pool, withTenant } from '../db.js';
-import { FEATURES, NAMED_USERS_ONLY, ON_BY_DEFAULT, setFeature, getFeatureRow } from '../services/locationFeatures.js';
+import { FEATURES, NAMED_USERS_ONLY, ON_BY_DEFAULT, EVERYONE, EVERYONE_ALLOWED, setFeature, getFeatureRow } from '../services/locationFeatures.js';
 
 const argv = process.argv.slice(2);
 const arg = (name) => { const i = argv.indexOf(name); return i > -1 ? argv[i + 1] : undefined; };
@@ -68,6 +70,18 @@ export function resolveUsers(tokens, users) {
   return { ids: [...new Set(ids)], problems, warnings };
 }
 
+/** Pure: what --everyone writes. A named-people feature needs the explicit marker, where it takes one. */
+export function everyoneFor(feature) {
+  return NAMED_USERS_ONLY.has(feature) && EVERYONE_ALLOWED.has(feature) ? [EVERYONE] : [];
+}
+
+/** Pure: who a row's user list lets in, in words. */
+export function describeUsers(feature, userIds = []) {
+  if (userIds.includes(EVERYONE) && EVERYONE_ALLOWED.has(feature)) return 'for everyone (people added later too)';
+  if (userIds.length) return `for ${userIds.join(', ')}`;
+  return NAMED_USERS_ONLY.has(feature) ? 'for NOBODY (this feature needs --users)' : 'for everyone';
+}
+
 async function installedLocations() {
   const { rows } = await pool.query('SELECT location_id FROM installs WHERE uninstalled_at IS NULL ORDER BY location_id');
   return rows.map((r) => r.location_id);
@@ -89,12 +103,10 @@ async function one(locationId, feature, resolved) {
   }
   const off = has('--off');
   let userIds;
-  if (has('--everyone')) userIds = [];
+  if (has('--everyone')) userIds = everyoneFor(feature);
   else if (resolved) userIds = resolved;
   const row = await setFeature(locationId, feature, { enabled: !off, userIds, by: 'feature script' });
-  const who = row.user_ids.length
-    ? `for ${row.user_ids.join(', ')}`
-    : (NAMED_USERS_ONLY.has(feature) ? 'for NOBODY (this feature needs --users)' : 'for everyone');
+  const who = describeUsers(feature, row.user_ids);
   console.log(`${row.location_id}: ${feature} ${row.enabled ? `ON ${who}` : 'OFF'}`);
 }
 

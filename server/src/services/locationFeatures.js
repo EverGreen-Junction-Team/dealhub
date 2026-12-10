@@ -36,11 +36,19 @@ export function effectiveRow(feature, row) {
 // named, and for nobody else, even with the switch on.
 export const NAMED_USERS_ONLY = new Set(['audit', 'support']);
 
+// For the Support Hub tab only: open to EVERYONE in the sub-account, people
+// added later included, by writing this in place of names. An explicit word
+// rather than an empty list, so no sub-account opens up by accident. The
+// audit log never takes it: who changed what stays for named people.
+export const EVERYONE = '*';
+export const EVERYONE_ALLOWED = new Set(['support']);
+
 /** Pure: is this row on for this user? */
 export function featureAllows(row, userId) {
   if (!row || row.enabled !== true) return false;
   const users = Array.isArray(row.user_ids) ? row.user_ids.filter(Boolean) : [];
   if (!users.length) return !NAMED_USERS_ONLY.has(row.feature);
+  if (users.includes(EVERYONE) && EVERYONE_ALLOWED.has(row.feature)) return true;
   return Boolean(userId) && users.includes(userId);
 }
 

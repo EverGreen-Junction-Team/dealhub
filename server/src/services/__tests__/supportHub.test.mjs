@@ -20,7 +20,8 @@ process.env.SESSION_JWT_SECRET = process.env.SESSION_JWT_SECRET || 'support-test
 
 const hub = await import('../supportHub.js');
 const { internalCaller, supportRouter } = await import('../../routes/support.js');
-const { featureAllows, FEATURES, NAMED_USERS_ONLY } = await import('../locationFeatures.js');
+const { featureAllows, FEATURES, NAMED_USERS_ONLY, EVERYONE } = await import('../locationFeatures.js');
+const { everyoneFor, describeUsers } = await import('../../scripts/featureSet.js');
 
 // ── Pure ────────────────────────────────────────────────────────────────
 
@@ -82,6 +83,20 @@ test('support is a named-people-only feature: on with no names means nobody', ()
   assert.equal(featureAllows({ feature: 'support', enabled: true, user_ids: ['u1'] }, 'u1'), true);
   assert.equal(featureAllows({ feature: 'support', enabled: true, user_ids: ['u1'] }, 'u2'), false);
   assert.equal(featureAllows({ feature: 'support', enabled: false, user_ids: ['u1'] }, 'u1'), false);
+});
+
+test('the Support Hub tab can be opened to everyone, by name only; the audit log cannot', () => {
+  assert.equal(EVERYONE, '*');
+  assert.deepEqual(everyoneFor('support'), ['*']);
+  assert.equal(featureAllows({ feature: 'support', enabled: true, user_ids: ['*'] }, 'anyoneU9'), true);
+  assert.equal(featureAllows({ feature: 'support', enabled: true, user_ids: ['*'] }, 'addedLaterU7'), true);
+  assert.equal(featureAllows({ feature: 'support', enabled: false, user_ids: ['*'] }, 'anyoneU9'), false, 'off is off');
+  assert.equal(describeUsers('support', ['*']), 'for everyone (people added later too)');
+  assert.deepEqual(everyoneFor('audit'), [], 'the audit log stays for named people');
+  assert.equal(featureAllows({ feature: 'audit', enabled: true, user_ids: ['*'] }, 'anyoneU9'), false);
+  assert.equal(describeUsers('audit', []), 'for NOBODY (this feature needs --users)');
+  assert.deepEqual(everyoneFor('operations'), []);
+  assert.equal(describeUsers('operations', []), 'for everyone');
 });
 
 // ── Database ────────────────────────────────────────────────────────────

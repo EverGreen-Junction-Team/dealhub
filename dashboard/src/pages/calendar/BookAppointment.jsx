@@ -10,7 +10,7 @@ import { bookingTitle, BOOKABLE_VISITS } from './calendarJobs'
 import { useModal } from '../../hooks/useModal'
 import { appointmentsAPI } from '../../api/appointments'
 import { isoForSlot, DEFAULT_SLOT_MINUTES, inZone, clockTime } from '../../utils/calendarTime'
-import { allDayIso, coversVisit } from './visitTimes'
+import { allDayIso, coversVisit, overlapsFor, overlapNote } from './visitTimes'
 import { LENGTHS as VISIT_LENGTHS, lengthLabel } from './reschedule'
 
 // ── The look ──────────────────────────────────────────────────────────
@@ -173,6 +173,11 @@ const QUICK_CSS = `
   color: var(--accent-pine-text);
   background: var(--tint-pine);
 }
+.pp-avail-note {
+  background: var(--tint-sky, #e8f1fb);
+  color: var(--text-body);
+  border-left: 3px solid var(--accent-sky, #2470c2);
+}
 .pp-avail-warn {
   color: var(--text-body);
   background: var(--tint-gold, #fdf3dc);
@@ -301,7 +306,10 @@ export default function BookAppointment({
   // job and the visit and writes the title the client's model asks for —
   // "J000123 · 1st fix" — so the booking is matched to the job everywhere.
   // initial may carry jobId, visit, contactId, address and title.
-  jobs = null
+  jobs = null,
+  // The board's bookings, so the form can say what the person going
+  // already has at that time (double booking is allowed — James, 10 Dec).
+  appointments = []
 }) {
   const modalRef = useModal()
 
@@ -463,14 +471,16 @@ export default function BookAppointment({
   }
 
   const chosenCalendar = calendars.find((c) => c.id === calendarId)
-  // KNOWN CLOSED: the calendar's own free times are in, and this is not one
-  // of them. The form used to say so and still offer a plain Save, which
-  // GHL then refused ("slot no longer available") before a second button
-  // offered to book anyway: a red error for a refusal we had predicted.
-  // Now the warning says what is wrong and the main button IS the
-  // override, named for what it does. Picking an open time puts Save back.
-  // While the check is loading or failed, Save goes to GHL as before.
-  const knownClosed = !allDay && Boolean(calendarId) && avail.status === 'ok' && !isOpen
+  // DOUBLE BOOKING IS ALLOWED (James, 10 Dec): the CRM's own calendar page
+  // books over what is there, and the hub refusing the same booking read as
+  // a fault. Save always books; what the person already has then is said in
+  // a note instead (from the board's bookings).
+  const span = allDay
+    ? allDayIso(day.format('YYYY-MM-DD'), endDay.format('YYYY-MM-DD'), zone)
+    : isoForSlot(dayKey, time.hour() * 60 + time.minute(), duration, zone)
+  const overlaps = overlapsFor(appointments, { userId: assignedUserId, startMs: Date.parse(span.startTime), endMs: Date.parse(span.endTime) })
+  const personName = (resources || []).find((r) => r.id === assignedUserId)?.name || null
+  const already = overlapNote(overlaps, personName, zone, { clock: (iso) => clockTime(iso, zone), day: (k) => dayjs(k).format('ddd D MMM') })
   // A round-robin calendar (Installs) hands an unassigned booking to whoever
   // it likes — it gave two to someone nobody chose (James, 9 Dec). So on one
   // the person going has to be picked.
@@ -524,8 +534,9 @@ export default function BookAppointment({
         address: address.trim() || undefined,
         description: notes.trim() || undefined,
         notifyCustomer,
-        ...(allDay ? { ignoreAvailability: true } : {}),
-        ...(override ? { ignoreAvailability: true } : {})
+        // Always: the hub books over what is there (James, 10 Dec). What is
+        // there is said in the note under When, before Save.
+        ignoreAvailability: true
       })
       onBooked?.(res.appointment, { notified: notifyCustomer })
     } catch (err) {
@@ -716,14 +727,19 @@ export default function BookAppointment({
           {!allDay && calendarId && avail.status === 'loading' && (
             <Hint>Checking {chosenCalendar?.name || 'the calendar'}&rsquo;s availability…</Hint>
           )}
-          {!allDay && calendarId && avail.status === 'ok' && (
+          {/* What the person going already has then: said, never refused
+              (James, 10 Dec). Save stays Save. */}
+          {already && <div className="pp-avail pp-avail-note" role="status">{already}</div>}
+          {/* The calendar's own open times, when there is nothing of theirs
+              to explain the gap: a hint with nearby times, not a refusal. */}
+          {!already && !allDay && calendarId && avail.status === 'ok' && (
             isOpen
               ? <div className="pp-avail pp-avail-ok">Open on {chosenCalendar?.name || 'this calendar'}</div>
               : (
-                <div className="pp-avail pp-avail-warn">
+                <div className="pp-avail pp-avail-note">
                   {avail.slots.length === 0
-                    ? `${chosenCalendar?.name || 'This calendar'} has no open times on ${day.format('ddd D MMM')}. Pick another day, or use Book anyway to put it in regardless.`
-                    : `${clockTime(isoForSlot(dayKey, time.hour() * 60 + time.minute(), duration, zone).startTime, zone)} is not an open time on ${chosenCalendar?.name || 'this calendar'}. Pick one it accepts, or use Book anyway:`}
+                    ? `${chosenCalendar?.name || 'This calendar'} shows no open times on ${day.format('ddd D MMM')}. It will still be booked.`
+                    : `${clockTime(isoForSlot(dayKey, time.hour() * 60 + time.minute(), duration, zone).startTime, zone)} is outside ${chosenCalendar?.name || 'this calendar'}'s open times. It will still be booked, or pick an open time:`}
                   {nearby.length > 0 && (
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
                       {nearby.map((s) => (
@@ -874,18 +890,9 @@ export default function BookAppointment({
           </button>
           <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
             <Button onClick={onClose} disabled={saving}>Cancel</Button>
-            {knownClosed
-              ? (
-                <Button type="primary" danger shape="round" onClick={() => submit(true)} loading={saving}
-                  title="Ignores the calendar's open times. Anything already in this slot stays.">
-                  Book anyway
-                </Button>
-                )
-              : (
-                <Button type="primary" shape="round" onClick={() => submit(false)} loading={saving}>
-                  Save
-                </Button>
-                )}
+            <Button type="primary" shape="round" onClick={() => submit(false)} loading={saving}>
+              Save
+            </Button>
           </div>
         </div>
       </div>

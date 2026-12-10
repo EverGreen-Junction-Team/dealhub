@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react'
 import { Modal, DatePicker, TimePicker, Select, Checkbox, Button, Popconfirm } from 'antd'
-import { inZone, durationMinutes } from '../../utils/calendarTime'
+import { inZone, durationMinutes, isoForSlot, clockTime } from '../../utils/calendarTime'
 import { LENGTHS, lengthLabel, reschedulePatch } from './reschedule'
-import { allDaySpan } from './visitTimes'
+import { allDaySpan, allDayIso, overlapsFor, overlapNote } from './visitTimes'
 
 // RESCHEDULE — a booking's day, start, length and person, in a form.
 //
@@ -17,7 +17,7 @@ import { allDaySpan } from './visitTimes'
 // who is going, or cancel it"). There it carries the job, as a button, and
 // cancelling: the two things a click used to be the only way to.
 
-export default function RescheduleAppointment({ appointment: a, zone, resources = [], onSave, onClose, job = null, onOpenJob = null, onSetStatus = null }) {
+export default function RescheduleAppointment({ appointment: a, zone, resources = [], appointments = [], onSave, onClose, job = null, onOpenJob = null, onSetStatus = null }) {
   const start = inZone(a.startsAt, zone)
   const [day, setDay] = useState(start)
   const [time, setTime] = useState(start)
@@ -31,6 +31,17 @@ export default function RescheduleAppointment({ appointment: a, zone, resources 
   const [saving, setSaving] = useState(false)
 
   const lengths = useMemo(() => [...new Set([...LENGTHS, length])].sort((x, y) => x - y), [length])
+
+  // What the person going already has then (James, 10 Dec): said, and the
+  // move still saves — double booking is allowed.
+  const target = allDay
+    ? allDayIso(day.format('YYYY-MM-DD'), lastDay.format('YYYY-MM-DD'), zone)
+    : isoForSlot(day.format('YYYY-MM-DD'), time.hour() * 60 + time.minute(), length, zone)
+  const already = overlapNote(
+    overlapsFor(appointments, { userId, startMs: Date.parse(target.startTime), endMs: Date.parse(target.endTime), excludeId: a.id }),
+    resources.find((r) => r.id === userId)?.name || null, zone,
+    { clock: (iso) => clockTime(iso, zone), day: (k) => inZone(`${k}T12:00:00`, zone).format('ddd D MMM') }
+  )
 
   const save = async () => {
     const patch = reschedulePatch(a, {
@@ -116,6 +127,11 @@ export default function RescheduleAppointment({ appointment: a, zone, resources 
             optionFilterProp="label" options={resources.map((r) => ({ value: r.id, label: r.name }))}
             popupClassName="pp-menu" style={{ height: 40 }} />
         </label>
+        {already && (
+          <div role="status" style={{ padding: '6px 10px', borderRadius: 6, fontSize: 13, lineHeight: 1.4, background: 'var(--tint-sky, #e8f1fb)', borderLeft: '3px solid var(--accent-sky, #2470c2)', color: 'var(--text-body)' }}>
+            {already}
+          </div>
+        )}
         {zone && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Times are {zone.replace(/_/g, ' ')}. The booking moves in your CRM and in the synced Google calendars.</span>}
       </div>
     </Modal>

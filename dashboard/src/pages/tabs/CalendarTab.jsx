@@ -507,7 +507,9 @@ export default function CalendarTab({
     setBusyIds((s) => new Set(s).add(id))
 
     try {
-      await appointmentsAPI.update(id, patch)
+      // Double booking is allowed (James, 10 Dec): a move books over what
+      // the person already has, as the CRM's own calendar page does.
+      await appointmentsAPI.update(id, { ...patch, ignoreAvailability: true })
       // Accepted. Hold the new position over reloads until our row agrees
       // — the reload below would otherwise put the card BACK, because the
       // webhook that writes our row has not arrived yet.
@@ -1163,6 +1165,7 @@ export default function CalendarTab({
           // The install schedule books for a job: it asks which job and
           // which visit, and writes the title the model asks for.
           jobs={install ? jobs : null}
+          appointments={data.appointments}
         />
       )}
 
@@ -1171,6 +1174,7 @@ export default function CalendarTab({
           appointment={rescheduling}
           zone={zone}
           resources={data.resources || []}
+          appointments={data.appointments}
           job={jobsCtx ? jobsCtx.jobOf(rescheduling) : null}
           onOpenJob={onOpenJob}
           onSetStatus={handleSetStatus}

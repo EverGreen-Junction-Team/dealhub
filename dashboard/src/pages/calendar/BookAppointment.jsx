@@ -621,6 +621,7 @@ export default function BookAppointment({
         {jobs && (
           <div style={{ display: 'flex', gap: 8, marginBottom: 4 }}>
             <Select
+              popupClassName="pp-menu"
               showSearch
               optionFilterProp="label"
               placeholder="Which job?"
@@ -630,6 +631,7 @@ export default function BookAppointment({
               options={jobOptions}
             />
             <Select
+              popupClassName="pp-menu"
               placeholder="Visit"
               value={visit}
               onChange={(v) => { setVisit(v); pickJob(jobId, v) }}
@@ -693,11 +695,16 @@ export default function BookAppointment({
                   allowClear={false}
                   format="HH:mm"
                   minuteStep={15}
+                  // A click on an hour or a minute takes effect: no OK or
+                  // Now buttons to hunt for under the columns.
+                  needConfirm={false}
+                  showNow={false}
                   suffixIcon={null}
                   style={{ width: 64 }}
                 />
                 <span className="pp-quick-dim">for</span>
                 <Select
+                  popupClassName="pp-menu"
                   aria-label="How long"
                   value={duration}
                   onChange={setDuration}
@@ -766,6 +773,7 @@ export default function BookAppointment({
 
         <Row icon={<TeamOutlined />} label="Who is going">
           <Select
+            popupClassName="pp-menu"
             style={{ width: '100%' }}
             allowClear
             placeholder="Unassigned"
@@ -781,6 +789,7 @@ export default function BookAppointment({
 
         <Row icon={<CalendarOutlined />} label="Calendar">
           <Select
+            popupClassName="pp-menu"
             style={{ width: '100%' }}
             loading={loadingCalendars}
             value={calendarId}

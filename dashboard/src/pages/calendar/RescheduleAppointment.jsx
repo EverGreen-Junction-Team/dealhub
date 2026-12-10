@@ -113,7 +113,8 @@ export default function RescheduleAppointment({ appointment: a, zone, resources 
               </label>
               <label style={field}><span style={label}>Start</span>
                 <TimePicker popupClassName="pp-cal" value={time} onChange={(t) => t && setTime(t)} allowClear={false}
-                  format="HH:mm" minuteStep={15} style={{ width: '100%', height: 40 }} />
+                  format="HH:mm" minuteStep={15} needConfirm={false} showNow={false}
+                  style={{ width: '100%', height: 40 }} />
               </label>
             </div>
             <label style={field}><span style={label}>How long</span>

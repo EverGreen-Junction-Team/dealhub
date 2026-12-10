@@ -176,6 +176,7 @@ export default function BusinessesTab({
                 layout is final and they switch on when the API does. */}
             <ToolbarField label="Type">
               <Select
+                popupClassName="pp-menu"
                 aria-label="Type"
                 value=""
                 disabled
@@ -187,6 +188,7 @@ export default function BusinessesTab({
             </ToolbarField>
             <ToolbarField label="Owner">
               <Select
+                popupClassName="pp-menu"
                 aria-label="Owner"
                 value=""
                 disabled

@@ -799,8 +799,8 @@
 }
 
 .pp-menu .ant-select-item {
-  min-height: 38px;
-  padding: 8px 11px;
+  min-height: 34px;
+  padding: 7px 10px;
   border-radius: var(--radius-sm);
   font-size: var(--text-md);
   color: var(--text-body);
@@ -975,6 +975,7 @@
   --text-md: 13px;
   --gray-50: #f5f6f8;
   --gray-100: #eceef1;
+  --tint-pine: #d8ede4;
   --brand-primary: #1f7a5c;       /* green-500 */
   --accent-pine-text: #1f7a5c;
   --text-heading: #1f2430;        /* gray-800 */
@@ -1003,6 +1004,34 @@
 }
 .pp-cal .ant-picker-time-panel-column {
   overflow-y: auto !important;
+  padding: 0 4px;
+}
+/* The cells: centred numbers in small rounded pills, light grey on hover and
+   the chosen one in the pine tint — the same as a selected dropdown row,
+   instead of antd's left-aligned text on a muddy grey-green bar. */
+.pp-cal .ant-picker-time-panel-column > li.ant-picker-time-panel-cell {
+  margin: 1px 0;
+}
+.pp-cal .ant-picker-time-panel-column > li.ant-picker-time-panel-cell .ant-picker-time-panel-cell-inner {
+  width: auto;
+  padding: 0;
+  text-align: center;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-md);
+  color: var(--text-body);
+}
+.pp-cal .ant-picker-time-panel-column > li.ant-picker-time-panel-cell .ant-picker-time-panel-cell-inner:hover {
+  background: var(--gray-50);
+}
+.pp-cal .ant-picker-time-panel-column > li.ant-picker-time-panel-cell-selected .ant-picker-time-panel-cell-inner,
+.pp-cal .ant-picker-time-panel-column > li.ant-picker-time-panel-cell-selected .ant-picker-time-panel-cell-inner:hover {
+  background: var(--tint-pine);
+  color: var(--accent-pine-text);
+  font-weight: 600;
+}
+.pp-cal .ant-picker-time-panel-column > li.ant-picker-time-panel-cell-disabled .ant-picker-time-panel-cell-inner {
+  color: var(--text-faint);
+  background: transparent;
 }
 
 /* Same material as the menus and the dialogs. */
@@ -1650,8 +1679,10 @@
   min-width: 0;
 }
 
-/* Taller rows, because they now hold an avatar and two lines. */
-.pp-menu .ant-select-item-option {
+/* Taller rows, because they now hold an avatar and two lines — the contact
+   picker only. Applied to every .pp-menu it made each one-line dropdown in the
+   app (status, owner, stage…) 46px a row and half-empty. */
+.pp-menu-people .ant-select-item-option {
   min-height: 46px;
   padding: 6px 10px;
 }

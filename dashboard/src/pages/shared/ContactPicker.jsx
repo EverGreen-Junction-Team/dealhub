@@ -177,7 +177,7 @@ export default function ContactPicker({
       // none of the colour or type tokens exist without it. Found live —
       // every avatar disc was transparent and the rows fell back to antd's
       // default type, in every picker that uses this component.
-      popupClassName="pp-menu pp-portal"
+      popupClassName="pp-menu pp-menu-people pp-portal"
       listHeight={300}
       notFoundContent={
         loading ? (

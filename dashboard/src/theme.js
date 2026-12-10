@@ -32,8 +32,27 @@ export const BASE_THEME = {
     // control and an antd one sat side by side didn't match. These pin the
     // three the Deal cards use.
     Input: { colorBorder: '#c3c8d0', activeBorderColor: '#16855f' },
-    DatePicker: { colorBorder: '#c3c8d0', activeBorderColor: '#16855f' },
-    Select: { colorBorder: '#c3c8d0', optionSelectedBg: '#d8ede4' },
+    // The picker panels: the chosen hour and day in the app's pine tint,
+    // not antd's grey-green; hover in the light grey every menu uses.
+    DatePicker: {
+      colorBorder: '#c3c8d0',
+      activeBorderColor: '#16855f',
+      controlItemBgActive: '#d8ede4',   // --tint-pine
+      controlItemBgHover: '#f5f6f8',    // --gray-50
+      timeColumnWidth: 60,
+      timeCellHeight: 30,
+    },
+    // Every dropdown the same rows as .pp-menu, so one that misses the class
+    // still matches: 34px rows, light-grey hover, pine selected.
+    Select: {
+      colorBorder: '#c3c8d0',
+      optionSelectedBg: '#d8ede4',      // --tint-pine
+      optionSelectedColor: '#1e7659',   // --accent-pine-text
+      optionSelectedFontWeight: 600,
+      optionActiveBg: '#f5f6f8',        // --gray-50
+      optionHeight: 34,
+      optionPadding: '7px 10px',
+    },
 
     // ── Segmented: the UNSELECTED options have to be readable ─────────
     //
@@ -81,6 +100,22 @@ export const BASE_THEME = {
  * sizes (fontSizeLG, fontSizeSM, line heights), and feeding it 15.600000001
  * pushes fractional pixels through the whole derived scale.
  */
+/**
+ * Every date and time picker opens in the app's calendar panel (.pp-cal in
+ * dealhub-tokens.css) without each one having to ask. antd ADDS this to a
+ * picker's own popupClassName, so the ones that already pass "pp-cal" are
+ * unchanged.
+ *
+ * Not done for Select: there antd lets the provider's popup class REPLACE a
+ * Select's own (ContactPicker's "pp-menu pp-portal" would lose pp-portal),
+ * so each Select names "pp-menu" itself.
+ */
+export const PICKER_POPUPS = {
+  datePicker: { classNames: { popup: { root: 'pp-cal' } } },
+  rangePicker: { classNames: { popup: { root: 'pp-cal' } } },
+  timePicker: { classNames: { popup: { root: 'pp-cal' } } },
+}
+
 export function scaledTheme(textScale = 1) {
   const scale = Number.isFinite(textScale) && textScale > 0 ? textScale : 1
   if (scale === 1) return BASE_THEME

@@ -251,7 +251,7 @@ test('Book never defaults to a day in the past', () => {
 
 test('the customer picker list carries the token scope, and flags empty records', () => {
   const cp = readFileSync(new URL('../../shared/ContactPicker.jsx', import.meta.url), 'utf8')
-  assert.match(cp, /popupClassName="pp-menu pp-portal"/, 'picker list renders outside the token scope again')
+  assert.match(cp, /popupClassName="pp-menu pp-menu-people pp-portal"/, 'picker list renders outside the token scope again')
   assert.match(cp, /No email, phone or business on file/)
 })
 
@@ -468,10 +468,37 @@ test('hover cards stay shut while Edit booking (or any calendar dialog) is open'
 test('the time picker keeps the earlier hours in view', () => {
   const css = readFileSync(new URL('../../../styles/dealhub-tokens.css', import.meta.url), 'utf8')
   assert.match(css, /\.pp-cal \.ant-picker-time-panel-column::after \{\s*height: 0 !important;\s*display: none !important;\s*\}/)
-  assert.match(css, /\.pp-cal \.ant-picker-time-panel-column \{\s*overflow-y: auto !important;\s*\}/)
+  assert.match(css, /\.pp-cal \.ant-picker-time-panel-column \{\s*overflow-y: auto !important;/)
   for (const f of ['BookAppointment.jsx', 'RescheduleAppointment.jsx']) {
     const src = readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
     assert.match(src, /<TimePicker\s+popupClassName="pp-cal"/, f)
     assert.ok(!/disabledTime|disabledHours/.test(src), f)
   }
+})
+
+// Dropdowns and pickers, one design everywhere (10 Dec).
+test('every dropdown and picker opens in the app\'s own panel', () => {
+  const css = readFileSync(new URL('../../../styles/dealhub-tokens.css', import.meta.url), 'utf8')
+  const theme = readFileSync(new URL('../../../theme.js', import.meta.url), 'utf8')
+  const main = readFileSync(new URL('../../../main.jsx', import.meta.url), 'utf8')
+  // One-line rows at 34px; only the contact picker's two-line rows are tall.
+  assert.match(css, /\.pp-menu \.ant-select-item \{\s*min-height: 34px;/)
+  assert.match(css, /\.pp-menu-people \.ant-select-item-option \{\s*min-height: 46px;/)
+  assert.ok(!/^\.pp-menu \.ant-select-item-option \{\s*min-height: 46px/m.test(css), 'every dropdown is 46px a row again')
+  // The chosen hour in the pine tint, centred.
+  assert.match(css, /li\.ant-picker-time-panel-cell-selected \.ant-picker-time-panel-cell-inner[^{]*\{\s*background: var\(--tint-pine\);/)
+  // Every picker gets .pp-cal from the provider; selects match even without the class.
+  assert.match(theme, /timePicker: \{ classNames: \{ popup: \{ root: 'pp-cal' \} \} \}/)
+  assert.match(theme, /datePicker: \{ classNames: \{ popup: \{ root: 'pp-cal' \} \} \}/)
+  assert.match(theme, /optionHeight: 34,/)
+  assert.match(main, /<ConfigProvider theme=\{BASE_THEME\} \{\.\.\.PICKER_POPUPS\}>/)
+  // A click on an hour applies: no OK / Now under the columns.
+  for (const f of ['BookAppointment.jsx', 'RescheduleAppointment.jsx']) {
+    const src = readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
+    assert.match(src, /needConfirm=\{false\}/, f)
+    assert.match(src, /showNow=\{false\}/, f)
+  }
+  // The Book form's dropdowns use the shared menu.
+  const book = readFileSync(new URL('../BookAppointment.jsx', import.meta.url), 'utf8')
+  assert.equal((book.match(/<Select\s+popupClassName="pp-menu"/g) || []).length, 5)
 })

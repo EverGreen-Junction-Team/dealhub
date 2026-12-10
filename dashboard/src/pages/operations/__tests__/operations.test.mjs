@@ -373,3 +373,13 @@ test('Add person and Add contact offer the sub-account\'s own Contact Type', asy
   assert.match(create, /ownType && ownTypeValue\.length \? \{ customFields: \[\{ id: ownType\.id, field_value: wireValue\(ownTypeValue\) \}\] \}/)
   assert.match(create, /!ownType && type \? \{ contactType: type \}/)
 })
+
+// 10 Dec: Milestones is calendar bookings only — no order lines, no date fields.
+test('Milestones lists calendar bookings only', async () => {
+  const { readFileSync } = await import('node:fs')
+  const src = readFileSync(new URL('../JobTabs.jsx', import.meta.url), 'utf8')
+  const tab = src.slice(src.indexOf('export function ScheduleTab'), src.indexOf('// ── Money & time'))
+  assert.match(tab, /for \(const a of d\.appointments\)/)
+  assert.doesNotMatch(tab, /d\.orders/)
+  assert.doesNotMatch(tab, /FIELD_SETS\[kind\]\.dates/)
+})

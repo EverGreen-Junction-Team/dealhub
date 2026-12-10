@@ -441,8 +441,11 @@ const COLS_O = 'minmax(0,1.5fr) minmax(0,1fr) 100px 150px 90px 90px 100px 110px 
 
 // ── Milestones / Schedule (s9 / s18) ─────────────────────────────────
 
-export function ScheduleTab({ d, job, kind, meta, onBook }) {
-  const f = (k) => fieldOf(meta, kind, k)
+export function ScheduleTab({ d, job, kind, onBook }) {
+  // CALENDAR BOOKINGS ONLY (10 Dec): order lines with a date, and the job's
+  // own date fields, made this a list of everything with a date in it —
+  // needed-by dates read as deliveries, services as "delivery". Deliveries
+  // are on Orders & deliveries, the job's dates under Key dates.
   const rows = useMemo(() => {
     const list = []
     // Each booking's own status: a cancelled one says Cancelled (ticket, 9 Dec).
@@ -450,27 +453,13 @@ export function ScheduleTab({ d, job, kind, meta, onBook }) {
       const st = visitRowStatus(a)
       if (st) list.push({ what: a.title, who: a.who || '–', date: a.startsAt, ...st })
     }
-    for (const o of d.orders) {
-      const date = o.facts.delivery_date || o.facts.needed_by_date
-      if (date) list.push({ what: `${o.item} delivery`, who: o.supplier || '–', date, status: o.status || '–', tone: orderTone(o.state) })
-    }
-    for (const k of FIELD_SETS[kind].dates) {
-      if (!d.facts[k] || !f(k)) continue
-      // A client update that is due is not "Past" — it is owed: red, as in
-      // Key dates and the header (s6/s15).
-      if (k === 'next_client_update_due' && d.facts[k] <= todayIso()) {
-        list.push({ what: f(k).name, who: '–', date: d.facts[k], status: d.facts[k] === todayIso() ? 'Today' : 'Overdue', tone: 'bad' })
-        continue
-      }
-      list.push({ what: f(k).name, who: '–', date: d.facts[k], status: d.facts[k] < todayIso() ? 'Past' : 'Planned', tone: 'gr' })
-    }
-    return list.sort((a, b) => String(a.date).localeCompare(String(b.date)))
-  }, [d, kind, meta]) // eslint-disable-line react-hooks/exhaustive-deps
+    return list.sort((x, y) => String(x.date).localeCompare(String(y.date)))
+  }, [d])
   return (
     <Card title={kind === 'project' ? 'Milestones' : 'Schedule for this remedial'} actions={<button className="ib" onClick={() => onBook?.({ ...job, client: d.people.contacts[0] || null }, kind === 'remedial' ? 'Fitter visit' : null)}>Book a visit</button>}>
-      <p className="sub">Every visit, delivery and key date in date order. Visits come from calendar bookings whose title carries {d.job.number}.</p>
+      <p className="sub">Every calendar booking for {d.job.number}, in date order: the bookings whose title carries {d.job.number}.</p>
       <div className="row rh" style={{ gridTemplateColumns: '1.6fr 1fr 130px 150px' }}><span>What</span><span>Who</span><span>Date</span><span>Status</span></div>
-      {rows.length === 0 ? <Empty>Nothing scheduled yet.</Empty> : rows.map((r, i) => (
+      {rows.length === 0 ? <Empty>Nothing booked in the calendar yet.</Empty> : rows.map((r, i) => (
         <div key={i} className="row" style={{ gridTemplateColumns: '1.6fr 1fr 130px 150px' }}>
           <span>{r.what}</span><span>{r.who}</span><span>{fmtDay(r.date)}</span><Tone tone={r.tone}>{r.status}</Tone>
         </div>

@@ -243,8 +243,9 @@ export default function AppointmentDetail({
           onClick={(e) => { e.stopPropagation(); jobsCtx.onOpenJob(openJob) }}
           style={{
             justifySelf: 'start', padding: '4px 12px', borderRadius: 'var(--radius-sm)',
-            border: '1px solid var(--border-strong)', background: 'var(--surface-card)',
-            color: 'var(--text-heading)', fontSize: 'var(--text-sm)', fontWeight: 'var(--weight-semibold)',
+            // Light blue, so it reads as the card's one action (10 Dec).
+            border: '1px solid var(--accent-sky)', background: 'var(--tint-sky)',
+            color: 'var(--accent-sky-text)', fontSize: 'var(--text-sm)', fontWeight: 'var(--weight-semibold)',
             cursor: 'pointer'
           }}
         >

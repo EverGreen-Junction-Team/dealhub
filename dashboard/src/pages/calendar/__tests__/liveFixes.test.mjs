@@ -395,26 +395,54 @@ test('install schedule: a click on a booking edits it', () => {
 
 // 10 Dec: the hover card has a button to open the booking's project or
 // remedial (a delivery's too), and the calendar filters by job.
-test('hover card opens the job; the calendar filters by project, remedial or one job', () => {
+test('hover card opens the job', () => {
   const detail = readFileSync(new URL('../AppointmentDetail.jsx', import.meta.url), 'utf8')
   assert.match(detail, /const openJob = jobsCtx\?\.onOpenJob \? jobsCtx\.jobOf\(a\) : null/)
   assert.match(detail, /Open \{openJob\.kind === 'remedial' \? 'remedial' : 'project'\} \{openJob\.number\}/)
+})
+
+// Call, 10 Dec: one "project or remedial" dropdown was not enough. Four
+// filters: Project, Remedial, Schedule (customer bookings), Parts & deliveries.
+test('the calendar filters by project, remedial, Schedule and Parts & deliveries', () => {
   const tab = readFileSync(new URL('../../tabs/CalendarTab.jsx', import.meta.url), 'utf8')
-  assert.match(tab, /if \(byJob && !matchesJobFilter\(jobForTitle\(a\.title, jobIdx\), byJob\)\) return false/)
-  assert.match(tab, /useTabState\(stateKey, 'jobFilter', null\)/)
-  // The rule itself, lifted out of the file (it imports React otherwise).
-  const fn = tab.slice(tab.indexOf('export function matchesJobFilter'), tab.indexOf('/** The job filter'))
-  const matchesJobFilter = new Function(`${fn.replace('export ', '')}; return matchesJobFilter`)()
+  assert.match(tab, /if \(byJob && !passesJobFilters\(a, jobForTitle\(a\.title, jobIdx\), byJob\)\) return false/)
+  for (const k of ['projectFilter', 'remedialFilter', 'showSchedule', 'showParts']) assert.match(tab, new RegExp(`useTabState\\(stateKey, '${k}'`))
+  assert.match(tab, /aria-label="Filter by project"/)
+  assert.match(tab, /aria-label="Filter by remedial"/)
+  assert.match(tab, />Schedule<\/Checkbox>/)
+  assert.match(tab, />Parts &amp; deliveries<\/Checkbox>/)
+  // The rules, lifted out of the file (it imports React otherwise).
+  const fn = tab.slice(tab.indexOf('export function isPartsItem'), tab.indexOf('/** One side'))
+  const { isPartsItem, passesJobFilters, isDefaultJobFilters } = new Function(`${fn.replace(/export /g, '')}; return { isPartsItem, passesJobFilters, isDefaultJobFilters }`)()
   const p = { id: 'p1', kind: 'project' }
   const r = { id: 'r1', kind: 'remedial' }
-  assert.equal(matchesJobFilter(p, null), true)
-  assert.equal(matchesJobFilter(null, null), true)
-  assert.equal(matchesJobFilter(null, 'project'), false)
-  assert.equal(matchesJobFilter(p, 'project'), true)
-  assert.equal(matchesJobFilter(r, 'project'), false)
-  assert.equal(matchesJobFilter(r, 'remedial'), true)
-  assert.equal(matchesJobFilter(r, 'job:r1'), true)
-  assert.equal(matchesJobFilter(p, 'job:r1'), false)
+  const visit = { kind: 'appointment', title: 'J000002 · 1st fix' }
+  const delivery = { kind: 'blocked', title: 'J000002 · Delivery · Worktops' }
+  const neededBy = { kind: 'blocked', title: 'R-J000005-01 · Delivery needed by · Hinges' }
+  const holiday = { kind: 'blocked', title: 'Holiday' }
+  assert.equal(isPartsItem(delivery), true)
+  assert.equal(isPartsItem(neededBy), true)
+  assert.equal(isPartsItem(holiday), false)
+  assert.equal(isPartsItem({ kind: 'appointment', title: 'J000002 · Delivery' }), false)
+  const all = { project: 'all', remedial: 'all', schedule: true, parts: true }
+  assert.equal(isDefaultJobFilters(all), true)
+  assert.equal(isDefaultJobFilters({ ...all, parts: false }), false)
+  // Schedule / Parts & deliveries
+  assert.equal(passesJobFilters(visit, p, { ...all, schedule: false }), false)
+  assert.equal(passesJobFilters(delivery, p, { ...all, schedule: false }), true)
+  assert.equal(passesJobFilters(delivery, p, { ...all, parts: false }), false)
+  assert.equal(passesJobFilters(visit, p, { ...all, parts: false }), true)
+  assert.equal(passesJobFilters(holiday, null, { ...all, schedule: false, parts: false }), true)
+  // Project / Remedial
+  assert.equal(passesJobFilters(visit, p, { ...all, project: 'none' }), false)
+  assert.equal(passesJobFilters(visit, r, { ...all, project: 'none' }), true)
+  assert.equal(passesJobFilters(visit, p, { ...all, project: 'job:p1', remedial: 'none' }), true)
+  assert.equal(passesJobFilters(visit, { id: 'p2', kind: 'project' }, { ...all, project: 'job:p1' }), false)
+  assert.equal(passesJobFilters(visit, r, { ...all, project: 'job:p1', remedial: 'none' }), false)
+  assert.equal(passesJobFilters(visit, r, { ...all, remedial: 'job:r1' }), true)
+  // No job: shown unless one job is picked
+  assert.equal(passesJobFilters(visit, null, { ...all, project: 'none' }), true)
+  assert.equal(passesJobFilters(visit, null, { ...all, project: 'job:p1' }), false)
 })
 
 // 10 Dec: clicking a booking opened Edit booking and, a moment later, its

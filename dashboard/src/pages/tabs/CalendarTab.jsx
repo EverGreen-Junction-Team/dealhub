@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Segmented, Button, Modal, Select } from 'antd'
+import { Segmented, Button, Modal, Select, Checkbox } from 'antd'
 import dayjs from 'dayjs'
 import { LeftOutlined, RightOutlined } from '@ant-design/icons'
 import ResourceBoard from '../calendar/ResourceBoard'
@@ -190,11 +190,28 @@ export default function CalendarTab({
   // Only the People board uses this — 1 or 3 columns of people.
   const [days, setDays] = useTabState(stateKey, 'days', 1)
   const [kind, setKind] = useTabState(stateKey, 'kind', 'all')
-  // WHICH JOBS, with Operations Hub jobs on: all, projects only, remedials
-  // only, or one job ('job:<id>'). Read from each booking's title, so a
-  // delivery (blocked time titled "R-J000008-02 · Delivery") follows its
-  // job too (10 Dec).
-  const [jobFilter, setJobFilter] = useTabState(stateKey, 'jobFilter', null)
+  // WHICH JOBS AND WHAT, with Operations Hub jobs on (call, 10 Dec — one
+  // "projects or remedials" dropdown was not enough): projects ('all',
+  // 'none' or 'job:<id>'), remedials (the same), and two kinds of item —
+  // Schedule (bookings with the customer) and Parts & deliveries (the
+  // order lines' delivery items). Read from each booking's title, so a
+  // delivery follows its job too.
+  const [projectFilter, setProjectFilter] = useTabState(stateKey, 'projectFilter', 'all')
+  const [remedialFilter, setRemedialFilter] = useTabState(stateKey, 'remedialFilter', 'all')
+  const [showSchedule, setShowSchedule] = useTabState(stateKey, 'showSchedule', true)
+  const [showParts, setShowParts] = useTabState(stateKey, 'showParts', true)
+  const jobFilters = { project: projectFilter, remedial: remedialFilter, schedule: showSchedule, parts: showParts }
+  const jobFiltered = !isDefaultJobFilters(jobFilters)
+  const resetJobFilters = () => { setProjectFilter('all'); setRemedialFilter('all'); setShowSchedule(true); setShowParts(true) }
+  // Picking ONE job is a focus: the other list, if it was showing all, is
+  // switched to none — "All remedials" would otherwise still crowd it in.
+  const pickJob = (side, v) => {
+    const [set, setOther, other] = side === 'project'
+      ? [setProjectFilter, setRemedialFilter, remedialFilter]
+      : [setRemedialFilter, setProjectFilter, projectFilter]
+    set(v)
+    if (String(v).startsWith('job:') && other === 'all') setOther('none')
+  }
   // WHO IS TICKED. null means everyone, which is not the same as [] meaning
   // nobody — see CalendarSidebar. Replaces a single-select "Everyone / one
   // person" dropdown that could not express "the two surveyors, not the
@@ -693,11 +710,11 @@ export default function CalendarTab({
     const known = new Set(calendars.map((c) => c.id))
 
     const byVisit = install && visitFilter ? new Set(visitFilter) : null
-    const byJob = withJobs && jobFilter ? jobFilter : null
+    const byJob = withJobs && jobFiltered ? { project: projectFilter, remedial: remedialFilter, schedule: showSchedule, parts: showParts } : null
 
     if (!byPerson && !byCalendar && !byVisit && !byJob) return data.appointments
     return data.appointments.filter((a) => {
-      if (byJob && !matchesJobFilter(jobForTitle(a.title, jobIdx), byJob)) return false
+      if (byJob && !passesJobFilters(a, jobForTitle(a.title, jobIdx), byJob)) return false
       if (byPerson && !byPerson.has(a.assignedUserId || UNASSIGNED)) return false
       if (byVisit && a.kind !== 'blocked' && !byVisit.has(visitTypeOf(a.title, jobForTitle(a.title, jobIdx)).key)) return false
       // Its own calendar, or its person's Personal one — so unticking
@@ -706,7 +723,7 @@ export default function CalendarTab({
       if (byCalendar && cal && known.has(cal) && !byCalendar.has(cal)) return false
       return true
     })
-  }, [data.appointments, people, selectedCalendars, calendars, calendarColours, install, visitFilter, jobIdx, withJobs, jobFilter])
+  }, [data.appointments, people, selectedCalendars, calendars, calendarColours, install, visitFilter, jobIdx, withJobs, jobFiltered, projectFilter, remedialFilter, showSchedule, showParts])
 
   // The People board's columns follow the ticks too, or you would untick
   // somebody and still be looking at their empty lane.
@@ -882,17 +899,42 @@ export default function CalendarTab({
           <Segmented value={kind} onChange={setKind} options={KIND_OPTIONS} />
 
           {withJobs && (
-            <Select
-              value={jobFilter || 'all'}
-              onChange={(v) => setJobFilter(v === 'all' ? null : v)}
-              aria-label="Show jobs"
-              showSearch
-              optionFilterProp="label"
-              popupClassName="pp-menu"
-              popupMatchSelectWidth={false}
-              style={{ width: 170, flex: 'none' }}
-              options={jobFilterOptions(jobs)}
-            />
+            <>
+              <Select
+                value={projectFilter}
+                onChange={(v) => pickJob('project', v)}
+                aria-label="Filter by project"
+                showSearch
+                optionFilterProp="label"
+                popupClassName="pp-menu"
+                popupMatchSelectWidth={false}
+                style={{ width: 150, flex: 'none' }}
+                options={jobSideOptions(jobs, 'project')}
+              />
+              <Select
+                value={remedialFilter}
+                onChange={(v) => pickJob('remedial', v)}
+                aria-label="Filter by remedial"
+                showSearch
+                optionFilterProp="label"
+                popupClassName="pp-menu"
+                popupMatchSelectWidth={false}
+                style={{ width: 160, flex: 'none' }}
+                options={jobSideOptions(jobs, 'remedial')}
+              />
+              <span
+                role="group"
+                aria-label="What to show"
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 'var(--space-3)', flex: 'none',
+                  padding: '4px 10px', border: '1px solid var(--border-strong)', borderRadius: 'var(--radius-md)',
+                  background: 'var(--surface-card)', fontSize: 'var(--text-sm)'
+                }}
+              >
+                <Checkbox checked={showSchedule} onChange={(e) => setShowSchedule(e.target.checked)}>Schedule</Checkbox>
+                <Checkbox checked={showParts} onChange={(e) => setShowParts(e.target.checked)}>Parts &amp; deliveries</Checkbox>
+              </span>
+            </>
           )}
 
           {/* Only the People board has a span to choose, or empty columns
@@ -1008,9 +1050,9 @@ export default function CalendarTab({
             } else if (people != null || selectedCalendars != null) {
               why = 'Nothing for the people and calendars ticked, in this period.'
               fix = () => { setPeople(null); setSelectedCalendars(null) }
-            } else if (jobFilter) {
-              why = 'Nothing for the job filter in this period.'
-              fix = () => setJobFilter(null)
+            } else if (withJobs && jobFiltered) {
+              why = 'Nothing for the project, remedial, Schedule and Parts & deliveries filters in this period.'
+              fix = resetJobFilters
             } else if (kind === 'blocked') {
               why = 'No blocked time in this period.'
               fix = () => setKind('all')
@@ -1294,24 +1336,46 @@ const REFRESH_CSS = `
 }
 `
 
-/** Does a booking's job (or null) pass the job filter? Pure. */
-export function matchesJobFilter(job, filter) {
-  if (!filter) return true
-  if (!job) return false
-  if (filter === 'project' || filter === 'remedial') return job.kind === filter
-  if (filter.startsWith('job:')) return job.id === filter.slice(4)
+/**
+ * A Parts & deliveries item: an order line's delivery on the calendar —
+ * blocked time titled "J000002 · Delivery · Worktops" or "… · Delivery
+ * needed by · …" (services/opsOrderEvents.js). Everything else is not. Pure.
+ */
+export function isPartsItem(a) {
+  return a?.kind === 'blocked' && /·\s*Delivery(\s+needed by)?\s*·/i.test(String(a?.title || ''))
+}
+
+/** The four job filters at rest: every project, every remedial, both kinds of item. Pure. */
+export function isDefaultJobFilters(f) {
+  return (f.project || 'all') === 'all' && (f.remedial || 'all') === 'all' && f.schedule !== false && f.parts !== false
+}
+
+/**
+ * Does a booking pass the job filters? Pure.
+ *   f.project / f.remedial: 'all' | 'none' | 'job:<id>'
+ *   f.schedule: bookings with the customer; f.parts: delivery items.
+ * Other blocked time (a holiday) is neither, and stays. A booking with no
+ * job shows unless one job is picked.
+ */
+export function passesJobFilters(a, job, f) {
+  const parts = isPartsItem(a)
+  if (parts && f.parts === false) return false
+  if (!parts && a?.kind !== 'blocked' && f.schedule === false) return false
+  const picked = [f.project, f.remedial].some((v) => String(v || '').startsWith('job:'))
+  if (!job) return !picked
+  const v = (job.kind === 'remedial' ? f.remedial : f.project) || 'all'
+  if (v === 'none') return false
+  if (v.startsWith('job:')) return job.id === v.slice(4)
   return true
 }
 
-/** The job filter's choices: all, projects, remedials, then each job. Pure. */
-export function jobFilterOptions(jobs) {
-  const byNumber = (x, y) => String(x.number).localeCompare(String(y.number))
-  const one = (j) => ({ value: `job:${j.id}`, label: [j.number, j.name].filter(Boolean).join(' · ') })
+/** One side's choices: all, none, then each project (or remedial). Pure. */
+export function jobSideOptions(jobs, kind) {
+  const word = kind === 'remedial' ? 'remedials' : 'projects'
+  const mine = (jobs || []).filter((j) => j.kind === kind).sort((x, y) => String(x.number).localeCompare(String(y.number)))
   return [
-    { value: 'all', label: 'All jobs' },
-    { value: 'project', label: 'Projects only' },
-    { value: 'remedial', label: 'Remedials only' },
-    ...(jobs.some((j) => j.kind === 'project') ? [{ label: 'Projects', options: jobs.filter((j) => j.kind === 'project').sort(byNumber).map(one) }] : []),
-    ...(jobs.some((j) => j.kind === 'remedial') ? [{ label: 'Remedials', options: jobs.filter((j) => j.kind === 'remedial').sort(byNumber).map(one) }] : [])
+    { value: 'all', label: `All ${word}` },
+    { value: 'none', label: `No ${word}` },
+    ...mine.map((j) => ({ value: `job:${j.id}`, label: [j.number, j.name].filter(Boolean).join(' · ') }))
   ]
 }

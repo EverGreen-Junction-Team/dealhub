@@ -467,7 +467,8 @@ function MonthChip({ appointment: a, day, zone, busy, onOpenDeal, onDragStart, a
         }}
         onClick={(e) => {
           e.stopPropagation()
-          if (install && job) jobsCtx.onOpenJob?.(job)
+          if (install && !isBlocked && jobsCtx.onEditBooking) jobsCtx.onEditBooking(a)
+          else if (install && job) jobsCtx.onOpenJob?.(job)
           else if (!isBlocked && a.dealId) onOpenDeal?.(a.dealId)
         }}
         style={{
@@ -568,7 +569,8 @@ function MonthBar({ bar, week, zone, busy, accent, onOpenDeal, onDragStart, onDr
         onDrop={(e) => onDropDay?.(e, dayUnder(e))}
         onClick={(e) => {
           e.stopPropagation()
-          if (install && job) jobsCtx.onOpenJob?.(job)
+          if (install && !isBlocked && jobsCtx.onEditBooking) jobsCtx.onEditBooking(a)
+          else if (install && job) jobsCtx.onOpenJob?.(job)
           else if (!isBlocked && a.dealId) onOpenDeal?.(a.dealId)
         }}
         style={{

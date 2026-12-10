@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react'
-import { Modal, DatePicker, TimePicker, Select, Checkbox } from 'antd'
+import { Modal, DatePicker, TimePicker, Select, Checkbox, Button, Popconfirm } from 'antd'
 import { inZone, durationMinutes } from '../../utils/calendarTime'
 import { LENGTHS, lengthLabel, reschedulePatch } from './reschedule'
 import { allDaySpan } from './visitTimes'
@@ -11,8 +11,13 @@ import { allDaySpan } from './visitTimes'
 // visit longer. Saved through the board's own move (onSave → handleMove), so
 // it behaves exactly like a drag: the booking keeps its Google event, and a
 // time the calendar's rules refuse offers "Move anyway".
+//
+// It is also EDIT BOOKING on the install schedule, where a click on a booking
+// opens it (James, 10 Dec: "I can't change the date, time, length, all day,
+// who is going, or cancel it"). There it carries the job, as a button, and
+// cancelling: the two things a click used to be the only way to.
 
-export default function RescheduleAppointment({ appointment: a, zone, resources = [], onSave, onClose }) {
+export default function RescheduleAppointment({ appointment: a, zone, resources = [], onSave, onClose, job = null, onOpenJob = null, onSetStatus = null }) {
   const start = inZone(a.startsAt, zone)
   const [day, setDay] = useState(start)
   const [time, setTime] = useState(start)
@@ -44,13 +49,37 @@ export default function RescheduleAppointment({ appointment: a, zone, resources 
     } finally { setSaving(false) }
   }
 
+  const cancelled = (a.status || '').toLowerCase() === 'cancelled'
+  const setStatus = async (status) => {
+    setSaving(true)
+    try { await onSetStatus(a, status); onClose() } finally { setSaving(false) }
+  }
+
   const field = { display: 'grid', gap: 6 }
   const label = { fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }
 
   return (
-    <Modal open title={`Reschedule ${a.title || 'this booking'}`} okText="Save" cancelText="Cancel"
-      onOk={save} onCancel={onClose} confirmLoading={saving} destroyOnClose width={460}
-      rootClassName="pp-portal">
+    <Modal open title={`Edit ${a.title || 'this booking'}`} onCancel={onClose} destroyOnClose width={480}
+      rootClassName="pp-portal"
+      footer={(
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {job && onOpenJob && (
+            <Button onClick={() => { onClose(); onOpenJob(job) }} disabled={saving}>Open {job.number}</Button>
+          )}
+          {onSetStatus && (cancelled ? (
+            <Button onClick={() => setStatus('confirmed')} disabled={saving}>Reinstate</Button>
+          ) : (
+            <Popconfirm title="Cancel this booking?" description="It stays on the job as Cancelled. The customer is not emailed."
+              okText="Cancel booking" cancelText="Keep it" okButtonProps={{ danger: true }} rootClassName="pp-portal"
+              onConfirm={() => setStatus('cancelled')}>
+              <Button danger disabled={saving}>Cancel booking</Button>
+            </Popconfirm>
+          ))}
+          <span style={{ flex: 1 }} />
+          <Button onClick={onClose} disabled={saving}>Close</Button>
+          <Button type="primary" onClick={save} loading={saving} disabled={cancelled}>Save</Button>
+        </div>
+      )}>
       <div style={{ display: 'grid', gap: 14, paddingTop: 6 }}>
         <Checkbox checked={allDay} onChange={(e) => setAllDay(e.target.checked)}>All day (one day or several in a row)</Checkbox>
         {allDay ? (

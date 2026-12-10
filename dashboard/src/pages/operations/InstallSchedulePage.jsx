@@ -45,7 +45,7 @@ export default function InstallSchedulePage({ onOpenJob, onBook, bookRequest, on
             <h1 className="h1">Install schedule</h1>
             <p className="sub" style={{ marginTop: 4, maxWidth: 600 }}>
               Every booking is coloured by its <b>visit</b>, read from its title: <b>J000123 · 1st fix</b> is a 1st fix for J000123. Bookings made here are titled that way for you.
-              Click a colour to show only those visits, point at a booking to see its visit and job, click it to open the job.
+              Click a colour to show only those visits, point at a booking to see its visit and job, click it to edit it or open its job.
             </p>
           </div>
           {/* The key to the colours, as one small white card. Each chip is

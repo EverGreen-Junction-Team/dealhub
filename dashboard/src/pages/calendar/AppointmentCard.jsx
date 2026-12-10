@@ -103,6 +103,8 @@ export default function AppointmentCard({
   // in its visit's colours (s23); everywhere else keeps the wash below.
   const installBar = tinted && !isBlocked && jobsCtx?.install ? visitTypeOf(a.title, job).bar : null
   const opensJob = Boolean(job && jobsCtx?.install)
+  // The install schedule: a click edits the booking (James, 10 Dec).
+  const editsBooking = Boolean(!isBlocked && jobsCtx?.install && jobsCtx.onEditBooking)
 
   const label = isBlocked
     ? (a.title || 'Blocked')
@@ -212,14 +214,15 @@ export default function AppointmentCard({
           // inside it (the ⋯ menu) still bubbles here through React's tree,
           // though it is nowhere near the card on screen.
           if (!e.currentTarget.contains(e.target)) return
-          if (opensJob) jobsCtx.onOpenJob?.(job)
+          if (editsBooking) jobsCtx.onEditBooking(whole)
+          else if (opensJob) jobsCtx.onOpenJob?.(job)
           else if (!isBlocked && a.dealId) onOpenDeal?.(a.dealId)
         }}
-        role={opensJob || (!isBlocked && a.dealId) ? 'button' : undefined}
-        tabIndex={opensJob || (!isBlocked && a.dealId) ? 0 : undefined}
+        role={editsBooking || opensJob || (!isBlocked && a.dealId) ? 'button' : undefined}
+        tabIndex={editsBooking || opensJob || (!isBlocked && a.dealId) ? 0 : undefined}
         onKeyDown={(e) => {
           if (e.key !== 'Enter' && e.key !== ' ') return
-          if (opensJob) { e.preventDefault(); jobsCtx.onOpenJob?.(job) } else if (a.dealId && !isBlocked) {
+          if (editsBooking) { e.preventDefault(); jobsCtx.onEditBooking(whole) } else if (opensJob) { e.preventDefault(); jobsCtx.onOpenJob?.(job) } else if (a.dealId && !isBlocked) {
             e.preventDefault()
             onOpenDeal?.(a.dealId)
           }

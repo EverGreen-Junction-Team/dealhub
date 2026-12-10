@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import AppointmentCard from './AppointmentCard'
 import DraftSlot from './DraftSlot'
 import { colourOfAppointment, BLOCKED_HATCH } from './calendarColours'
@@ -13,6 +13,7 @@ import {
 import { offsetY } from './pointer'
 import { Popover } from 'antd'
 import BookingMenu from './BookingMenu'
+import { CalendarJobsContext } from './CalendarJobsContext'
 import AppointmentDetail from './AppointmentDetail'
 
 // The day and week views — the shape everybody already knows from Google
@@ -55,6 +56,8 @@ export default function TimeGrid({
   // that cannot be worked out from the grid alone once the page scrolls.
   topRef
 }) {
+  // The install schedule: a click on a bar edits the booking (James, 10 Dec).
+  const jobsCtx = useContext(CalendarJobsContext)
   const dragging = useRef(null)
   const [hover, setHover] = useState(null)
   // Where the pointer went down, so a click that was really the end of a
@@ -390,7 +393,7 @@ export default function TimeGrid({
                       type="button"
                       className={cancelled ? undefined : 'pp-appt'}
                       data-noclip=""
-                      onClick={() => { if (a.dealId) onOpenDeal?.(a.dealId) }}
+                      onClick={() => { const w = a._whole || a; if (jobsCtx?.onEditBooking && w.kind !== 'blocked') jobsCtx.onEditBooking(w); else if (a.dealId) onOpenDeal?.(a.dealId) }}
                       style={{
                         '--pp-accent': accent,
                         position: 'absolute', top: 0, bottom: 0,
@@ -713,7 +716,7 @@ export default function TimeGrid({
                 type="button"
                 className={cancelled ? undefined : 'pp-appt'}
                 data-noclip=""
-                onClick={() => { if (a.dealId) onOpenDeal?.(a.dealId) }}
+                onClick={() => { const w = a._whole || a; if (jobsCtx?.onEditBooking && w.kind !== 'blocked') jobsCtx.onEditBooking(w); else if (a.dealId) onOpenDeal?.(a.dealId) }}
                 style={{
                   '--pp-accent': accent,
                   position: 'absolute', zIndex: 2,

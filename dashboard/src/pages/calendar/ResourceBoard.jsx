@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import AppointmentCard from './AppointmentCard'
 import { colourOfAppointment, BLOCKED_HATCH } from './calendarColours'
 import DraftSlot from './DraftSlot'
@@ -14,6 +14,7 @@ import {
 import { offsetY } from './pointer'
 import { Popover } from 'antd'
 import BookingMenu from './BookingMenu'
+import { CalendarJobsContext } from './CalendarJobsContext'
 import AppointmentDetail from './AppointmentDetail'
 
 // The board: a column per person, read down the day.
@@ -65,6 +66,8 @@ export default function ResourceBoard({
   // misreport the only thing this view exists to show.
   draft
 }) {
+  // The install schedule: a click on a bar edits the booking (James, 10 Dec).
+  const jobsCtx = useContext(CalendarJobsContext)
   // What is being dragged, and where it was grabbed. Held in a ref rather
   // than state: it changes during a drag and re-rendering the whole board on
   // every dragover would make the drag stutter.
@@ -443,7 +446,7 @@ export default function ResourceBoard({
                           type="button"
                           className={(a.status || '').toLowerCase() === 'cancelled' ? undefined : 'pp-appt'}
                           data-noclip=""
-                          onClick={() => { if (a.dealId) onOpenDeal?.(a.dealId) }}
+                          onClick={() => { const w = a._whole || a; if (jobsCtx?.onEditBooking && w.kind !== 'blocked') jobsCtx.onEditBooking(w); else if (a.dealId) onOpenDeal?.(a.dealId) }}
                           style={{
                             '--pp-accent': colourOfAppointment(calendarColours, a),
                             marginTop: 4, height: 18, width: '100%',

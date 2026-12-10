@@ -372,3 +372,23 @@ test('all-day bars carry the booking menu: reschedule, cancel, link', () => {
   assert.match(month, /onReschedule=\{setRescheduling\}/)
   assert.match(month, /onSetStatus=\{handleSetStatus\}/)
 })
+
+// James, 10 Dec: on the install schedule, clicking a booking only opened the
+// job. It now opens Edit booking: day, time, length, all day, who is going,
+// cancel, and the job as a button.
+test('install schedule: a click on a booking edits it', () => {
+  const tab = readFileSync(new URL('../../tabs/CalendarTab.jsx', import.meta.url), 'utf8')
+  assert.match(tab, /onEditBooking: install \? \(a\) => setRescheduling\(a\) : null/)
+  assert.match(tab, /onSetStatus=\{handleSetStatus\}\n\s+onSave=\{handleMove\}/)
+  const card = readFileSync(new URL('../AppointmentCard.jsx', import.meta.url), 'utf8')
+  assert.match(card, /if \(editsBooking\) jobsCtx\.onEditBooking\(whole\)/)
+  for (const f of ['MonthGrid.jsx', 'TimeGrid.jsx', 'ResourceBoard.jsx']) {
+    assert.match(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), /onEditBooking\(/, f)
+  }
+  const edit = readFileSync(new URL('../RescheduleAppointment.jsx', import.meta.url), 'utf8')
+  assert.match(edit, /Open \{job\.number\}/)
+  assert.match(edit, /Cancel booking/)
+  assert.match(edit, /All day \(one day or several in a row\)/)
+  assert.match(edit, /Who is going/)
+  assert.match(edit, /How long/)
+})

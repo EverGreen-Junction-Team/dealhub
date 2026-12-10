@@ -419,7 +419,10 @@ export default function CalendarTab({
   const jobsCtx = useMemo(() => (withJobs ? {
     jobOf: (a) => jobForTitle(a?.title, jobIdx),
     onOpenJob,
-    install
+    install,
+    // On the install schedule a click on a booking edits it (James, 10 Dec:
+    // "clicking a booking only opens the job"); the job is a button in it.
+    onEditBooking: install ? (a) => setRescheduling(a) : null
   } : null), [withJobs, jobIdx, onOpenJob, install])
 
   const calendarColours = useMemo(() => {
@@ -1100,6 +1103,9 @@ export default function CalendarTab({
           appointment={rescheduling}
           zone={zone}
           resources={data.resources || []}
+          job={jobsCtx ? jobsCtx.jobOf(rescheduling) : null}
+          onOpenJob={onOpenJob}
+          onSetStatus={handleSetStatus}
           onSave={handleMove}
           onClose={() => setRescheduling(null)}
         />

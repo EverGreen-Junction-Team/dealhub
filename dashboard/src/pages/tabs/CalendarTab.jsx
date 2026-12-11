@@ -127,6 +127,15 @@ const KIND_OPTIONS = [
   { label: 'Blocked time', value: 'blocked' }
 ]
 
+// The install schedule names the same cut by what it holds there (Blakes,
+// 11 Dec): bookings with the customer are the Schedule, and blocked time is
+// the order lines' deliveries — Parts & deliveries.
+export const INSTALL_KIND_OPTIONS = [
+  { label: 'Everything', value: 'all' },
+  { label: 'Schedule', value: 'appointment' },
+  { label: 'Parts & deliveries', value: 'blocked' }
+]
+
 export default function CalendarTab({
   onOpenDeal,
   // ONE CALENDAR, TWO PLACES. The Deal Hub calendar, and the Operations hub's
@@ -904,7 +913,7 @@ export default function CalendarTab({
             ]}
           />
 
-          <Segmented value={kind} onChange={setKind} options={KIND_OPTIONS} />
+          <Segmented value={kind} onChange={setKind} options={install ? INSTALL_KIND_OPTIONS : KIND_OPTIONS} />
 
           {withJobs && (
             <>
@@ -1062,10 +1071,10 @@ export default function CalendarTab({
               why = 'Nothing for the project, remedial, Schedule and Parts & deliveries filters in this period.'
               fix = resetJobFilters
             } else if (kind === 'blocked') {
-              why = 'No blocked time in this period.'
+              why = install ? 'No parts & deliveries in this period.' : 'No blocked time in this period.'
               fix = () => setKind('all')
-            } else if (kind === 'appointments') {
-              why = 'No appointments in this period.'
+            } else if (kind === 'appointment') {
+              why = install ? 'Nothing on the schedule in this period.' : 'No appointments in this period.'
               fix = () => setKind('all')
             }
             if (!why) return null

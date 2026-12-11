@@ -533,3 +533,15 @@ test('the calendar bar keeps the date and the controls on one row', () => {
   assert.match(tab, /flex: '1 1 0', minWidth: 0,\s*gap: 'var\(--space-2\)'/)
   assert.match(tab, /\.pp-cal-toolbar \.ant-segmented-item-label \{ padding: 0 9px; \}/)
 })
+
+// Blakes, 11 Dec: on the install schedule the kind cut says what it holds —
+// Schedule and Parts & deliveries — while the Deal Hub calendar keeps
+// Appointments and Blocked time.
+test('the install schedule names its kind cut Schedule / Parts & deliveries', () => {
+  const src = readFileSync(new URL('../../tabs/CalendarTab.jsx', import.meta.url), 'utf8')
+  assert.match(src, /\{ label: 'Schedule', value: 'appointment' \}/)
+  assert.match(src, /\{ label: 'Parts & deliveries', value: 'blocked' \}/)
+  assert.match(src, /options=\{install \? INSTALL_KIND_OPTIONS : KIND_OPTIONS\}/)
+  assert.match(src, /\{ label: 'Appointments', value: 'appointment' \}/, 'the Deal Hub calendar is unchanged')
+  assert.match(src, /kind === 'appointment'\) \{/, 'the empty-board note matches the value the control sets')
+})

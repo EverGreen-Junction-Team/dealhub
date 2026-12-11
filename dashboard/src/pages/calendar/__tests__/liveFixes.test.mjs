@@ -514,3 +514,13 @@ test('an all-day booking names its last day, not the day after', async () => {
   const card = readFileSync(new URL('../AppointmentCard.jsx', import.meta.url), 'utf8')
   assert.match(card, /Daily until \$\{lastDayOf\(whole\.endsAt, zone\)/)
 })
+
+// Blakes, 11 Dec, People · 3 days: the day heading sat on every name once the
+// board scrolled, and the hours ran half an hour out against the grid.
+test('a multi-day People board keeps the names under the day heading', () => {
+  const board = readFileSync(new URL('../ResourceBoard.jsx', import.meta.url), 'utf8')
+  assert.match(board, /const DAY_HEAD_H = 28/)
+  assert.match(board, /height: DAY_HEAD_H, boxSizing: 'border-box'/)
+  assert.match(board, /position: 'sticky', top: days > 1 \? DAY_HEAD_H : 0, zIndex: 2/)
+  assert.match(board, /height: headH \+ \(days > 1 \? DAY_HEAD_H : 0\)/)
+})

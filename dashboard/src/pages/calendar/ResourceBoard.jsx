@@ -9,7 +9,7 @@ import {
   UNASSIGNED, PIXELS_PER_MINUTE, WORK_START_MIN, WORK_END_MIN
 } from './boardLayout'
 import {
-  isoForSlot, dayLabel, minutesNow, dayKeyNow, SNAP_MINUTES, zoneAbbrev, inZone, dayKey, lastDayOf
+  isoForSlot, dayLabel, minutesNow, dayKeyNow, SNAP_MINUTES, zoneAbbrev, dayKey, lastDayOf
 } from '../../utils/calendarTime'
 import { offsetY } from './pointer'
 import { Popover } from 'antd'
@@ -298,7 +298,7 @@ export default function ResourceBoard({
               // leaves a hole where the names' row begins.
               position: 'sticky', top: 0, zIndex: 5,
               background: 'var(--surface-card)',
-              height: headH,
+              height: headH + (days > 1 ? DAY_HEAD_H : 0),
               borderBottom: '1px solid var(--border-default)',
               boxSizing: 'border-box',
               display: 'flex', alignItems: 'flex-end', justifyContent: 'flex-end',
@@ -352,7 +352,8 @@ export default function ResourceBoard({
               <div
                 style={{
                   position: 'sticky', top: 0, zIndex: 4,
-                  padding: '5px 10px',
+                  height: DAY_HEAD_H, boxSizing: 'border-box',
+                  padding: '0 10px', lineHeight: `${DAY_HEAD_H - 1}px`,
                   // White, like every other surface on the board. Today is
                   // marked by the dot beside its date and by the now-line,
                   // not by tinting a whole day — the same correction the
@@ -399,7 +400,7 @@ export default function ResourceBoard({
                   <div
                     style={{
                       height: headH, boxSizing: 'border-box',
-                      position: 'sticky', top: 0, zIndex: 2,
+                      position: 'sticky', top: days > 1 ? DAY_HEAD_H : 0, zIndex: 2,
                       // Unassigned keeps its tint: it is not a person, it
                       // is a pile of work with nobody's name on it, and
                       // that is worth seeing from across the room. Today
@@ -645,3 +646,11 @@ export default function ResourceBoard({
 
 const COLUMN_W = 172
 const HEADER_H = 50 // name (14px × 1.4) + count (13px × 1.35) + padding — 44 clipped them
+// The day heading above each day's people on a multi-day board. A FIXED
+// height, because two things hang off it (Blakes, 11 Dec, 3 days):
+//   • the people's heads stick just BELOW it — both stuck at top 0, so once
+//     the board scrolled to now the day heading sat on every name and the
+//     columns read "Free", "Free", "Free" with nobody's name;
+//   • the hours' corner is this much taller, or the hours ran half an hour
+//     out against the grid.
+const DAY_HEAD_H = 28

@@ -95,8 +95,6 @@ export function shapeRecord(data) {
   return {
     id: r.id,
     properties: r.properties && typeof r.properties === 'object' ? r.properties : {},
-    // The record's owner: GHL's own Owner, a user id (one, for now).
-    ...(Array.isArray(r.owner) ? { owner: r.owner.filter(Boolean).map(String) } : {}),
     createdAt: r.createdAt || r.dateAdded || null,
     updatedAt: r.updatedAt || r.dateUpdated || null
   };
@@ -203,18 +201,18 @@ export async function recordCall(install, method, url, properties, extra = null)
   throw lastErr;
 }
 
-/** owner: [userId] or [] — GHL's record Owner — sent only when given. */
-const ownerBody = (owner) => (Array.isArray(owner) ? { owner } : null);
-
-export async function createRecord(install, objectKey, properties, { owner } = {}) {
-  const data = await recordCall(install, 'POST', `/objects/${encodeURIComponent(objectKey)}/records`, properties, ownerBody(owner));
+// GHL's record calls take properties only. An owner sent with them is refused
+// outright (live, 11 Dec 2026: "property owner should not exist"), so an
+// order line's owner is kept in the Deal Hub, not in the CRM.
+export async function createRecord(install, objectKey, properties) {
+  const data = await recordCall(install, 'POST', `/objects/${encodeURIComponent(objectKey)}/records`, properties);
   const rec = shapeRecord(data);
   logger.notice({ objectKey, id: rec?.id }, 'ops: record created in GHL');
   return rec;
 }
 
-export async function updateRecord(install, objectKey, id, properties, { owner } = {}) {
-  const data = await recordCall(install, 'PUT', `/objects/${encodeURIComponent(objectKey)}/records/${encodeURIComponent(id)}`, properties, ownerBody(owner));
+export async function updateRecord(install, objectKey, id, properties) {
+  const data = await recordCall(install, 'PUT', `/objects/${encodeURIComponent(objectKey)}/records/${encodeURIComponent(id)}`, properties);
   return shapeRecord(data);
 }
 

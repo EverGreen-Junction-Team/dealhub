@@ -616,7 +616,7 @@ async function appointmentsFor(locationId, number) {
 /** An order line's owner as the job page shows it: the user id, or null. Pure. */
 export const ownerIdOf = (props) => (Array.isArray(props?.[OWNER_KEY]) && props[OWNER_KEY][0]) || null;
 
-/** The owner a save asks for, as GHL takes it: [userId], or [] for nobody. A user of this sub-account only. */
+/** The owner a save asks for: [userId], or [] for nobody. A user of this sub-account only. Kept in the Deal Hub, not sent to GHL. */
 async function ownerFor(locationId, ownerId) {
   if (ownerId == null) return undefined;
   const id = String(ownerId).trim();
@@ -937,12 +937,9 @@ async function loadRow(locationId, id) {
  * re-reads the true record afterwards.
  */
 async function writeThrough(locationId, install, schemas, row, props, { owner } = {}) {
-  const back = await updateRecord(install, row.object_key, row.record_id, props, { owner });
-  // The record's Owner is not a field; if the CRM answers with a different
-  // one, it did not take it — say so rather than show an owner it lacks.
-  if (owner && back?.owner && back.owner.join() !== owner.join()) {
-    throw new OpsError('Your CRM did not take the owner. Try again, or set it on the record in the CRM.', 502, 'ownerId');
-  }
+  // The owner is kept here only (GHL refuses one on a record call), so an
+  // owner-only change does not go to the CRM at all.
+  if (Object.keys(props).length) await updateRecord(install, row.object_key, row.record_id, props);
   const rec = { id: row.record_id, properties: { ...row.props, ...props }, ...(owner ? { owner } : {}), createdAt: null, updatedAt: new Date().toISOString() };
   return withTenant(locationId, (client) => upsertRecord(client, locationId, row.kind, rec, schemas[row.kind]));
 }
@@ -985,12 +982,10 @@ async function link(locationId, install, assoc, selfRow, otherId) {
 
 /** Create a child record in GHL, link it to its job, copy it. */
 async function createChildRecord(locationId, install, schemas, jobRow, kind, props, { owner } = {}) {
-  const rec = await createRecord(install, KINDS[kind].objectKey, props, { owner });
+  const rec = await createRecord(install, KINDS[kind].objectKey, props);
   if (!rec?.id) throw new OpsError('Your CRM did not return the new record', 502);
-  if (owner?.length && rec.owner && rec.owner.join() !== owner.join()) {
-    logger.warn({ kind, recordId: rec.id, sent: owner, got: rec.owner }, 'ops: CRM did not take the owner on create');
-  }
-  const row = await withTenant(locationId, (client) => upsertRecord(client, locationId, kind, { ...rec, ...(owner && !rec.owner ? { owner } : {}), properties: { ...props, ...rec.properties } }, schemas[kind]));
+  // The owner goes on our copy only: GHL refuses one on a record call.
+  const row = await withTenant(locationId, (client) => upsertRecord(client, locationId, kind, { ...rec, ...(owner ? { owner } : {}), properties: { ...props, ...rec.properties } }, schemas[kind]));
   const assoc = associationBetween(schemas[kind], KINDS[kind].objectKey, jobRow.object_key);
   if (!assoc) {
     logger.warn({ kind, job: jobRow.object_key }, 'ops: no association defined between child and job — filed by parent number only');
@@ -1564,7 +1559,7 @@ operationsRouter.patch('/children/:childId', async (req, res, next) => {
       patch.completed_date = req.body.done ? today() : null;
     }
     const supplierId = row.kind === 'order' && req.body?.supplierId ? String(req.body.supplierId) : null;
-    // An order line's owner: GHL's record Owner ('' = nobody).
+    // An order line's owner: a user of the sub-account, kept in the Deal Hub ('' = nobody).
     const owner = row.kind === 'order' && req.body?.ownerId !== undefined ? await ownerFor(req.locationId, req.body.ownerId) : undefined;
     const install = await installFor(req.locationId);
     // Only the supplier or the owner changing is a save too (neither is a field).

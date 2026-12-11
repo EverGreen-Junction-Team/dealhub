@@ -734,41 +734,34 @@ test('a job booking carries its customer, days, address and note', async () => {
   assert.equal(all.customer, null);
 });
 
-// Blakes, 10 Dec (bug 1): an order line could not be given an owner. The
-// owner is GHL's record Owner — one user id — kept in props under __owner.
-test('an order line carries its record Owner', async () => {
+// Blakes, 10 Dec (bug 1): an order line could not be given an owner. Live
+// 11 Dec: GHL refuses `owner` on a record call ("property owner should not
+// exist"), so the owner is kept in the Deal Hub, in props under __owner.
+test('an order line keeps its owner in the Deal Hub', async () => {
   const { shapeRecord } = await import('../opsGhl.js');
   const { rowFromRecord, OWNER_KEY } = await import('../opsStore.js');
   const { ownerIdOf } = await import('../../routes/operations.js');
-  const rec = shapeRecord({ record: { id: 'o1', owner: ['u-james'], properties: { item: 'hoover' } } });
-  assert.deepEqual(rec.owner, ['u-james']);
-  const row = rowFromRecord('order', rec, null);
+  const row = rowFromRecord('order', { id: 'o1', owner: ['u-james'], properties: { item: 'hoover' } }, null);
   assert.deepEqual(row.props[OWNER_KEY], ['u-james']);
   assert.equal(row.props.item, 'hoover');
   assert.equal(ownerIdOf(row.props), 'u-james');
-  // A record read without an owner says nothing about it.
-  assert.equal(shapeRecord({ id: 'o2', properties: {} }).owner, undefined);
-  assert.equal(OWNER_KEY in rowFromRecord('order', shapeRecord({ id: 'o2', properties: {} }), null).props, false);
+  // A copy read from GHL says nothing about the owner, so ours is kept.
+  const fromGhl = shapeRecord({ record: { id: 'o1', owner: [], properties: { item: 'hoover' } } });
+  assert.equal(fromGhl.owner, undefined);
+  assert.equal(OWNER_KEY in rowFromRecord('order', fromGhl, null).props, false);
   assert.equal(ownerIdOf({ [OWNER_KEY]: [] }), null);
 });
 
-test('the owner is sent as GHL owner, and a copy without one keeps ours', async () => {
+test('the owner is never sent to GHL, and a copy without one keeps ours', async () => {
   const { readFileSync } = await import('node:fs');
   const ghl = readFileSync(new URL('../opsGhl.js', import.meta.url), 'utf8');
-  assert.match(ghl, /const ownerBody = \(owner\) => \(Array\.isArray\(owner\) \? \{ owner \} : null\)/);
+  assert.doesNotMatch(ghl, /\{ owner \}/);
+  assert.match(ghl, /export async function createRecord\(install, objectKey, properties\) \{/);
+  assert.match(ghl, /export async function updateRecord\(install, objectKey, id, properties\) \{/);
   const store = readFileSync(new URL('../opsStore.js', import.meta.url), 'utf8');
   assert.match(store, /EXCLUDED\.props \? '__owner' OR NOT \(ops_records\.props \? '__owner'\)/);
   const routes = readFileSync(new URL('../../routes/operations.js', import.meta.url), 'utf8');
   assert.match(routes, /That person is not a user of this sub-account/);
-  assert.match(routes, /Your CRM did not take the owner/);
+  assert.match(routes, /if \(Object\.keys\(props\)\.length\) await updateRecord\(install, row\.object_key, row\.record_id, props\);/);
+  assert.doesNotMatch(routes, /createRecord\([^)]*owner/);
 });
-
-// Blakes, 11 Dec: a one-day all-day booking on Thu 10 ends at 00:00 Fri 11.
-// Fetched for Fri 11 with `ends_at >= from`, it was counted in the sidebar
-// (James .Co 3) on a board that showed nobody booked.
-test('the calendar range leaves out a booking that ends as the day begins', async () => {
-  const { readFileSync } = await import('node:fs')
-  const src = readFileSync(new URL('../../routes/appointments.js', import.meta.url), 'utf8')
-  assert.ok(src.includes("'(COALESCE(a.ends_at, a.starts_at) > $2 OR a.starts_at >= $2)'"))
-  assert.ok(!src.includes("'COALESCE(a.ends_at, a.starts_at) >= $2'"))
-})

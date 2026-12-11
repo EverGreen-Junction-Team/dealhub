@@ -37,7 +37,8 @@ export function rowFromRecord(kind, rec, schema) {
     stage: spec.stage ? asText(firstValue(p[spec.stage])) : null,
     parent_kind: spec.child ? parentKindOf(firstValue(p.parent_type), parentOptions) : null,
     parent_number: spec.child ? asText(p.parent_number) : null,
-    // GHL's record Owner rides in props under a key no field can have.
+    // An order line's owner (kept in the Deal Hub only; GHL's record calls
+    // refuse one) rides in props under a key no field can have.
     props: Array.isArray(rec.owner) ? { ...p, [OWNER_KEY]: rec.owner } : p,
     ghl_created_at: rec.createdAt || null,
     ghl_updated_at: rec.updatedAt || null

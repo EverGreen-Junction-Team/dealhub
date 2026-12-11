@@ -273,3 +273,14 @@ test('a business system page can raise a request for itself', async () => {
   assert.match(tab, /onCancel=\{record\.systemId \? \(\) => openSystem\(record\.systemId\)/)
   assert.match(read('SupportForms.jsx'), /systems\.find\(\(s\) => s\.id === from\)\?\.id \|\| systems\.find\(\(s\) => s\.id === 'SYS0'\)/)
 })
+
+// Feedback (10 Dec): client users make business systems too, as they could
+// through the EGJ connector already. Tutorials stay Evergreen Junction's.
+test('every user sees + New system on the Business systems list', async () => {
+  const { readFileSync } = await import('node:fs')
+  const tab = readFileSync(new URL('../SupportHubTab.jsx', import.meta.url), 'utf8')
+  assert.match(tab, /onOpen=\{openSystem\} onNew=\{\(\) => setRecord\(\{ type: 'newSystem' \}\)\}/)
+  assert.doesNotMatch(tab, /side === 'ej' \? \(\) => setRecord\(\{ type: 'newSystem' \}\)/)
+  const tutorials = readFileSync(new URL('../TutorialsPage.jsx', import.meta.url), 'utf8')
+  assert.match(tutorials, /const isEj = me\?\.side === 'ej'/, 'tutorials stay Evergreen Junction only')
+})

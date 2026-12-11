@@ -324,6 +324,23 @@ test('database: the whole flow on a throwaway Postgres', { skip: !DB_URL && 'set
       await setRow(true, []);
       assert.equal(await tab('jamesEJ1'), 403, 'on with nobody named: no tab for anyone');
       assert.equal(await mcp('hughU2'), 200, 'the MCP needs no names');
+      // A client makes a business system from the tab and through the EGJ
+      // connector alike (support_create_system); tutorials stay EJ's own.
+      await setRow(true, ['*']);
+      const post = (path, headers, body) => fetch(`${base}${path}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body)
+      }).then(async (r) => ({ status: r.status, body: await r.json() }));
+      const tabAs = (userId) => ({ Authorization: `Bearer ${jwt.sign({ locationId: LOC_A, userId }, process.env.SESSION_JWT_SECRET, { issuer: 'pipelinepulse-server' })}` });
+      const mcpAs = (userId) => ({ 'X-Internal-Key': process.env.INTERNAL_API_KEY, 'X-Location-Id': LOC_A, 'X-User-Id': userId });
+      const fromTab = await post('/systems', tabAs('micheleU1'), { title: 'Client-made from the tab', systemType: 'Guide', whatItDoes: 'x', goal: 'x' });
+      assert.equal(fromTab.status, 200, JSON.stringify(fromTab.body));
+      assert.equal(fromTab.body.system.createdBy.side, 'client');
+      const fromMcp = await post('/systems', mcpAs('hughU2'), { title: 'Client-made through the connector', systemType: 'Dashboard', whatItDoes: 'x', goal: 'x' });
+      assert.equal(fromMcp.status, 200);
+      assert.equal(fromMcp.body.system.createdBy.side, 'client');
+      const tut = { scope: 'Shared', section: 'Projects', title: 'x', description: 'x', link: 'https://x.test' };
+      assert.equal((await post('/tutorials', tabAs('micheleU1'), tut)).status, 403, 'a client cannot add a tutorial');
+      assert.equal((await post('/tutorials', mcpAs('hughU2'), tut)).status, 403, 'nor through the connector');
       await setRow(false, ['jamesEJ1']);
       assert.deepEqual([await tab('jamesEJ1'), await mcp('micheleU1')], [403, 403], 'switched off: shut for both');
       const wrongKey = await fetch(`${base}/state`, { headers: { 'X-Internal-Key': 'nope', 'X-Location-Id': LOC_A, 'X-User-Id': 'micheleU1' } });

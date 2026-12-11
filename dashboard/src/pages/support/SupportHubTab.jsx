@@ -138,7 +138,7 @@ export default function SupportHubTab({ section = 'systems', reselect = 0, onSec
       <SystemsList
         crumb={crumb} systems={systems}
         people={people} person={who} onPerson={setPerson}
-        onOpen={openSystem} onNew={me?.side === 'ej' ? () => setRecord({ type: 'newSystem' }) : null}
+        onOpen={openSystem} onNew={() => setRecord({ type: 'newSystem' })}
       />
     )
   }

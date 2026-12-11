@@ -16,6 +16,7 @@ import { remedialBadge } from './remedialGroups'
 import { liveVisits, visitRowStatus } from './visitStatus'
 import { Select } from 'antd'
 import { contactsAPI } from '../../api/contacts'
+import { jobAddress } from './addressOf'
 import { wireValue } from '../contacts/contactTypeField'
 
 // The tabs of a project / remedial page (prototype s6–s13, s15–s22).
@@ -160,6 +161,8 @@ export function OverviewTab({ d, job, kind, meta, after, say, setTab, edit, show
           </Card>
         )}
 
+        <AddressCard d={d} job={job} onEdit={() => edit({ title: 'Address', fields: ['site_address', 'postcode'] })} />
+
         <People d={d} job={job} after={after} onOpenContact={onOpenContact} />
 
         {kind === 'project' ? (
@@ -183,6 +186,19 @@ export function OverviewTab({ d, job, kind, meta, after, say, setTab, edit, show
         )}
       </div>
     </div>
+  )
+}
+
+function AddressCard({ d, job, onEdit }) {
+  const { text, fromClient } = jobAddress(d, job)
+  return (
+    <Card title="Address" actions={<button className="ib" onClick={onEdit}>Edit</button>}>
+      {text
+        ? <p style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 13.5 }}>{text}</p>
+        : <Empty>No address yet.</Empty>}
+      {fromClient && <p className="sub" style={{ margin: 0 }}>The client's address. Edit to give the job its own site address.</p>}
+      {text && <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(text.replace(/\n/g, ', '))}`} target="_blank" rel="noreferrer">Open in Google Maps</a>}
+    </Card>
   )
 }
 
@@ -212,14 +228,14 @@ function People({ d, job, after, onOpenContact }) {
     onOk: async () => { await opsAPI.setCompany(job.id, null); await after('Company removed')() }
   })
   return (
-    <Card title="People" actions={<>
+    <Card title="Contacts" actions={<>
       {!company && <button className="ib" onClick={pickCompany}>Add company</button>}
-      <button className="ib" onClick={() => { setContactId(null); setRoles([]); setAdding(true) }}>Add person</button>
+      <button className="ib" onClick={() => { setContactId(null); setRoles([]); setAdding(true) }}>Add contact</button>
     </>}>
       {/* Linked in the CRM as well: the job's contact association. The
           first contact is the client — booking and the
           Activity timeline all use them. */}
-      <Dialog open={adding} title={`Add a person to ${job.number}`} saveLabel="Add" canSave={Boolean(contactId)} onClose={() => setAdding(false)}
+      <Dialog open={adding} title={`Add a contact to ${job.number}`} saveLabel="Add" canSave={Boolean(contactId)} onClose={() => setAdding(false)}
         onSave={async () => {
           try { await opsAPI.linkContact(job.id, contactId) } catch (e) { throw new Error(errText(e)) }
           // The role goes on the contact itself, so it shows everywhere

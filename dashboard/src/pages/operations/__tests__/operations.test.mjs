@@ -421,3 +421,21 @@ test('order lines list all three dates the form asks for (call, 10 Dec)', async 
   const heads = src.match(/<div className="row rh" style=\{\{ gridTemplateColumns: COLS_O \}\}>(.*?)<\/div>/)[1].match(/<span/g).length
   assert.equal(cols, heads)
 })
+
+// Blakes, 11 Dec: an Address box on the project and remedial overview, by
+// the people box, which is now called Contacts.
+test('the overview shows the job address, and Contacts', async () => {
+  const { readFileSync } = await import('node:fs')
+  const src = readFileSync(new URL('../JobTabs.jsx', import.meta.url), 'utf8')
+  assert.match(src, /<Card title="Address"/)
+  assert.match(src, /<Card title="Contacts"/)
+  assert.doesNotMatch(src, /<Card title="People"/)
+  assert.match(src, /<AddressCard d=\{d\} job=\{job\}[^\n]*\n\n\s*<People /, 'next to the contacts box, for both kinds')
+})
+
+test('jobAddress: the site address first, the client\'s while there is none', async () => {
+  const { jobAddress } = await import('../addressOf.js')
+  assert.deepEqual(jobAddress({ facts: { site_address: '1 High St\nLeeds', postcode: 'LS1 1AA' } }, {}), { text: '1 High St\nLeeds\nLS1 1AA', fromClient: false })
+  assert.deepEqual(jobAddress({ facts: {}, people: { contacts: [{ address: '2 Low Rd, York', postcode: 'YO1 2BB' }] } }, {}), { text: '2 Low Rd, York\nYO1 2BB', fromClient: true })
+  assert.deepEqual(jobAddress({ facts: {}, people: { contacts: [] } }, {}), { text: '', fromClient: false })
+})

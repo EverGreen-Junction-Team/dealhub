@@ -18,7 +18,7 @@ const TABS = {
   remedial: [['overview', 'Overview'], ['tasks', 'Tasks'], ['orders', 'Parts & deliveries'], ['schedule', 'Schedule'], ['money', 'Cost & time'], ['files', 'Files & notes'], ['activity', 'Activity'], ['time', 'Add time']]
 }
 
-export default function JobPage({ id, kind: kindHint, meta, onBack, backLabel, onOpenJob, onOpenContact, onOpenDeal, onNavigate, onBook, say }) {
+export default function JobPage({ id, kind: kindHint, meta, onBack, backLabel, onOpenJob, onOpenContact, onOpenDeal, onNavigate, onBook, onEditBooking, say }) {
   const [d, setD] = useState(null)
   const [error, setError] = useState(null)
   // THE TAB, REMEMBERED PER JOB. Plain state went back to Overview on every
@@ -81,7 +81,7 @@ export default function JobPage({ id, kind: kindHint, meta, onBack, backLabel, o
     : [['Assigned to', show('person_in_charge')], ['Reason', show('reason')], ['Assigned fitter', show('assigned_fitter')], ['Visit', nextVisit(d.appointments) || 'Not booked'],
       ['Project', d.project ? <button className="link" onClick={() => onOpenJob({ id: d.project.id, kind: 'project' })}>{d.project.number}</button> : '–']]
 
-  const tabProps = { d, job, kind, meta, reload: load, after, say, onOpenJob, onOpenContact, onOpenDeal, onNavigate, onBook, setTab, edit: setEditing, show }
+  const tabProps = { d, job, kind, meta, reload: load, after, say, onOpenJob, onOpenContact, onOpenDeal, onNavigate, onBook, onEditBooking, setTab, edit: setEditing, show }
 
   return (
     <>

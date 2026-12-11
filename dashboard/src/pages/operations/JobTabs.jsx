@@ -474,7 +474,7 @@ export function ownerName(users, id) {
 
 // ── Milestones / Schedule (s9 / s18) ─────────────────────────────────
 
-export function ScheduleTab({ d, job, kind, onBook }) {
+export function ScheduleTab({ d, job, kind, onBook, onEditBooking }) {
   // CALENDAR BOOKINGS ONLY (10 Dec): order lines with a date, and the job's
   // own date fields, made this a list of everything with a date in it —
   // needed-by dates read as deliveries, services as "delivery". Deliveries
@@ -490,13 +490,13 @@ export function ScheduleTab({ d, job, kind, onBook }) {
     }
     return list.sort((x, y) => String(x.startsAt).localeCompare(String(y.startsAt)))
   }, [d])
-  const cols = 'minmax(0,1.3fr) minmax(0,1.1fr) minmax(0,0.8fr) minmax(0,1.5fr) 110px'
+  const cols = 'minmax(0,1.3fr) minmax(0,1.1fr) minmax(0,0.8fr) minmax(0,1.5fr) 110px 60px'
   return (
     <Card title={kind === 'project' ? 'Schedule for this project' : 'Schedule for this remedial'} actions={<button className="ib" onClick={() => onBook?.({ ...job, client: d.people.contacts[0] || null }, kind === 'remedial' ? 'Fitter visit' : null)}>Book a visit</button>}>
       <p className="sub">Every calendar booking for {d.job.number}, in date order: the bookings whose title carries {d.job.number}.</p>
       <div className="scroll">
-        <div style={{ minWidth: 820 }}>
-          <div className="row rh" style={{ gridTemplateColumns: cols }}><span>What</span><span>When</span><span>Who is going</span><span>Customer</span><span>Status</span></div>
+        <div style={{ minWidth: 880 }}>
+          <div className="row rh" style={{ gridTemplateColumns: cols }}><span>What</span><span>When</span><span>Who is going</span><span>Customer</span><span>Status</span><span /></div>
           {rows.length === 0 ? <Empty>Nothing booked in the calendar yet.</Empty> : rows.map((r) => (
             <div key={r.id} className="row" style={{ gridTemplateColumns: cols, alignItems: 'start' }}>
               <span>
@@ -516,6 +516,9 @@ export function ScheduleTab({ d, job, kind, onBook }) {
                 ) : '–'}
               </span>
               <Tone tone={r.tone}>{r.status}</Tone>
+              {/* Edit (Blakes, 11 Dec): the booking's own edit form, on the
+                  install schedule — time, who is going, status. */}
+              <span>{onEditBooking && <button className="ib" onClick={() => onEditBooking(r)}>Edit</button>}</span>
             </div>
           ))}
         </div>

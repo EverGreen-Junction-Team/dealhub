@@ -439,3 +439,22 @@ test('jobAddress: the site address first, the client\'s while there is none', as
   assert.deepEqual(jobAddress({ facts: {}, people: { contacts: [{ address: '2 Low Rd, York', postcode: 'YO1 2BB' }] } }, {}), { text: '2 Low Rd, York\nYO1 2BB', fromClient: true })
   assert.deepEqual(jobAddress({ facts: {}, people: { contacts: [] } }, {}), { text: '', fromClient: false })
 })
+
+// Blakes, 11 Dec: a booking could not be edited from a project's or
+// remedial's Schedule. Edit opens the install schedule on its day with the
+// booking's own edit form open.
+test('Edit on a job\'s Schedule opens the booking\'s edit form', async () => {
+  const { readFileSync } = await import('node:fs')
+  const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8')
+  const tabs = read('../JobTabs.jsx')
+  assert.match(tabs, /onClick=\{\(\) => onEditBooking\(r\)\}>Edit<\/button>/)
+  assert.match(read('../JobPage.jsx'), /onBook, onEditBooking, setTab/)
+  const ops = read('../../tabs/OperationsTab.jsx')
+  assert.match(ops, /setEditRequest\(\{ id: booking\.id, startsAt: booking\.startsAt \|\| null \}\)/)
+  assert.match(ops, /editRequest=\{editRequest\} onEditRequestUsed=\{clearEdit\}/)
+  assert.match(read('../InstallSchedulePage.jsx'), /editRequest=\{editRequest\}\n\s*onEditRequestUsed=\{onEditRequestUsed\}/)
+  const cal = read('../../tabs/CalendarTab.jsx')
+  assert.match(cal, /if \(a\) setRescheduling\(a\)/)
+  assert.match(cal, /if \(day && !onScreen\) setFromDay\(day\)/)
+  assert.match(cal, /That booking is not on the calendar any more/)
+})

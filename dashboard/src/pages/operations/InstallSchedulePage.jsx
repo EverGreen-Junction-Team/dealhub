@@ -14,7 +14,7 @@ import { Card, Empty, Tone, fmtDay, datesIn, errText } from './opsKit'
 // The calendar is the same component as Deal Hub's Calendar tab — one set of
 // bookings in GHL, two views of it — with its filters remembered apart.
 
-export default function InstallSchedulePage({ onOpenJob, onBook, bookRequest, onBookRequestUsed }) {
+export default function InstallSchedulePage({ onOpenJob, onBook, bookRequest, onBookRequestUsed, editRequest, onEditRequestUsed }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   // WHICH VISITS SHOW. null is all of them. Clicking a chip with nothing
@@ -100,6 +100,8 @@ export default function InstallSchedulePage({ onOpenJob, onBook, bookRequest, on
         onOpenJob={(j) => onOpenJob({ id: j.id, kind: j.kind })}
         bookRequest={bookRequest}
         onBookRequestUsed={onBookRequestUsed}
+        editRequest={editRequest}
+        onEditRequestUsed={onEditRequestUsed}
         visitFilter={visits}
       />
 

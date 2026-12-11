@@ -13,7 +13,7 @@ import BookAppointment from '../calendar/BookAppointment'
 import AppointmentLinks from '../calendar/AppointmentLinks'
 import RescheduleAppointment from '../calendar/RescheduleAppointment'
 import { appointmentsAPI } from '../../api/appointments'
-import { boardZone } from '../../utils/calendarTime'
+import { boardZone, dayKey } from '../../utils/calendarTime'
 import { Shell, StateMessage } from '../shared/ListChrome'
 import { useTabState } from '../../hooks/useTabState'
 import { opsAPI } from '../../api/operations'
@@ -150,6 +150,9 @@ export default function CalendarTab({
   //   onOpenJob    open a job (the Operations hub's page)
   //   bookRequest  open the booking form prefilled, from outside — "Book" on
   //                a job or in Still to book — then onBookRequestUsed()
+  //   editRequest  open one booking's edit form, from outside — "Edit" on a
+  //                job's Schedule — as { id, startsAt }; the board moves to
+  //                its day first. Then onEditRequestUsed().
   //   visitFilter  install only: the visit types to show (keys from
   //                VISIT_TYPES / NOT_LINKED), or null for all. Blocked time
   //                is not a visit and is left to the Everything/Blocked cut.
@@ -160,6 +163,8 @@ export default function CalendarTab({
   onOpenJob,
   bookRequest = null,
   onBookRequestUsed,
+  editRequest = null,
+  onEditRequestUsed,
   visitFilter = null
 }) {
   // REMEMBERED, like every other tab's filters. The shell unmounts tabs, so
@@ -472,6 +477,31 @@ export default function CalendarTab({
     setBooking({ day: dayjs().startOf('day').format('YYYY-MM-DD'), ...bookRequest })
     onBookRequestUsed?.()
   }, [bookRequest, onBookRequestUsed])
+
+  // A booking to edit, asked for from outside (Edit on a job's Schedule,
+  // Blakes 11 Dec). The board goes to its day, and once that day's bookings
+  // are here its edit form opens — the same one a click on the card opens.
+  // `data` is kept when the day was not on screen, so the old window's
+  // bookings are not taken for the new one's.
+  const [pendingEdit, setPendingEdit] = useState(null)
+  useEffect(() => {
+    if (!editRequest) return
+    const day = editRequest.startsAt ? dayjs(dayKey(editRequest.startsAt, zone)) : null
+    const onScreen = day && !day.isBefore(span.from, 'day') && day.isBefore(span.from.add(span.days, 'day'), 'day')
+    const hidden = kind === 'blocked'
+    setPendingEdit({ id: editRequest.id, staleData: onScreen && !hidden ? null : data })
+    if (day && !onScreen) setFromDay(day)
+    if (hidden) setKind('all')
+    onEditRequestUsed?.()
+  }, [editRequest, onEditRequestUsed, zone, span, kind, data, setFromDay, setKind])
+  useEffect(() => {
+    if (!pendingEdit || loading || refreshing) return
+    if (pendingEdit.staleData && data === pendingEdit.staleData) return
+    const a = (data.appointments || []).find((x) => x.id === pendingEdit.id)
+    setPendingEdit(null)
+    if (a) setRescheduling(a)
+    else say('That booking is not on the calendar any more. Refresh the job to see its schedule as it is now.')
+  }, [pendingEdit, data, loading, refreshing, say])
 
   useEffect(() => {
     let live = true

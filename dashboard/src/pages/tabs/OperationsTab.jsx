@@ -105,12 +105,21 @@ export default function OperationsTab({ view = 'opsOverview', onNavigate, onOpen
     if (view !== 'opsSchedule') onNavigate?.('opsSchedule')
   }, [view, onNavigate])
   const clearBook = useCallback(() => setBookRequest(null), [])
+  // "Edit" on a job's Schedule (Blakes, 11 Dec): the install schedule opens
+  // on that booking's day with its edit form open.
+  const [editRequest, setEditRequest] = useState(null)
+  const editBooking = useCallback((booking) => {
+    setEditRequest({ id: booking.id, startsAt: booking.startsAt || null })
+    setOpenByView((m) => { const next = { ...m }; delete next.opsSchedule; writeOpen(next); return next })
+    if (view !== 'opsSchedule') onNavigate?.('opsSchedule')
+  }, [view, onNavigate])
+  const clearEdit = useCallback(() => setEditRequest(null), [])
 
   let body
   if (open) {
     body = (
       <JobPage key={open.id} id={open.id} kind={open.kind} meta={meta} say={say}
-        onBack={() => setOpen(null)} backLabel={VIEW_LABEL[view]} onOpenJob={openJob} onBook={book}
+        onBack={() => setOpen(null)} backLabel={VIEW_LABEL[view]} onOpenJob={openJob} onBook={book} onEditBooking={editBooking}
         onOpenContact={onOpenContact} onOpenDeal={onOpenDeal} onNavigate={onNavigate} />
     )
   } else if (view === 'opsSetup') {
@@ -122,7 +131,7 @@ export default function OperationsTab({ view = 'opsOverview', onNavigate, onOpen
   } else if (view === 'opsRemedials') {
     body = <JobListPage kind="remedial" meta={meta} onOpenJob={openJob} say={say} />
   } else if (view === 'opsSchedule') {
-    body = <InstallSchedulePage onOpenJob={openJob} onBook={book} bookRequest={bookRequest} onBookRequestUsed={clearBook} />
+    body = <InstallSchedulePage onOpenJob={openJob} onBook={book} bookRequest={bookRequest} onBookRequestUsed={clearBook} editRequest={editRequest} onEditRequestUsed={clearEdit} />
   } else if (view === 'opsTasks') {
     body = <TasksPage meta={meta} onOpenJob={openJob} say={say} />
   } else {

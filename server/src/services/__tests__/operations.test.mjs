@@ -762,3 +762,13 @@ test('the owner is sent as GHL owner, and a copy without one keeps ours', async 
   assert.match(routes, /That person is not a user of this sub-account/);
   assert.match(routes, /Your CRM did not take the owner/);
 });
+
+// Blakes, 11 Dec: a one-day all-day booking on Thu 10 ends at 00:00 Fri 11.
+// Fetched for Fri 11 with `ends_at >= from`, it was counted in the sidebar
+// (James .Co 3) on a board that showed nobody booked.
+test('the calendar range leaves out a booking that ends as the day begins', async () => {
+  const { readFileSync } = await import('node:fs')
+  const src = readFileSync(new URL('../../routes/appointments.js', import.meta.url), 'utf8')
+  assert.ok(src.includes("'(COALESCE(a.ends_at, a.starts_at) > $2 OR a.starts_at >= $2)'"))
+  assert.ok(!src.includes("'COALESCE(a.ends_at, a.starts_at) >= $2'"))
+})

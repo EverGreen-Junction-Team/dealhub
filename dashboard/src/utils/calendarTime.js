@@ -235,3 +235,13 @@ export function minutesNow(zone) {
 export function dayKeyNow(zone) {
   return dayjs().tz(isUsableZone(zone) ? zone : FALLBACK_ZONE).format('YYYY-MM-DD')
 }
+
+/**
+ * The last day a booking occupies, in the zone. The end instant is
+ * exclusive: a one-day all-day booking on Thu 10 ends at 00:00 on Fri 11,
+ * and labelling it "until Fri 11" read as two days (Blakes, 11 Dec). Same
+ * rule as longSpan in boardLayout.js.
+ */
+export function lastDayOf(endsAt, zone) {
+  return inZone(new Date(new Date(endsAt).getTime() - 60000).toISOString(), zone)
+}

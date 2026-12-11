@@ -126,8 +126,15 @@ appointmentsRouter.get('/', async (req, res, next) => {
         // still occupies this morning, and a survey running past midnight is
         // on both days — testing starts_at alone would drop both from the
         // very view they matter most in.
+        //
+        // The end is EXCLUSIVE: a one-day all-day booking on Thu 10 ends at
+        // 00:00 Fri 11 and is not on Fri 11. With >= it was fetched for the
+        // 11th, counted against its person in the sidebar (James .Co 3) while
+        // the board, which reads the end as exclusive, showed nobody booked
+        // (Blakes, 11 Dec). A zero-length booking (no end, or end = start)
+        // still counts on the day it starts.
         'a.starts_at < $3',
-        'COALESCE(a.ends_at, a.starts_at) >= $2'
+        '(COALESCE(a.ends_at, a.starts_at) > $2 OR a.starts_at >= $2)'
       ];
 
       if (kind !== 'all') {

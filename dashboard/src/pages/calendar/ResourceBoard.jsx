@@ -9,7 +9,7 @@ import {
   UNASSIGNED, PIXELS_PER_MINUTE, WORK_START_MIN, WORK_END_MIN
 } from './boardLayout'
 import {
-  isoForSlot, dayLabel, minutesNow, dayKeyNow, SNAP_MINUTES, zoneAbbrev, inZone, dayKey
+  isoForSlot, dayLabel, minutesNow, dayKeyNow, SNAP_MINUTES, zoneAbbrev, inZone, dayKey, lastDayOf
 } from '../../utils/calendarTime'
 import { offsetY } from './pointer'
 import { Popover } from 'antd'
@@ -466,7 +466,9 @@ export default function ResourceBoard({
                         >
                           {a.contactName || a.title || 'Appointment'}
                           <span style={{ color: 'var(--text-muted)' }}>
-                            {` · until ${inZone(a.endsAt, zone).format('ddd D')}`}
+                            {lastDayOf(a.endsAt, zone).format('YYYY-MM-DD') === dayKey(a.startsAt, zone)
+                              ? ' · all day'
+                              : ` · until ${lastDayOf(a.endsAt, zone).format('ddd D')}`}
                           </span>
                           <BookingMenu appointment={a} busy={busyIds?.has(a.id)} style={{ float: 'right', marginTop: 0 }}
                             onSetStatus={onSetStatus} onOpenLinks={onOpenLinks} onReschedule={onReschedule} />

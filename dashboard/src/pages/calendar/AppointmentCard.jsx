@@ -1,7 +1,7 @@
 import React, { useContext, useState } from 'react'
 import { Popover, Dropdown } from 'antd'
 import AppointmentDetail from './AppointmentDetail'
-import { clockTime, inZone } from '../../utils/calendarTime'
+import { clockTime, inZone, lastDayOf } from '../../utils/calendarTime'
 import { offsetY } from './pointer'
 import { BLOCKED_HATCH, hasCalendarColour } from './calendarColours'
 import { CalendarJobsContext } from './CalendarJobsContext'
@@ -387,7 +387,7 @@ export default function AppointmentCard({
               ? 'Blocked'
               : isPiece
                 ? (a._edge === 'daily'
-                    ? `Daily until ${inZone(whole.endsAt, zone).format('ddd D MMM')}`
+                    ? `Daily until ${lastDayOf(whole.endsAt, zone).format('ddd D MMM')}`
                     : a._edge === 'end'
                     ? `from ${inZone(whole.startsAt, zone).format('ddd D MMM, HH:mm')}`
                     : `until ${inZone(whole.endsAt, zone).format('ddd D MMM, HH:mm')}`)

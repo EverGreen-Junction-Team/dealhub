@@ -502,3 +502,15 @@ test('every dropdown and picker opens in the app\'s own panel', () => {
   const book = readFileSync(new URL('../BookAppointment.jsx', import.meta.url), 'utf8')
   assert.equal((book.match(/<Select\s+popupClassName="pp-menu"/g) || []).length, 5)
 })
+
+// Blakes, 11 Dec: a one-day all-day booking on Thu 10 read "until Fri 11".
+test('an all-day booking names its last day, not the day after', async () => {
+  const { lastDayOf } = await import('../../../utils/calendarTime.js')
+  assert.equal(lastDayOf('2026-12-11T00:00:00.000Z', 'Europe/London').format('ddd D'), 'Thu 10')
+  assert.equal(lastDayOf('2026-12-11T15:00:00.000Z', 'Europe/London').format('ddd D'), 'Fri 11')
+  const board = readFileSync(new URL('../ResourceBoard.jsx', import.meta.url), 'utf8')
+  assert.match(board, /lastDayOf\(a\.endsAt, zone\)\.format\('YYYY-MM-DD'\) === dayKey\(a\.startsAt, zone\)\s*\?\s*' · all day'/)
+  assert.ok(!/until \$\{inZone\(a\.endsAt/.test(board))
+  const card = readFileSync(new URL('../AppointmentCard.jsx', import.meta.url), 'utf8')
+  assert.match(card, /Daily until \$\{lastDayOf\(whole\.endsAt, zone\)/)
+})

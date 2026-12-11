@@ -80,7 +80,8 @@ test('the rail and the people board are bounded to the window', () => {
 })
 
 test('the toolbar right group can wrap, so Book is never pushed off', () => {
-  assert.match(tab, /flex: '1 1 auto', minWidth: 0,/)
+  assert.match(tab, /flex: '1 1 0', minWidth: 0,/)
+  assert.match(tab, /marginLeft: 'auto',\s*display: 'flex', flexWrap: 'wrap'/)
 })
 
 test('a one-day span is titled as a date, not a range to itself', () => {
@@ -523,4 +524,12 @@ test('a multi-day People board keeps the names under the day heading', () => {
   assert.match(board, /height: DAY_HEAD_H, boxSizing: 'border-box'/)
   assert.match(board, /position: 'sticky', top: days > 1 \? DAY_HEAD_H : 0, zIndex: 2/)
   assert.match(board, /height: headH \+ \(days > 1 \? DAY_HEAD_H : 0\)/)
+})
+
+// Blakes, 11 Dec: the controls dropped onto their own row under the date.
+test('the calendar bar keeps the date and the controls on one row', () => {
+  const tab = readFileSync(new URL('../../tabs/CalendarTab.jsx', import.meta.url), 'utf8')
+  assert.match(tab, /display: 'flex', flexWrap: 'nowrap', gap: 'var\(--space-3\)',\s*alignItems: 'center',\s*position: 'sticky', top: 60/)
+  assert.match(tab, /flex: '1 1 0', minWidth: 0,\s*gap: 'var\(--space-2\)'/)
+  assert.match(tab, /\.pp-cal-toolbar \.ant-segmented-item-label \{ padding: 0 9px; \}/)
 })

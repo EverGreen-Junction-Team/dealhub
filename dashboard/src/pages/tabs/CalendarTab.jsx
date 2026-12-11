@@ -789,7 +789,13 @@ export default function CalendarTab({
         ref={toolbarRef}
         className="pp-cal-toolbar"
         style={{
-          display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)',
+          // ONE ROW: the date on the left, the controls beside it. With
+          // wrap here the whole control group dropped under the date as soon
+          // as it was a few pixels too wide — the project and remedial
+          // filters made it so (Blakes, 11 Dec) — leaving the row above
+          // half empty. Now only the controls' own group wraps, inside
+          // itself, and only on a window too narrow for one line.
+          display: 'flex', flexWrap: 'nowrap', gap: 'var(--space-3)',
           alignItems: 'center',
           position: 'sticky', top: 60, zIndex: 6,
           // Padding left at space-2: the sidebar sticks at top 118, which
@@ -822,7 +828,7 @@ export default function CalendarTab({
             while you choose from it. What the bar needed in its place was
             not another control but a TITLE, which is also what stops it
             looking assembled rather than designed. */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flex: 'none' }}>
           <Button onClick={() => setFromDay(dayjs().startOf('day'))}>Today</Button>
           {/* Icons, not the ‹ › characters: at this size a guillemet is a
               four-pixel mark in a 32px button and reads as a speck. */}
@@ -833,7 +839,7 @@ export default function CalendarTab({
         {/* ONE LINE in every view. The zone note used to sit on a second
             line in Month only, so switching Week → Month made the whole
             page jump down ten pixels. It now sits beside the title. */}
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 'var(--space-2)', minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 'var(--space-2)', minWidth: 0, flex: '0 1 auto' }}>
           <h2
             style={{
               margin: 0,
@@ -883,7 +889,7 @@ export default function CalendarTab({
             // default min-width it could not, and on the People board —
             // two extra controls — it overflowed the frame instead and
             // took Book off the right edge, where it could not be reached.
-            flex: '1 1 auto', minWidth: 0,
+            flex: '1 1 0', minWidth: 0,
             gap: 'var(--space-2)'
           }}
         >
@@ -910,7 +916,7 @@ export default function CalendarTab({
                 optionFilterProp="label"
                 popupClassName="pp-menu"
                 popupMatchSelectWidth={false}
-                style={{ width: 150, flex: 'none' }}
+                style={{ width: 132, flex: 'none' }}
                 options={jobSideOptions(jobs, 'project')}
               />
               <Select
@@ -921,15 +927,15 @@ export default function CalendarTab({
                 optionFilterProp="label"
                 popupClassName="pp-menu"
                 popupMatchSelectWidth={false}
-                style={{ width: 160, flex: 'none' }}
+                style={{ width: 142, flex: 'none' }}
                 options={jobSideOptions(jobs, 'remedial')}
               />
               <span
                 role="group"
                 aria-label="What to show"
                 style={{
-                  display: 'inline-flex', alignItems: 'center', gap: 'var(--space-3)', flex: 'none',
-                  padding: '4px 10px', border: '1px solid var(--border-strong)', borderRadius: 'var(--radius-md)',
+                  display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)', flex: 'none',
+                  padding: '4px 8px', border: '1px solid var(--border-strong)', borderRadius: 'var(--radius-md)',
                   background: 'var(--surface-card)', fontSize: 'var(--text-sm)'
                 }}
               >
@@ -1266,6 +1272,9 @@ const SWITCH_CSS = `
   box-shadow: 0 1px 2px rgba(16, 24, 40, .05);
 }
 [data-dealhub] .pp-cal-toolbar .ant-segmented-item { border-radius: 6px; }
+/* A little tighter than antd's 11px a side: thirteen options in four
+   switches, and those 4px each are what let the bar fit beside the date. */
+[data-dealhub] .pp-cal-toolbar .ant-segmented-item-label { padding: 0 9px; }
 [data-dealhub] .pp-cal-toolbar .ant-segmented-item-selected,
 [data-dealhub] .pp-cal-toolbar .ant-segmented-thumb {
   background: #1B1F24;

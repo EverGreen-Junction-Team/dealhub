@@ -25,8 +25,10 @@ function useSubmit(send, onDone) {
   return { busy, error, submit }
 }
 
-export function NewRequestForm({ systems = [], onCancel, onCreated }) {
-  const [systemId, setSystemId] = useState(systems.find((s) => s.id === 'SYS0')?.id || systems[0]?.id)
+/** systemId: the business system it was raised from, chosen already; otherwise General (SYS0). */
+export function NewRequestForm({ systems = [], systemId: from, backLabel = 'Requests', onCancel, onCreated }) {
+  const [systemId, setSystemId] = useState(
+    systems.find((s) => s.id === from)?.id || systems.find((s) => s.id === 'SYS0')?.id || systems[0]?.id)
   const [title, setTitle] = useState('')
   const [requestType, setRequestType] = useState('Issue')
   const [description, setDescription] = useState('')
@@ -43,7 +45,7 @@ export function NewRequestForm({ systems = [], onCancel, onCreated }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18, maxWidth: 720 }}>
-      <PageHead title="New request"><div><PillButton onClick={onCancel}>← Requests</PillButton></div></PageHead>
+      <PageHead title="New request"><div><PillButton onClick={onCancel}>← {backLabel}</PillButton></div></PageHead>
       <Card>
         <div style={{ display: 'grid', gap: 10 }}>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>

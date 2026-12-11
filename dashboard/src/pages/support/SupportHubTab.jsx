@@ -26,7 +26,8 @@ export default function SupportHubTab({ section = 'systems', reselect = 0, onSec
   const place = location?.name || 'Your account'
 
   // What is open: null (the section's list), { type: 'system'|'request', id },
-  // or { type: 'newSystem'|'newRequest' }.
+  // { type: 'newSystem' }, or { type: 'newRequest', systemId? } — systemId
+  // when it was raised from a business system's own page.
   const [record, setRecord] = useTabState('support', 'record', null)
   const [person, setPerson] = useTabState('support', 'person', '')
   const [reqStatus, setReqStatus] = useTabState('support', 'reqStatus', 'Active')
@@ -90,6 +91,7 @@ export default function SupportHubTab({ section = 'systems', reselect = 0, onSec
       <SystemPage
         id={record.id} me={me} place={place}
         onBack={() => backTo('systems')} onOpenRequest={openRequest} onChanged={load}
+        onNewRequest={() => setRecord({ type: 'newRequest', systemId: record.id })}
       />
     )
   } else if (record?.type === 'request') {
@@ -109,7 +111,9 @@ export default function SupportHubTab({ section = 'systems', reselect = 0, onSec
   } else if (record?.type === 'newRequest') {
     body = (
       <NewRequestForm
-        systems={state.systems || []} onCancel={() => backTo('requests')}
+        systems={state.systems || []} systemId={record.systemId}
+        backLabel={record.systemId ? record.systemId : 'Requests'}
+        onCancel={record.systemId ? () => openSystem(record.systemId) : () => backTo('requests')}
         onCreated={(id) => { load(); openRequest(id) }}
       />
     )

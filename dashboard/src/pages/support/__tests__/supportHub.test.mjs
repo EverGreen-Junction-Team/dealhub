@@ -261,3 +261,15 @@ test('uploads go as multipart, not as a JSON string', async () => {
   const call = src.slice(src.indexOf("'/api/support/uploads'"), src.indexOf('})', src.indexOf("'/api/support/uploads'")))
   assert.match(call, /'Content-Type': 'multipart\/form-data'/)
 })
+
+// Feedback (10 Dec): raise a request straight from a business system's page,
+// with that system already chosen; Cancel goes back to it.
+test('a business system page can raise a request for itself', async () => {
+  const { readFileSync } = await import('node:fs')
+  const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
+  assert.match(read('SystemPage.jsx'), /onNewRequest && <PillButton onClick=\{onNewRequest\}>\+ Create request<\/PillButton>/)
+  const tab = read('SupportHubTab.jsx')
+  assert.match(tab, /onNewRequest=\{\(\) => setRecord\(\{ type: 'newRequest', systemId: record\.id \}\)\}/)
+  assert.match(tab, /onCancel=\{record\.systemId \? \(\) => openSystem\(record\.systemId\)/)
+  assert.match(read('SupportForms.jsx'), /systems\.find\(\(s\) => s\.id === from\)\?\.id \|\| systems\.find\(\(s\) => s\.id === 'SYS0'\)/)
+})

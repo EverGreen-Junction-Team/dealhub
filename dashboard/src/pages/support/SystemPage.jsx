@@ -12,7 +12,7 @@ import {
 // people, linked tutorials and the instructions link. Status is changed at
 // the top; every change is written to the log by the server.
 
-export default function SystemPage({ id, onBack, onOpenRequest, onChanged }) {
+export default function SystemPage({ id, onBack, onOpenRequest, onNewRequest, onChanged }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [problem, setProblem] = useState(null)
@@ -96,13 +96,16 @@ export default function SystemPage({ id, onBack, onOpenRequest, onChanged }) {
           </Card>
 
           <Card title="Requests on this business system">
-            <FilterChips
-              value={filter} onChange={setFilter}
-              options={[
-                { id: 'Active', label: 'Active', count: active.length },
-                { id: 'Completed', label: 'Completed', count: done.length }
-              ]}
-            />
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <FilterChips
+                value={filter} onChange={setFilter}
+                options={[
+                  { id: 'Active', label: 'Active', count: active.length },
+                  { id: 'Completed', label: 'Completed', count: done.length }
+                ]}
+              />
+              {onNewRequest && <PillButton onClick={onNewRequest}>+ Create request</PillButton>}
+            </div>
             {shown.length === 0 && (
               <span style={{ fontSize: 14, color: C.muted }}>
                 {filter === 'Completed'

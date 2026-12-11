@@ -324,3 +324,19 @@ export function attachSizeProblem(file) {
 }
 export const ATTACH_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp,image/heic,.heic,video/mp4,video/quicktime,video/webm,.mov,.m4v,' +
   'application/pdf,text/plain,text/csv,.doc,.docx,.xls,.xlsx,.pptx'
+
+/**
+ * The "Mark as complete" button, as the server will decide it
+ * (services/supportHub.js completeRefusal): Evergreen Junction always; a
+ * client when every open step is their own. Not shown once Completed.
+ */
+export function completeButton(request, steps = [], me = null) {
+  if (!request || request.status === 'Completed') return { show: false, allowed: false, why: null }
+  if (me?.side === 'ej') return { show: true, allowed: true, why: null }
+  const others = steps.filter((s) => s.status !== 'Done' && (s.side === 'Evergreen Junction' || s.personId !== me?.id))
+  if (!others.length) return { show: true, allowed: true, why: null }
+  const whose = [...new Set(others.map((s) => (s.side === 'Evergreen Junction' ? 'Evergreen Junction' : s.personName || 'someone else')))]
+  return { show: true, allowed: false, why: `Steps are still open for ${whose.join(' and ')}. They set their steps to Done, or Evergreen Junction marks it complete.` }
+}
+
+export const COMPLETES_WHEN = 'This request completes when every step is Done, or when someone marks it complete.'

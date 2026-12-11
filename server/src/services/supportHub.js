@@ -14,7 +14,8 @@
 //   - Posts are never edited. There is no route that changes one.
 //   - Tutorials are created and changed by Evergreen Junction only.
 //
-// Requests store no status: requestStatus() works it out from the steps.
+// Requests store no status: requestStatus() works it out from the steps, and
+// for a request with none, from whether it was marked complete (migration 157).
 
 import { withTenant } from '../db.js';
 import { parseAttachmentInput, attachToPost, loadAttachments, attachmentOut, FileError } from './supportFiles.js';
@@ -72,11 +73,28 @@ export function requireId(value, prefix, field) {
   return parsed.id;
 }
 
-/** A request is Active while any step is not Done; Completed when every step is. */
-export function requestStatus(steps) {
+/**
+ * A request is Active while any step is not Done; Completed when every step
+ * is. One with no steps is Completed once someone marked it complete.
+ */
+export function requestStatus(steps, completedAt = null) {
   const list = Array.isArray(steps) ? steps : [];
-  if (!list.length) return 'Active';
+  if (!list.length) return completedAt ? 'Completed' : 'Active';
   return list.every((s) => s.status === 'Done') ? 'Completed' : 'Active';
+}
+
+/**
+ * Pure: may this person mark the request complete, given its open steps?
+ * Evergreen Junction always. A client only when every open step is their
+ * own, as they could set each one to Done themselves. Null = yes; otherwise
+ * what to tell them.
+ */
+export function completeRefusal(actor, openSteps, names = new Map()) {
+  if (actor.side === SIDE_EJ) return null;
+  const others = openSteps.filter((s) => s.side === 'Evergreen Junction' || s.person_id !== actor.id);
+  if (!others.length) return null;
+  const whose = [...new Set(others.map((s) => (s.side === 'Evergreen Junction' ? EJ_NAME : names.get(s.person_id) || 'someone else')))];
+  return `This request still has steps open for ${whose.join(' and ')}. They can set their steps to Done, or Evergreen Junction can mark the whole request complete.`;
 }
 
 /** Agency users are Evergreen Junction; everyone else is the client. */
@@ -384,7 +402,8 @@ function requestOut(r, steps, extra = {}) {
     systemId: r.system_id,
     title: r.title,
     requestType: r.request_type,
-    status: requestStatus(steps),
+    status: requestStatus(steps, r.completed_at),
+    completedAt: iso(r.completed_at),
     linkedTutorials: r.linked_tutorials || [],
     createdBy: by(r),
     createdAt: iso(r.created_at),
@@ -832,7 +851,51 @@ export async function updateStep(locationId, actor, stepIdRaw, patch = {}) {
     const { rows: all } = await client.query(
       'SELECT status FROM support_steps WHERE location_id = $1 AND request_id = $2',
       [locationId, r.request_id]);
-    return { step: stepOut(r, names), action, requestStatus: requestStatus(all) };
+    return { step: stepOut(r, names), action, requestStatus: requestStatus(all, true) };
+  });
+}
+
+/**
+ * "Mark as complete": every open step set to Done, each with its Action line,
+ * then one Action for the request. Works on a request with no steps too.
+ */
+export async function completeRequest(locationId, actor, requestIdRaw) {
+  const requestId = requireId(requestIdRaw, 'REQ', 'requestId');
+  return withTenant(locationId, async (client) => {
+    const req = await loadRequest(client, locationId, requestId);
+    const { rows: steps } = await client.query(
+      'SELECT * FROM support_steps WHERE location_id = $1 AND request_id = $2 ORDER BY num', [locationId, requestId]);
+    const people = await loadPeople(client, locationId);
+    const names = new Map(people.map((p) => [p.id, p.name]));
+    const open = steps.filter((s) => s.status !== 'Done');
+    if (requestStatus(steps, req.completed_at) === 'Completed' && !open.length) {
+      throw bad(`${requestId} is already complete.`);
+    }
+    const refusal = completeRefusal(actor, open, names);
+    if (refusal) throw forbidden(refusal);
+    const actions = [];
+    for (const s of open) {
+      await client.query(
+        `UPDATE support_steps SET status = 'Done', updated_at = now() WHERE location_id = $1 AND record_id = $2`,
+        [locationId, s.record_id]);
+      const text = stepActionText(s, names.get(s.person_id), 'Done');
+      await insertPost(client, locationId, actor, {
+        systemId: req.system_id, requestId, type: 'Action', title: 'Step changed', description: text
+      });
+      actions.push(text);
+    }
+    const { rows: [r] } = await client.query(
+      `UPDATE support_requests SET completed_at = now(), updated_at = now()
+        WHERE location_id = $1 AND record_id = $2 RETURNING *`, [locationId, requestId]);
+    const text = `Request marked complete by ${actor.side === SIDE_EJ ? EJ_NAME : actor.name || 'the client'}`;
+    await insertPost(client, locationId, actor, {
+      systemId: req.system_id, requestId, type: 'Action', title: 'Request completed', description: text
+    });
+    actions.push(text);
+    await touch(client, locationId, { systemId: req.system_id });
+    const { rows: after } = await client.query(
+      'SELECT * FROM support_steps WHERE location_id = $1 AND request_id = $2 ORDER BY num', [locationId, requestId]);
+    return { request: requestOut(r, after.map((s) => stepOut(s, names))), actions };
   });
 }
 

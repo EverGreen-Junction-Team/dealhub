@@ -284,3 +284,24 @@ test('every user sees + New system on the Business systems list', async () => {
   const tutorials = readFileSync(new URL('../TutorialsPage.jsx', import.meta.url), 'utf8')
   assert.match(tutorials, /const isEj = me\?\.side === 'ej'/, 'tutorials stay Evergreen Junction only')
 })
+
+// Feedback (10 Dec): no clear way to complete a request, and one with no
+// steps could never complete.
+test('Mark as complete: who sees it, who may press it', async () => {
+  const { completeButton, COMPLETES_WHEN } = await import('../supportFormat.js')
+  const ej = { side: 'ej', id: 'jamesEJ1' }
+  const mich = { side: 'client', id: 'micheleU1' }
+  const active = { status: 'Active' }
+  assert.deepEqual(completeButton(active, [], mich), { show: true, allowed: true, why: null }, 'no steps: closable')
+  assert.equal(completeButton({ status: 'Completed' }, [], ej).show, false, 'hidden once complete')
+  assert.equal(completeButton(active, [{ side: 'Evergreen Junction', status: 'Not started' }], ej).allowed, true)
+  assert.equal(completeButton(active, [{ side: 'Client', personId: 'micheleU1', personName: 'Michele', status: 'In progress' }], mich).allowed, true)
+  const blocked = completeButton(active, [
+    { side: 'Evergreen Junction', status: 'Not started' },
+    { side: 'Client', personId: 'hughU2', personName: 'Hugh', status: 'Not started' },
+    { side: 'Client', personId: 'micheleU1', personName: 'Michele', status: 'Done' }
+  ], mich)
+  assert.equal(blocked.allowed, false)
+  assert.match(blocked.why, /open for Evergreen Junction and Hugh/)
+  assert.match(COMPLETES_WHEN, /every step is Done/)
+})

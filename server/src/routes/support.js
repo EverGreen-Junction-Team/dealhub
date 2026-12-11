@@ -27,6 +27,7 @@
 //   POST  /api/support/requests                { systemId, title, requestType, description, steps[]?, linkedTutorials?, attachments?, links? }
 //   PATCH /api/support/requests/:id            { title?, linkedTutorials? }
 //   POST  /api/support/requests/:id/posts      { description, title?, attachments?, links? }
+//   POST  /api/support/requests/:id/complete   (no body) every open step Done, request Completed
 //   POST  /api/support/uploads                 multipart `files` → { attachments } (ids for a post's `attachments`)
 //   POST  /api/support/requests/:id/steps      { side, personId?, description, title? }
 //   PATCH /api/support/steps/:id               { status?, description? }
@@ -140,6 +141,7 @@ supportRouter.post('/requests', route((req) => hub.createRequest(req.locationId,
 supportRouter.patch('/requests/:id', route((req) => hub.updateRequest(req.locationId, req.actor, req.params.id, req.body)));
 supportRouter.post('/requests/:id/posts', route((req) => hub.addPost(req.locationId, req.actor, req.params.id, req.body)));
 supportRouter.post('/requests/:id/steps', route((req) => hub.addStep(req.locationId, req.actor, req.params.id, req.body)));
+supportRouter.post('/requests/:id/complete', route((req) => hub.completeRequest(req.locationId, req.actor, req.params.id)));
 
 // Files for a post, before it is written (services/supportFiles.js). Only the
 // tab sends these: a Claude sends links instead.

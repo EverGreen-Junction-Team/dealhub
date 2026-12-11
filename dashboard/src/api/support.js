@@ -47,6 +47,8 @@ export const supportAPI = {
   addPost: (id, body) => apiClient.post(`/api/support/requests/${enc(id)}/posts`, body),
   // { side, personId?, description, title? } → { step }
   addStep: (id, body) => apiClient.post(`/api/support/requests/${enc(id)}/steps`, body),
+  // Every open step set to Done and the request Completed (also one with no steps).
+  complete: (id) => apiClient.post(`/api/support/requests/${enc(id)}/complete`),
 
   // { status?, description? } → { step, action, requestStatus }
   updateStep: (id, body) => apiClient.patch(`/api/support/steps/${enc(id)}`, body),

@@ -38,6 +38,20 @@ test('a request is active while any step is not Done, completed when all are', (
   assert.equal(hub.requestStatus([]), 'Active');
   assert.equal(hub.requestStatus([{ status: 'Done' }, { status: 'In progress' }]), 'Active');
   assert.equal(hub.requestStatus([{ status: 'Done' }, { status: 'Done' }]), 'Completed');
+  // A request with no steps completes only when marked complete.
+  assert.equal(hub.requestStatus([], new Date()), 'Completed');
+  assert.equal(hub.requestStatus([{ status: 'In progress' }], new Date()), 'Active', 'an open step wins over the mark');
+});
+
+test('who may mark a request complete', () => {
+  const ej = { side: 'ej', id: 'jamesEJ1' };
+  const mich = { side: 'client', id: 'micheleU1' };
+  const names = new Map([['hughU2', 'Hugh']]);
+  assert.equal(hub.completeRefusal(ej, [{ side: 'Evergreen Junction' }]), null, 'Evergreen Junction always');
+  assert.equal(hub.completeRefusal(mich, []), null, 'no open steps: anyone');
+  assert.equal(hub.completeRefusal(mich, [{ side: 'Client', person_id: 'micheleU1' }]), null, 'only their own steps open');
+  assert.match(hub.completeRefusal(mich, [{ side: 'Evergreen Junction' }, { side: 'Client', person_id: 'hughU2' }], names),
+    /steps open for Evergreen Junction and Hugh/);
 });
 
 test('agency users are Evergreen Junction, everyone else the client', () => {
@@ -110,6 +124,7 @@ test('database: the whole flow on a throwaway Postgres', { skip: !DB_URL && 'set
   const migration = await fs.readFile(path.resolve(here, '../../../migrations/153_support_hub.sql'), 'utf8');
   const attachments = await fs.readFile(path.resolve(here, '../../../migrations/154_support_attachments.sql'), 'utf8');
   const ghlMediaCols = await fs.readFile(path.resolve(here, '../../../migrations/155_support_attachments_ghl_media.sql'), 'utf8');
+  const completedCol = await fs.readFile(path.resolve(here, '../../../migrations/157_support_request_completed.sql'), 'utf8');
   await pool.query(`
     DROP TABLE IF EXISTS support_attachments, support_posts, support_steps, support_requests, support_systems,
                          support_tutorials, support_counters, users, location_features CASCADE;
@@ -123,6 +138,8 @@ test('database: the whole flow on a throwaway Postgres', { skip: !DB_URL && 'set
   await pool.query(migration);
   await pool.query(attachments);
   await pool.query(ghlMediaCols);
+  await pool.query(completedCol);
+  await pool.query(completedCol);
   await pool.query(
     `INSERT INTO users (location_id, user_id, name, email, user_type) VALUES
        ($1, 'micheleU1', 'Michele', 'michele@blakes.test', 'account'),
@@ -287,6 +304,44 @@ test('database: the whole flow on a throwaway Postgres', { skip: !DB_URL && 'set
     const found = await hub.findTutorials(LOC_A, { query: 'gmail connect' });
     assert.deepEqual(found.tutorials.map((x) => x.id), ['TUT1']);
     await assert.rejects(hub.updateTutorial(LOC_A, james, 'TUT3', { title: 'mine now' }), (e) => e.status === 404);
+  });
+
+  await t.test('mark as complete: a request with no steps can be closed', async () => {
+    const { request } = await hub.createRequest(LOC_A, michele, {
+      systemId: 'SYS0', title: 'General question, no steps', requestType: 'Issue', description: 'Raised through the connector.'
+    });
+    assert.equal(request.status, 'Active');
+    assert.equal(request.completedAt, null);
+    const done = await hub.completeRequest(LOC_A, hugh, request.id);
+    assert.equal(done.request.status, 'Completed', 'any user here may close a request with nothing open');
+    assert.ok(done.request.completedAt);
+    assert.deepEqual(done.actions, ['Request marked complete by Hugh']);
+    const page = await hub.getRequest(LOC_A, request.id);
+    assert.equal(page.request.status, 'Completed');
+    assert.equal(page.posts.at(-1).description, 'Request marked complete by Hugh');
+    await assert.rejects(hub.completeRequest(LOC_A, james, request.id), /already complete/);
+    const state = await hub.getState(LOC_A, james);
+    assert.equal(state.requests.find((r) => r.id === request.id).status, 'Completed', 'the list agrees');
+    // A new step reopens it, as it always did.
+    await hub.addStep(LOC_A, james, request.id, { side: 'Evergreen Junction', description: 'One more thing' });
+    assert.equal((await hub.getRequest(LOC_A, request.id)).request.status, 'Active');
+  });
+
+  await t.test('mark as complete: open steps are set to Done, by whoever may', async () => {
+    const { request } = await hub.createRequest(LOC_A, michele, {
+      systemId: 'SYS0', title: 'Two steps open', requestType: 'Change', description: 'x',
+      steps: [
+        { side: 'Evergreen Junction', description: 'Change the report' },
+        { side: 'Client', personId: 'micheleU1', description: 'Check it' }
+      ]
+    });
+    await assert.rejects(hub.completeRequest(LOC_A, michele, request.id),
+      (e) => e.status === 403 && /steps open for Evergreen Junction/.test(e.message), 'not with Evergreen Junction\'s step open');
+    const done = await hub.completeRequest(LOC_A, james, request.id);
+    assert.equal(done.request.status, 'Completed');
+    assert.deepEqual(done.actions, ['Evergreen Junction set to Done', 'Michele set to Done', 'Request marked complete by Evergreen Junction']);
+    const page = await hub.getRequest(LOC_A, request.id);
+    assert.ok(page.steps.every((st) => st.status === 'Done'));
   });
 
   await t.test('another account sees none of this one', async () => {

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { supportAPI } from '../../api/support'
-import { STEP_STATUSES, EJ_NAME, buildFeed, groupSteps, byLine, possessive, shortWhen } from './supportFormat'
+import { STEP_STATUSES, EJ_NAME, COMPLETES_WHEN, buildFeed, groupSteps, byLine, possessive, shortWhen, completeButton } from './supportFormat'
 import { errText } from './supportUi'
 import { AttachmentList, AttachBox } from './SupportAttachments'
 import {
@@ -79,6 +79,14 @@ export default function RequestPage({ id, me, place, onBack, onOpenSystem, onCha
     () => { setDraft(''); setAtt(NO_ATT); setAttKey((k) => k + 1) }
   )
   const canPost = !busy && !att.uploading && (draft.trim() !== '' || att.ids.length + att.links.length > 0)
+  const finish = completeButton(request, steps, me)
+  const markComplete = () => {
+    const open = steps.filter((s) => s.status !== 'Done').length
+    const ask = open
+      ? `Mark ${request.id} as complete? ${open === 1 ? 'Its open step' : `Its ${open} open steps`} will be set to Done.`
+      : `Mark ${request.id} as complete?`
+    if (window.confirm(ask)) run(() => supportAPI.complete(id))
+  }
   const addPerson = () => run(
     () => supportAPI.addStep(id, { side: 'Client', personId: newPerson, description: newTask.trim() }),
     () => { setNewPerson(''); setNewTask('') }
@@ -86,7 +94,15 @@ export default function RequestPage({ id, me, place, onBack, onOpenSystem, onCha
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <PageHead title={request.title}>
+      <PageHead
+        title={request.title}
+        side={finish.show && (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6, maxWidth: 340 }}>
+            <PillButton solid onClick={markComplete} disabled={busy || !finish.allowed}>Mark as complete</PillButton>
+            {finish.why && <span style={{ fontSize: 13, color: C.muted, textAlign: 'right' }}>{finish.why}</span>}
+          </div>
+        )}
+      >
         {back}
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 2 }}>
           <span style={{ fontSize: 14, fontWeight: 700, color: C.green }}>{request.id}</span>
@@ -186,6 +202,12 @@ export default function RequestPage({ id, me, place, onBack, onOpenSystem, onCha
               </div>
             </Card>
           )}
+
+          <Hint>
+            {request.status === 'Completed'
+              ? 'This request is complete. Adding a step, or setting one back, opens it again.'
+              : COMPLETES_WHEN}
+          </Hint>
 
           <Card title="Evergreen Junction's next step">
             {ej.length === 0 && <span style={{ fontSize: 14.5, color: C.muted }}>Nothing for Evergreen Junction to do on this request.</span>}

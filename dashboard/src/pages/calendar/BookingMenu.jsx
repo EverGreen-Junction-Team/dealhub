@@ -20,7 +20,10 @@ export function bookingActions({ appointment, job, onOpenJob, onSetStatus, onOpe
   const actions = []
   if (job && onOpenJob) actions.push({ key: 'job', label: `Open ${job.number}`, onClick: () => onOpenJob(job) })
   if (onOpenLinks) {
-    actions.push({ key: 'links', label: a.dealId ? 'Change deal or records…' : 'Link a deal or record…', onClick: () => onOpenLinks(a) })
+    // On the install schedule (onOpenJob given) the dialog links a job too.
+    const what = onOpenJob ? (job ? 'Change job, deal or records…' : 'Link a job, deal or record…')
+      : (a.dealId ? 'Change deal or records…' : 'Link a deal or record…')
+    actions.push({ key: 'links', label: what, onClick: () => onOpenLinks(a) })
   }
   if (!cancelled && onReschedule) actions.push({ key: 'reschedule', label: 'Reschedule…', onClick: () => onReschedule(a) })
   const statusActions = []

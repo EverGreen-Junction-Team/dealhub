@@ -172,7 +172,10 @@ export default function AppointmentCard({
   if (!isBlocked && onOpenLinks) {
     menuActions.push({
       key: 'links',
-      label: whole.dealId ? 'Change deal or records…' : 'Link a deal or record…',
+      // On the install schedule the dialog links a job too (12 Dec).
+      label: jobsCtx?.install
+        ? (job ? 'Change job, deal or records…' : 'Link a job, deal or record…')
+        : (whole.dealId ? 'Change deal or records…' : 'Link a deal or record…'),
       onClick: () => onOpenLinks(whole)
     })
   }

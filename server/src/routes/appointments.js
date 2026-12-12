@@ -939,6 +939,18 @@ appointmentsRouter.patch('/:id', async (req, res, next) => {
     });
     const echoed = await keepPerson(install, appointmentId, moved, person, own.calendar_id);
 
+    // A new title is OURS at once (Blakes, 12 Dec): the job a booking belongs
+    // to is read from its title, and linking one to a job from the board
+    // renames it. Waiting for GHL's webhook left the card "Not linked to a
+    // job" after the reload that follows the save. The webhook writes the
+    // same value when it lands.
+    if (typeof title === 'string' && title.trim()) {
+      await withTenant(locationId, (client) => client.query(
+        `UPDATE appointments SET title = $3 WHERE location_id = $1 AND appointment_id = $2`,
+        [locationId, appointmentId, title.trim()]
+      )).catch((err) => logger.warn({ err, locationId, appointmentId }, 'appointments: new title not kept locally'));
+    }
+
     res.json({ appointment: echoed });
   } catch (err) {
     if (err instanceof AppointmentWriteError) {

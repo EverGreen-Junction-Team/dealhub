@@ -670,6 +670,18 @@ export default function CalendarTab({
     await load()
   }, [load, say])
 
+  // Linked to a job from the links dialog: the job is the title, so the card
+  // takes the new title at once rather than waiting for the reload.
+  const handleJobSaved = useCallback(async (appointment, title, message) => {
+    setLinksFor(null)
+    setData((d) => ({
+      ...d,
+      appointments: d.appointments.map((x) => (x.id === appointment.id ? { ...x, title } : x))
+    }))
+    say(message, 'done')
+    await load()
+  }, [load, say])
+
   // A new appointment is NOT in our database when the POST resolves — GHL
   // has it, and the AppointmentCreate webhook writes our row a moment later.
   // So reloading immediately usually shows nothing, which reads as "the
@@ -1234,6 +1246,8 @@ export default function CalendarTab({
           zone={zone}
           onClose={() => setLinksFor(null)}
           onDealSaved={handleDealSaved}
+          jobs={withJobs ? jobs : null}
+          onJobSaved={handleJobSaved}
         />
       )}
 

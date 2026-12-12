@@ -545,3 +545,21 @@ test('the install schedule names its kind cut Schedule / Parts & deliveries', ()
   assert.match(src, /\{ label: 'Appointments', value: 'appointment' \}/, 'the Deal Hub calendar is unchanged')
   assert.match(src, /kind === 'appointment'\) \{/, 'the empty-board note matches the value the control sets')
 })
+
+// Blakes, 12 Dec: a booking made first and linked to a project afterwards stayed
+// "Not linked to a job", and a remedial could not be linked at all.
+test('linking a booking to a job writes the job number into its title', async () => {
+  const { relinkTitle, jobIndex } = await import('../calendarJobs.js')
+  const idx = jobIndex([{ number: 'J000009' }, { number: 'R-J000002-01' }, { number: 'J000002' }])
+  assert.equal(relinkTitle('John Major', { number: 'J000009' }, '1st fix', idx), 'J000009 · 1st fix · John Major')
+  assert.equal(relinkTitle('J000002 · 2nd fix', { number: 'J000009' }, '2nd fix', idx), 'J000009 · 2nd fix')
+  assert.equal(relinkTitle('John Major', { number: 'R-J000002-01' }, 'Fitter visit', idx), 'R-J000002-01 · Fitter visit · John Major')
+  assert.equal(relinkTitle('R-J000002-01 · Fitter visit', null, null, idx), 'Fitter visit')
+  const links = readFileSync(new URL('../AppointmentLinks.jsx', import.meta.url), 'utf8')
+  assert.match(links, /appointmentsAPI\.update\(a\.id, \{ title: newTitle, ignoreAvailability: true \}\)/)
+  assert.match(links, /label: 'Remedials', options:/)
+  const tab = readFileSync(new URL('../../tabs/CalendarTab.jsx', import.meta.url), 'utf8')
+  assert.match(tab, /jobs=\{withJobs \? jobs : null\}\s*onJobSaved=\{handleJobSaved\}/)
+  const server = readFileSync(new URL('../../../../../server/src/routes/appointments.js', import.meta.url), 'utf8')
+  assert.match(server, /UPDATE appointments SET title = \$3 WHERE location_id = \$1 AND appointment_id = \$2/)
+})

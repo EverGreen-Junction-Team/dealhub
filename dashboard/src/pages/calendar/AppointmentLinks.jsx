@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button, Select } from 'antd'
-import { CloseOutlined, DollarOutlined, ApartmentOutlined } from '@ant-design/icons'
+import { CloseOutlined, DollarOutlined, ApartmentOutlined, ToolOutlined } from '@ant-design/icons'
 import RemotePicker from '../shared/RemotePicker'
 import { searchDeals } from '../../hooks/useLinkTargets'
 import { useModal } from '../../hooks/useModal'
 import { appointmentsAPI } from '../../api/appointments'
 import { inZone } from '../../utils/calendarTime'
+import { jobIndex, jobForTitle, relinkTitle, BOOKABLE_VISITS } from './calendarJobs'
 
 // What a booking is linked to: its DEAL, and the custom object records on its
 // customer. Opened from the card's ⋯ menu.
@@ -25,10 +26,52 @@ import { inZone } from '../../utils/calendarTime'
 // Records are fetched when the dialog opens and never on hover: each one is a
 // request to GHL, and a board of forty cards must not cost forty of them.
 
-export default function AppointmentLinks({ appointment, zone, onClose, onDealSaved }) {
+// ── PROJECT OR REMEDIAL: THE TITLE ───────────────────────────────────
+//
+// On the install schedule (jobs given) a booking can be linked to a job
+// here too. Linking a RECORD below puts the job on the customer, and the
+// calendar and the job's Schedule tab never read that: they read the job
+// number in the booking's title (calendarJobs.js). So a booking made first
+// and linked afterwards stayed "Not linked to a job", and a remedial — which
+// is not linked to customers in the CRM — could not be linked at all
+// (Blakes, 12 Dec). This section writes the number into the title instead.
+
+export default function AppointmentLinks({ appointment, zone, onClose, onDealSaved, jobs = null, onJobSaved }) {
   const a = appointment
   const modalRef = useModal()
   const contactId = a.contactId || null
+
+  // ── Project or remedial ───────────────────────────────────────────
+  const canLinkJob = Array.isArray(jobs) && a.kind !== 'blocked'
+  const jobIdx = useMemo(() => jobIndex(jobs || []), [jobs])
+  const currentJob = useMemo(() => (canLinkJob ? jobForTitle(a.title, jobIdx) : null), [canLinkJob, a.title, jobIdx])
+  const [jobId, setJobId] = useState(currentJob?.id || null)
+  const [visit, setVisit] = useState(null)
+  const [savingJob, setSavingJob] = useState(false)
+  const [jobError, setJobError] = useState(null)
+  const chosenJob = (jobs || []).find((j) => j.id === jobId) || null
+  const newTitle = canLinkJob ? relinkTitle(a.title, chosenJob, chosenJob ? visit : null, jobIdx) : a.title
+  const jobChanged = canLinkJob && newTitle !== (a.title || '')
+  const jobOptions = useMemo(() => {
+    const opt = (j) => ({ value: j.id, label: [j.number, j.name || j.client, j.postcode].filter(Boolean).join(' · ') })
+    const list = jobs || []
+    return [
+      { label: 'Projects', options: list.filter((j) => j.kind !== 'remedial').map(opt) },
+      { label: 'Remedials', options: list.filter((j) => j.kind === 'remedial').map(opt) }
+    ].filter((g) => g.options.length)
+  }, [jobs])
+  const saveJob = async () => {
+    setSavingJob(true)
+    setJobError(null)
+    try {
+      await appointmentsAPI.update(a.id, { title: newTitle, ignoreAvailability: true })
+      onJobSaved?.(a, newTitle, chosenJob ? `Linked to ${chosenJob.number}` : 'No longer linked to a job')
+    } catch (err) {
+      setJobError(err.message)
+    } finally {
+      setSavingJob(false)
+    }
+  }
 
   // ── Deal ──────────────────────────────────────────────────────────
   const [dealId, setDealId] = useState(a.dealId || null)
@@ -118,7 +161,7 @@ export default function AppointmentLinks({ appointment, zone, onClose, onDealSav
     }
   }
 
-  const busy = savingDeal || linking || removing !== null
+  const busy = savingDeal || savingJob || linking || removing !== null
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape' && !busy) onClose?.() }
     document.addEventListener('keydown', onKey)
@@ -162,6 +205,47 @@ export default function AppointmentLinks({ appointment, zone, onClose, onDealSav
             <CloseOutlined />
           </button>
         </div>
+
+        {/* ── Project or remedial ─────────────────────────────── */}
+        {canLinkJob && (
+          <section className="pp-links-section">
+            <h3 className="pp-links-h"><ToolOutlined /> Project or remedial</h3>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <Select
+                popupClassName="pp-menu"
+                showSearch
+                optionFilterProp="label"
+                allowClear
+                placeholder="Choose a project or remedial"
+                value={jobId}
+                onChange={(v) => setJobId(v || null)}
+                options={jobOptions}
+                disabled={savingJob}
+                style={{ flex: 2, minWidth: 0 }}
+              />
+              <Select
+                popupClassName="pp-menu"
+                allowClear
+                placeholder="Visit"
+                value={visit}
+                onChange={(v) => setVisit(v || null)}
+                options={BOOKABLE_VISITS.map((v) => ({ value: v, label: v }))}
+                disabled={savingJob || !chosenJob}
+                style={{ flex: 1, minWidth: 0 }}
+              />
+            </div>
+            <p className="pp-links-note">
+              The calendar and the job's Schedule tab find a booking by the job number in its title, so linking renames it
+              {jobChanged ? <>: <strong>{newTitle}</strong></> : '.'}
+            </p>
+            {jobError && <div className="pp-links-error" role="alert">{jobError}</div>}
+            <div className="pp-links-actions">
+              <Button size="small" type="primary" loading={savingJob} disabled={!jobChanged} onClick={saveJob}>
+                {!chosenJob && currentJob ? 'Unlink job' : 'Save job'}
+              </Button>
+            </div>
+          </section>
+        )}
 
         {/* ── Deal ─────────────────────────────────────────────── */}
         <section className="pp-links-section">

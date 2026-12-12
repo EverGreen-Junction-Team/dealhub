@@ -55,3 +55,25 @@ export function bookingTitle(job, visit) {
   const v = String(visit || '').trim()
   return job?.number ? (v ? `${job.number} · ${v}` : job.number) : v
 }
+
+/**
+ * The title a booking gets when it is linked to a job AFTER it was made
+ * (Blakes, 12 Dec: "linked to the project, not showing on the calendar").
+ * The job number is the link (see the top of this file), so linking writes
+ * it: any job number already in the title is taken out, then
+ * "number · visit · what the title said". job null unlinks: the number goes,
+ * the rest stays. Pure.
+ */
+export function relinkTitle(title, job, visit, index) {
+  let rest = String(title || '')
+  for (const num of (index ? index.keys() : [])) {
+    rest = rest.replace(new RegExp(num.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), ' ')
+  }
+  rest = rest.replace(/\s+/g, ' ').replace(/^[\s·\-–—:|]+|[\s·\-–—:|]+$/g, '').trim()
+  const v = String(visit || '').trim()
+  if (v && rest.toLowerCase().startsWith(v.toLowerCase())) {
+    rest = rest.slice(v.length).replace(/^[\s·\-–—:|]+/, '').trim()
+  }
+  if (!job?.number) return rest || String(title || '')
+  return [job.number, v, rest].filter(Boolean).join(' · ')
+}

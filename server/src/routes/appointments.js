@@ -1,6 +1,7 @@
 import express from 'express';
 import { withTenant } from '../db.js';
-import { requireSession } from './auth.js';
+import { sessionOrMcp } from './mcpCaller.js';
+import { relinkTitle, visitName, BOOKABLE_VISITS } from '../services/bookingTitle.js';
 import { contactLabel } from '../utils/contactLabel.js';
 import { getActiveInstall, explainInactiveInstall } from '../services/ghlClient.js';
 import { fetchLocationTimezone } from '../services/locationInfo.js';
@@ -20,7 +21,8 @@ import { AssociationError } from '../services/associationConstants.js';
 import { normaliseColour, colourMap } from '../services/calendarColours.js';
 
 export const appointmentsRouter = express.Router();
-appointmentsRouter.use(requireSession);
+// A dashboard session, or a person's Claude through the EGJ MCP (mcpCaller.js).
+appointmentsRouter.use(sessionOrMcp);
 
 // The operations calendar's board: a column per person, read down the day.
 //
@@ -881,7 +883,55 @@ appointmentsRouter.delete('/:id/records/:relationId', async (req, res, next) => 
   }
 });
 
-appointmentsRouter.patch('/:id', async (req, res, next) => {
+// PUT /api/appointments/:id/job  { job: "J000123" | job record id | null, visit?: "1st fix" }
+// Links a booking to a project or remedial by writing the job number into
+// its title (services/bookingTitle.js); job null unlinks it. Used by the EGJ
+// MCP; the dashboard's links dialog builds the same title itself.
+appointmentsRouter.put('/:id/job', async (req, res, next) => {
+  const locationId = req.locationId;
+  const appointmentId = req.params.id;
+  const wanted = req.body?.job == null || req.body.job === '' ? null : String(req.body.job).trim();
+  const visitAsked = req.body?.visit ? String(req.body.visit) : null;
+  const visit = visitName(visitAsked);
+  if (visitAsked && !visit) {
+    return res.status(400).json({ error: `Visit must be one of: ${BOOKABLE_VISITS.join(', ')}`, field: 'visit' });
+  }
+  try {
+    const found = await withTenant(locationId, async (client) => {
+      const { rows: [a] } = await client.query(
+        `SELECT title, event_kind FROM appointments
+          WHERE location_id = $1 AND appointment_id = $2 AND deleted_at IS NULL`,
+        [locationId, appointmentId]
+      );
+      const { rows: jobs } = await client.query(
+        `SELECT record_id, kind, number FROM ops_records
+          WHERE location_id = $1 AND kind IN ('project', 'remedial') AND deleted_at IS NULL AND number IS NOT NULL`,
+        [locationId]
+      );
+      return { a, jobs };
+    });
+    if (!found.a) return res.status(404).json({ error: 'That appointment is no longer here.' });
+    if (found.a.event_kind === 'blocked') return res.status(400).json({ error: 'Blocked time cannot be linked to a job.' });
+    let job = null;
+    if (wanted) {
+      job = found.jobs.find((j) => j.record_id === wanted)
+        || found.jobs.find((j) => j.number.toLowerCase() === wanted.toLowerCase());
+      if (!job) return res.status(404).json({ error: `No project or remedial ${wanted} in this sub-account.`, field: 'job' });
+    }
+    const title = relinkTitle(found.a.title, job?.number || null, job ? visit : null, found.jobs.map((j) => j.number));
+    if (title === (found.a.title || '')) return res.json({ ok: true, unchanged: true, title, job: job ? { id: job.record_id, kind: job.kind, number: job.number } : null });
+    req.body = { title, ignoreAvailability: true };
+    res.locals.linkedJob = job ? { id: job.record_id, kind: job.kind, number: job.number } : null;
+    return patchAppointment(req, res, next);
+  } catch (err) {
+    logger.error({ err, locationId, appointmentId }, 'PUT /api/appointments/:id/job failed');
+    return next(err);
+  }
+});
+
+appointmentsRouter.patch('/:id', patchAppointment);
+
+async function patchAppointment(req, res, next) {
   const locationId = req.locationId;
   const appointmentId = req.params.id;
   const {
@@ -951,7 +1001,7 @@ appointmentsRouter.patch('/:id', async (req, res, next) => {
       )).catch((err) => logger.warn({ err, locationId, appointmentId }, 'appointments: new title not kept locally'));
     }
 
-    res.json({ appointment: echoed });
+    res.json({ appointment: echoed, ...(res.locals.linkedJob !== undefined ? { title, job: res.locals.linkedJob } : {}) });
   } catch (err) {
     if (err instanceof AppointmentWriteError) {
       // canOverride: the board offers "Move anyway", as booking offers "Book anyway".
@@ -960,7 +1010,7 @@ appointmentsRouter.patch('/:id', async (req, res, next) => {
     logger.error({ err, locationId, appointmentId }, 'PATCH /api/appointments/:id failed');
     next(err);
   }
-});
+}
 
 // ── DELETE /api/appointments/:id ──────────────────────────────────────
 //

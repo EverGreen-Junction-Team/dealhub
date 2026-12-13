@@ -343,13 +343,47 @@ Each tool only appears if your CRM user has the matching permission. Ask *"What 
 | **Deals** (CRM opportunities) | `list_pipelines`, `search_opportunities`, `create_opportunity`, `update_opportunity` (status: open, won, lost, abandoned) |
 | **Conversations** | `search_conversations`, `get_conversation_messages`, `send_message` (SMS or Email) |
 | **Calendar** | `list_calendars`, `get_calendar_events`, `create_appointment`, `update_appointment` (cancel by setting `appointmentStatus` to `cancelled`) |
-| **Everything else in the CRM** | `search_operations` → `describe_operation` → `execute_operation`. About 490 actions: invoices, payments, products, workflows, custom objects and more. |
+| **Operations hub: reading** | `ops_overview`, `ops_list_jobs`, `ops_get_job`, `ops_job_activity`, `ops_list_tasks`, `ops_fields`, `ops_find_won_deals`, `ops_list_suppliers` |
+| **Operations hub: jobs** | `ops_create_project`, `ops_log_remedial`, `ops_update_job`, `ops_move_stage`, `ops_add_job_contact`, `ops_remove_job_contact`, `ops_set_job_company` |
+| **Operations hub: tasks, notes, order lines, time** | `ops_add_item`, `ops_update_item`, `ops_delete_item`, `ops_sync_now` |
+| **Bookings and deals** | `booking_link_job` (link a booking to a project or remedial), `booking_set_deal` (link a booking to a deal), `deal_move_message` (move a message to another deal) |
+| **Everything else in the CRM** | `search_operations` → `describe_operation` → `execute_operation`. About 490 actions: invoices, payments, products, businesses, workflows and more. |
 
-**Limits:**
-- **There are no dedicated Operations hub tools.** Use the app for projects, remedials, order lines and the Install schedule.
-- Claude can still read or change those CRM records (they are custom objects) through `execute_operation`. Check the result in the app afterwards.
-- **To link a booking to a job with Claude,** give it a title that contains the job number, for example `J000123 · 1st fix · John Major` (`update_appointment`, `title`).
-- **Safety:**
+The Operations hub, booking and deal tools only work where the **Operations hub is switched on for you** in that sub-account. They do exactly what the app does when you do the same thing:
+- New projects get the next J number, and remedials the next R number.
+- New jobs start in the first stage, with that stage's steps as tasks.
+- Deals, contacts and companies are linked.
+- The change is saved to the CRM and recorded in the audit log.
+
+You can name a job by its number (`J000123`, `R-J000123-01`).
+
+### The Operations hub with Claude
+
+| You say | Claude uses |
+|---|---|
+| "What needs doing today?" / "What's still to book?" | `ops_overview` |
+| "Show my open projects" / "Find the remedial in G41" | `ops_list_jobs` |
+| "Show J000123" / "What parts are still to order on J000123?" | `ops_get_job` |
+| "Make a project from the won deal for John Major" | `ops_find_won_deals`, then `ops_create_project` |
+| "Log a remedial on J000123: larder door warped" | `ops_log_remedial` |
+| "Set the PM on J000123 to Hugh" / "Move J000123 to Install" | `ops_update_job` / `ops_move_stage` |
+| "Add an order line to J000123: worktop from Acme, needed by 20 Jan" | `ops_list_suppliers`, then `ops_add_item` (order) |
+| "Log 2 hours of design on J000123 for me" | `ops_add_item` (time) |
+| "Add a task on J000123 for Sam to confirm delivery, due Friday" / "Tick off that task" | `ops_add_item` (task) / `ops_update_item` (`done: true`) |
+| "Link John Major's booking on Tue 15 Dec to J000123 as 1st fix" | `get_calendar_events`, then `booking_link_job` |
+| "Link that booking to the kitchen deal" | `booking_set_deal` |
+
+Claude checks the field names and dropdown options first (`ops_fields`), so you can say "Install team: Fitters A" or "status Confirmed" in plain words.
+
+### Still done in the app only
+
+- **Uploading files.** Claude attaches links. Files go on a Support hub request, and file links go in Files & notes.
+- **Importing order lines from a spreadsheet** (Import from file), and **printing job sheets**.
+- **Personal settings:** Control panel (appearance, email signature, business context, AI skills, qualification headings), and saved views.
+- **Insights cards and charts.** Claude can answer the same questions from the data itself.
+- **Switching features on or off** for a sub-account (EGJ admins only).
+
+**Safety:**
   - Deletes are marked as destructive, and Claude asks you first.
   - `execute_operation` refuses to delete, send, refund, cancel, void, charge, bulk-edit, merge, publish or import until you confirm. Claude can preview the change first (`dryRun`).
 
@@ -413,6 +447,11 @@ If you are Claude and this guide has been given to you, follow these rules.
 
 **Confirm first:** never set `confirm: true`, delete anything, or send a message to a customer unless the user confirmed that exact action.
 
-**Operations hub:** projects, remedials, order lines and the Install schedule are best handled in the app. A booking belongs to a job only through the job number in its title.
+**Operations hub:**
+- Use the `ops_` tools for projects, remedials and their tasks, notes, order lines and time entries.
+- Never create or change those custom objects with `execute_operation`: that skips the numbering, stages, steps and links the hub makes.
+- Call `ops_fields` before creating or changing anything, so you use real field keys and options.
+- To link a booking to a job, use `booking_link_job`; never rename a booking by hand. A booking belongs to a job only through the job number in its title.
+- Ask the user before `ops_delete_item` or `ops_remove_job_contact`.
 
 **Writing style:** keep replies plain and short. When drafting a message to a client, give a clear yes or no and what happens next.

@@ -12,7 +12,7 @@
 
 import express from 'express';
 import { withTenant } from '../db.js';
-import { requireSession } from './auth.js';
+import { sessionOrMcp } from './mcpCaller.js';
 import { logger } from '../utils/logger.js';
 import { hasFeature } from '../services/locationFeatures.js';
 import { messageTimelineRow } from './deals.js';
@@ -63,7 +63,8 @@ import {
 } from '../services/opsStore.js';
 
 export const operationsRouter = express.Router();
-operationsRouter.use(requireSession);
+// A dashboard session, or a person's Claude through the EGJ MCP (mcpCaller.js).
+operationsRouter.use(sessionOrMcp);
 // Every change below is in the audit log (services/auditLog.js): each route
 // names the record it changed and how, and the changes a request makes by
 // itself — stage steps closed or made, a stage moved on — get rows too.
@@ -88,6 +89,23 @@ operationsRouter.use(async (req, res, next) => {
   } catch (err) {
     return next(err);
   }
+});
+
+// A job may be named by its number (J000123, R-J000123-01) as well as its
+// record id — the EGJ MCP's Claude knows jobs by number. A number is turned
+// into the record id here, once, for every /jobs/:id route.
+export const JOB_NUMBER_RE = /^(R-)?J\d{3,}(-\d{1,3})?$/i;
+operationsRouter.param('id', async (req, res, next, id) => {
+  if (!JOB_NUMBER_RE.test(String(id || ''))) return next();
+  try {
+    const row = await withTenant(req.locationId, async (client) => (await client.query(
+      `SELECT record_id FROM ops_records
+        WHERE location_id = $1 AND kind IN ('project', 'remedial') AND deleted_at IS NULL AND lower(number) = lower($2)
+        LIMIT 1`, [req.locationId, String(id)]
+    )).rows[0]);
+    if (row) req.params.id = row.record_id;
+    return next();
+  } catch (err) { return next(err); }
 });
 
 // ── Errors ───────────────────────────────────────────────────────────
@@ -921,7 +939,12 @@ export function buildPropsLenient(schema, allowed, patch) {
 }
 
 async function loadRow(locationId, id) {
-  const row = await withTenant(locationId, (client) => getRow(client, locationId, id));
+  const row = await withTenant(locationId, async (client) => (await getRow(client, locationId, id))
+    // A job number names a job too (the EGJ MCP; see JOB_NUMBER_RE).
+    || (JOB_NUMBER_RE.test(String(id || '')) ? (await client.query(
+      `SELECT * FROM ops_records WHERE location_id = $1 AND kind IN ('project', 'remedial')
+          AND deleted_at IS NULL AND lower(number) = lower($2) LIMIT 1`, [locationId, String(id)]
+    )).rows[0] || null : null));
   if (!row) throw new OpsError('That record was not found — it may have been deleted in your CRM. Try Sync now.', 404);
   return row;
 }

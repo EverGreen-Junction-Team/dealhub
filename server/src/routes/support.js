@@ -40,36 +40,15 @@ import { config } from '../config.js';
 import { logger } from '../utils/logger.js';
 import { requireSession } from './auth.js';
 import { keyMatches } from './internal.js';
+import { internalCaller } from './mcpCaller.js';
 import { hasFeature, subAccountHas } from '../services/locationFeatures.js';
 import * as hub from '../services/supportHub.js';
 import { uploadMiddleware, uploadErrorMessage, storeUploads, discardIncoming, FileError } from '../services/supportFiles.js';
 
 export const supportRouter = express.Router();
 
-const LOCATION_RE = /^[A-Za-z0-9]{10,40}$/;
-const USER_RE = /^[A-Za-z0-9]{5,64}$/;
-
-function decodeHeader(value) {
-  if (typeof value !== 'string' || !value) return undefined;
-  try { return decodeURIComponent(value).slice(0, 200); } catch { return undefined; }
-}
-
-/** Pure: who an internal (MCP) call is for, or an error message. Exported for tests. */
-export function internalCaller(headers) {
-  const locationId = headers['x-location-id'];
-  const userId = headers['x-user-id'];
-  if (!LOCATION_RE.test(String(locationId || ''))) return { error: 'X-Location-Id is missing or looks wrong' };
-  if (!USER_RE.test(String(userId || ''))) return { error: 'X-User-Id is missing or looks wrong' };
-  return {
-    locationId,
-    userId,
-    hints: {
-      name: decodeHeader(headers['x-user-name']),
-      email: decodeHeader(headers['x-user-email']),
-      type: decodeHeader(headers['x-user-type'])
-    }
-  };
-}
+// Who an MCP call is for: shared with the other routes the MCP uses.
+export { internalCaller };
 
 // Sign-in: the internal key (EGJ MCP) or a dashboard session.
 supportRouter.use((req, res, next) => {

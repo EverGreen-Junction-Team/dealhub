@@ -5,7 +5,7 @@ import { extractAttachments } from '../utils/attachments.js';
 import { proxyAttachments } from '../services/attachmentProxy.js';
 import { uploadToCustomField, UploadError } from '../services/customFieldUpload.js';
 import { withTenant } from '../db.js';
-import { requireSession } from './auth.js';
+import { sessionOrMcp } from './mcpCaller.js';
 import { logger } from '../utils/logger.js';
 import { parseLimit, decodeCursor, keysetClause, orderBy, toPage } from '../utils/paginate.js';
 import {
@@ -38,7 +38,8 @@ import {
 } from '../services/opportunityFields.js';
 
 export const dealsRouter = express.Router();
-dealsRouter.use(requireSession);
+// A dashboard session, or a person's Claude through the EGJ MCP (mcpCaller.js).
+dealsRouter.use(sessionOrMcp);
 
 // ── shared helpers ──────────────────────────────────────────────────────
 

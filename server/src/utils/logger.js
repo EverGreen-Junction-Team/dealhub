@@ -1,4 +1,5 @@
 import pino from 'pino';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { config } from '../config.js';
 
 // Pino's default `err` serializer dumps EVERYTHING on an Error — for axios
@@ -91,12 +92,10 @@ function slimErr(err) {
   return base;
 }
 
-// LEVELS. `notice` sits between info and warn: the events worth keeping in
-// production — the server starting, installs and uninstalls, every write
-// Deal Hub makes to GHL, hand edits, and the daily jobs' summaries. The
-// default level is `notice`, so production keeps errors, warnings and those
-// events, and drops the routine info lines (each webhook applied, each sync
-// page, each request). LOG_LEVEL=info or =debug brings the detail back.
+// LEVELS. The default is `error`: production keeps errors only. `notice`
+// (35, between info and warn) still exists for the events worth seeing when
+// digging — installs, writes to GHL, daily job summaries — and LOG_LEVEL=
+// notice, info or debug brings them back for a while.
 // A webhook EVENT or PAYLOAD as a short summary, never the whole thing.
 //
 // Twenty-odd call sites log `{ event }` when a webhook cannot be processed
@@ -118,8 +117,81 @@ export function slimEvent(e) {
   return out;
 }
 
+// ── WHERE A LOG LINE CAME FROM ───────────────────────────────────────
+//
+// Production keeps errors only (LOG_LEVEL, default `error`), and every
+// line says which sub-account and which request it belongs to, so an error
+// can be traced without searching around it:
+//   {"level":50,"time":…,"locationId":"BflM…","route":"PATCH /api/ops/jobs/:id","msg":"…","err":{…}}
+// The request is remembered for the life of its async work (logContext,
+// set first thing in index.js), and the sub-account read from it when a
+// line is written — after sign-in has put it on req — so no call site has
+// to pass it. A line that names its own locationId keeps it. Background
+// jobs (crons) have no request: they name the sub-account themselves.
+//
+// WEBHOOKS: one short line. GHL sends hundreds a day; an error there keeps
+// the sub-account, the event and the reason in one line — no stack, no
+// response body, no payload.
+
+export const logContext = new AsyncLocalStorage();
+
+/** Express middleware: remember the request for every log line it causes. */
+export function logContextMiddleware(req, _res, next) {
+  logContext.run({ req }, next);
+}
+
+const pathOf = (req) => String(req.originalUrl || req.url || '').split('?')[0];
+const isWebhook = (req) => pathOf(req).startsWith('/webhooks');
+
+/** Pure: the sub-account and request a log line belongs to. Exported for tests. */
+export function requestFields(req) {
+  if (!req) return {};
+  const body = req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body) ? req.body : {};
+  const out = {
+    locationId: req.locationId || req.session?.locationId || body.locationId || body.location_id || req.query?.locationId || undefined,
+    route: `${req.method} ${pathOf(req)}`
+  };
+  if (!out.locationId) delete out.locationId;
+  return out;
+}
+
+/** Pure: an error as one short string, for webhook lines. Exported for tests. */
+export function oneLineErr(err) {
+  if (!err) return err;
+  if (typeof err === 'string') return err.slice(0, 300);
+  const status = err.response?.status;
+  const d = err.response?.data;
+  const crm = d && typeof d === 'object' ? (Array.isArray(d.message) ? d.message.join('; ') : (d.message || d.msg || d.error)) : (typeof d === 'string' ? d : null);
+  return [status, err.message, crm && crm !== err.message ? `CRM: ${crm}` : null].filter(Boolean).join(' · ').slice(0, 300);
+}
+
+/** Pure: a webhook log object cut to one line. Exported for tests. */
+export function slimWebhookLine(obj) {
+  const o = { ...obj };
+  if (o.err) o.err = oneLineErr(o.err);
+  if (o.event && typeof o.event === 'object') { o.eventType = o.eventType || o.event.type; delete o.event; }
+  delete o.payload;
+  delete o.body;
+  delete o.stack;
+  return o;
+}
+
 export const logger = pino({
   level: config.logLevel,
+  mixin() {
+    return requestFields(logContext.getStore()?.req);
+  },
+  hooks: {
+    logMethod(args, method) {
+      const req = logContext.getStore()?.req;
+      if (req && isWebhook(req) && args[0] && typeof args[0] === 'object' && !(args[0] instanceof Error)) {
+        args[0] = slimWebhookLine(args[0]);
+      } else if (req && isWebhook(req) && args[0] instanceof Error) {
+        args[0] = { err: oneLineErr(args[0]) };
+      }
+      return method.apply(this, args);
+    }
+  },
   customLevels: { notice: 35 },
   base: { service: 'pipelinepulse-server' },
   serializers: {

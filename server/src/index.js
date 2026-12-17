@@ -3,7 +3,7 @@ import cors from 'cors';
 import pinoHttp from 'pino-http';
 import { config } from './config.js';
 import { pingDb } from './db.js';
-import { logger } from './utils/logger.js';
+import { logger, logContextMiddleware } from './utils/logger.js';
 import { oauthRouter } from './routes/oauth.js';
 import { webhooksRouter } from './routes/webhooks.js';
 import { authRouter } from './routes/auth.js';
@@ -41,6 +41,8 @@ async function main() {
   // want: method, URL, status, latency. Anything richer (eventType, ids,
   // enrichment outcomes) is logged from the route/service code with proper
   // context, where the structured fields actually matter.
+  // Every log line from here on names its sub-account and request (logger.js).
+  app.use(logContextMiddleware);
   app.use(pinoHttp({
     logger,
     serializers: {
@@ -61,8 +63,10 @@ async function main() {
     },
     // Drop /health from the access log entirely — pollutes the stream
     // with monitoring-probe noise (Cloudflare + uptime checks hit it often).
+    // Webhooks too: the webhook routes log their own failures as one short
+    // line with the sub-account, so the access line would only repeat it.
     autoLogging: {
-      ignore: (req) => req.url === '/health'
+      ignore: (req) => req.url === '/health' || String(req.url || '').startsWith('/webhooks')
     }
   }));
 

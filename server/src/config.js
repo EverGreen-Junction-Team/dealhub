@@ -21,9 +21,9 @@ function softReq(name) {
 export const config = {
   port: Number(process.env.PORT || 4000),
   nodeEnv: process.env.NODE_ENV || 'development',
-  // `notice` keeps errors, warnings and the important events only — see
-  // utils/logger.js. Set LOG_LEVEL=info (or debug) to see everything.
-  logLevel: process.env.LOG_LEVEL || 'notice',
+  // Errors only by default, each naming its sub-account — see
+  // utils/logger.js. LOG_LEVEL=warn, notice, info or debug brings detail back.
+  logLevel: process.env.LOG_LEVEL || 'error',
   publicBaseUrl: process.env.PUBLIC_BASE_URL || `http://localhost:${process.env.PORT || 4000}`,
 
   databaseUrl: req('DATABASE_URL'),
